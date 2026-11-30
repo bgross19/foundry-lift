@@ -1,0 +1,525 @@
+import { useState } from 'react';
+import {
+  CheckCircle2,
+  Cloud,
+  CloudOff,
+  Download,
+  LogOut,
+  Moon,
+  RefreshCw,
+  Sun,
+} from 'lucide-react';
+import {
+  EQUIPMENT_LABELS,
+  GYM_PROFILE_PRESETS,
+  SPLITS,
+} from '../data/splits';
+import { downloadFile, workoutsToCsv } from '../lib/format';
+import { getSupabaseClient } from '../lib/supabase';
+import { isSupabaseConfigured } from '../lib/supabaseConfig';
+import type { SyncStatus } from '../lib/sync';
+import type {
+  EquipmentKey,
+  GymProfileId,
+  SplitId,
+  UserSettings,
+  Workout,
+} from '../types/workout';
+
+interface Props {
+  settings: UserSettings;
+  workouts: Workout[];
+  userEmail: string | null;
+  syncStatus: SyncStatus;
+  pendingSyncCount: number;
+  lastSyncedAt: string | null;
+  onUpdateSettings: (patch: Partial<UserSettings>) => void;
+  onSelectGymPreset: (preset: Exclude<GymProfileId, 'custom'>) => void;
+  onToggleEquipment: (key: EquipmentKey) => void;
+  onTriggerSync: () => void;
+}
+
+const SPLIT_ORDER: SplitId[] = [
+  'ppl',
+  'runner',
+  'huberman',
+  'upper_lower',
+  'full_body',
+  'custom',
+];
+
+const EQUIPMENT_ORDER = Object.keys(EQUIPMENT_LABELS) as EquipmentKey[];
+
+export function SettingsView({
+  settings,
+  workouts,
+  userEmail,
+  syncStatus,
+  pendingSyncCount,
+  lastSyncedAt,
+  onUpdateSettings,
+  onSelectGymPreset,
+  onToggleEquipment,
+  onTriggerSync,
+}: Props) {
+  const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signin');
+  const [email, setEmail] = useState('bgross19@gmail.com');
+  const [password, setPassword] = useState('');
+  const [authMessage, setAuthMessage] = useState<string | null>(null);
+  const [authBusy, setAuthBusy] = useState(false);
+
+  const handleAuthSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const sb = getSupabaseClient();
+    if (!sb) {
+      setAuthMessage('Supabase environment keys are not configured.');
+      return;
+    }
+    setAuthBusy(true);
+    setAuthMessage(null);
+
+    try {
+      if (authMode === 'signup') {
+        const { data, error } = await sb.auth.signUp({ email, password });
+        if (error) throw error;
+        if (data.session) {
+          setAuthMessage('Account created and signed in!');
+        } else {
+          setAuthMessage('Check your email to confirm your account, then sign in.');
+        }
+      } else {
+        const { error } = await sb.auth.signInWithPassword({ email, password });
+        if (error) throw error;
+        setPassword('');
+        setAuthMessage('Signed in and syncing...');
+      }
+    } catch (err) {
+      setAuthMessage(err instanceof Error ? err.message : 'Authentication failed');
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleSignOut = async () => {
+    const sb = getSupabaseClient();
+    if (!sb) return;
+    await sb.auth.signOut();
+  };
+
+  return (
+    <div className="space-y-5 pb-28">
+      <div>
+        <h2 className="text-xl font-bold">Settings & Protocol</h2>
+        <p className="text-xs text-[var(--text-secondary)]">
+          Splits, gym equipment, Huberman protocol defaults & cloud sync
+        </p>
+      </div>
+
+      {/* Cloud Sync & Auth Card */}
+      <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 space-y-3">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            {userEmail && syncStatus !== 'offline' ? (
+              <Cloud className="h-4 w-4 text-[var(--emerald)]" />
+            ) : (
+              <CloudOff className="h-4 w-4 text-[var(--text-muted)]" />
+            )}
+            <h3 className="text-sm font-bold">Supabase Cloud Sync</h3>
+          </div>
+          <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[var(--bg-surface)] text-[var(--text-secondary)]">
+            {syncStatus === 'syncing'
+              ? 'Syncing...'
+              : syncStatus === 'offline'
+              ? `Offline (${pendingSyncCount} queued)`
+              : userEmail
+              ? pendingSyncCount > 0
+                ? `${pendingSyncCount} pending`
+                : 'Synced'
+              : 'Local only'}
+          </span>
+        </div>
+
+        {!isSupabaseConfigured ? (
+          <p className="text-xs text-[var(--text-secondary)]">
+            Running in local-only mode. Add `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`
+            to enable cloud backup.
+          </p>
+        ) : userEmail ? (
+          <div className="space-y-3">
+            <div className="rounded-xl bg-[var(--bg-surface)] p-3 flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="text-xs font-semibold truncate flex items-center gap-1.5">
+                  <CheckCircle2 className="h-3.5 w-3.5 text-[var(--emerald)] shrink-0" />
+                  {userEmail}
+                </div>
+                <div className="text-[11px] text-[var(--text-muted)] mt-0.5">
+                  {lastSyncedAt
+                    ? `Last synced ${new Date(lastSyncedAt).toLocaleTimeString([], {
+                        hour: 'numeric',
+                        minute: '2-digit',
+                      })}`
+                    : 'Ready to sync'}
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  onClick={onTriggerSync}
+                  className="h-9 px-3 rounded-xl bg-[var(--bg-card)] border border-[var(--border-subtle)] text-xs font-semibold flex items-center gap-1"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  Sync
+                </button>
+                <button
+                  onClick={handleSignOut}
+                  className="h-9 w-9 rounded-xl bg-[var(--bg-card)] border border-[var(--border-subtle)] flex items-center justify-center text-[var(--text-secondary)]"
+                  aria-label="Sign out"
+                >
+                  <LogOut className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <form onSubmit={handleAuthSubmit} className="space-y-2.5">
+            <p className="text-xs text-[var(--text-secondary)]">
+              Sign in once per device to back up & sync workouts across iPhone and Mac.
+            </p>
+            <div className="flex rounded-xl bg-[var(--bg-surface)] p-1 text-xs font-semibold">
+              <button
+                type="button"
+                onClick={() => setAuthMode('signin')}
+                className={`flex-1 py-1.5 rounded-lg ${
+                  authMode === 'signin' ? 'bg-[var(--bg-card)] shadow-xs' : 'text-[var(--text-secondary)]'
+                }`}
+              >
+                Sign In
+              </button>
+              <button
+                type="button"
+                onClick={() => setAuthMode('signup')}
+                className={`flex-1 py-1.5 rounded-lg ${
+                  authMode === 'signup' ? 'bg-[var(--bg-card)] shadow-xs' : 'text-[var(--text-secondary)]'
+                }`}
+              >
+                Create Account
+              </button>
+            </div>
+            <input
+              type="email"
+              required
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="Email"
+              className="w-full h-10 px-3 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)] text-sm"
+            />
+            <input
+              type="password"
+              required
+              minLength={6}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="Password (6+ chars)"
+              className="w-full h-10 px-3 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)] text-sm"
+            />
+            {authMessage && (
+              <p className="text-xs text-[var(--amber)]">{authMessage}</p>
+            )}
+            <button
+              type="submit"
+              disabled={authBusy}
+              className="w-full h-10 rounded-xl bg-[var(--accent)] text-white text-xs font-bold disabled:opacity-60"
+            >
+              {authBusy
+                ? 'Working...'
+                : authMode === 'signup'
+                ? 'Create Sync Account'
+                : 'Sign In & Sync'}
+            </button>
+          </form>
+        )}
+      </section>
+
+      {/* Training Split Selector */}
+      <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 space-y-2.5">
+        <h3 className="text-sm font-bold">Training Split</h3>
+        <div className="space-y-2">
+          {SPLIT_ORDER.map((id) => {
+            const sp = SPLITS[id];
+            const active = settings.activeSplit === id;
+            return (
+              <button
+                key={id}
+                onClick={() =>
+                  onUpdateSettings({
+                    activeSplit: id,
+                    liftsPerWorkout: sp.defaultLifts,
+                  })
+                }
+                className={`w-full text-left rounded-xl p-3 border transition ${
+                  active
+                    ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
+                    : 'border-[var(--border-subtle)] bg-[var(--bg-surface)]/60'
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-sm font-semibold">{sp.name}</span>
+                  {active && (
+                    <span className="text-[10px] font-bold uppercase text-[var(--accent)]">
+                      Active
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs text-[var(--text-secondary)] mt-0.5">{sp.tagline}</p>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Gym Profile & Equipment Toggles */}
+      <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 space-y-3">
+        <div className="flex items-center justify-between">
+          <h3 className="text-sm font-bold">Gym Equipment</h3>
+          <div className="flex gap-1.5">
+            {(['school', 'commercial'] as const).map((preset) => (
+              <button
+                key={preset}
+                onClick={() => onSelectGymPreset(preset)}
+                className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition ${
+                  settings.activeGymProfile === preset
+                    ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
+                    : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
+                }`}
+              >
+                {GYM_PROFILE_PRESETS[preset].label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="divide-y divide-[var(--border-subtle)]">
+          {EQUIPMENT_ORDER.map((eqKey) => {
+            const enabled = settings.equipment[eqKey];
+            return (
+              <label
+                key={eqKey}
+                className="flex items-center justify-between py-2.5 text-xs cursor-pointer"
+              >
+                <span className="font-medium">{EQUIPMENT_LABELS[eqKey]}</span>
+                <input
+                  type="checkbox"
+                  checked={enabled}
+                  onChange={() => onToggleEquipment(eqKey)}
+                  className="h-4 w-4 accent-[var(--accent)]"
+                />
+              </label>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Protocol Parameters */}
+      <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 space-y-3">
+        <h3 className="text-sm font-bold">Huberman Protocol Targets</h3>
+
+        <div className="grid grid-cols-2 gap-3 text-xs">
+          <label className="space-y-1">
+            <span className="text-[var(--text-secondary)] block">Lifts / Workout</span>
+            <input
+              type="number"
+              min={4}
+              max={10}
+              value={settings.liftsPerWorkout}
+              onChange={(e) =>
+                onUpdateSettings({
+                  liftsPerWorkout: Math.max(4, Math.min(10, Number(e.target.value) || 6)),
+                })
+              }
+              className="w-full h-10 px-3 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)] font-semibold tabular-nums"
+            />
+          </label>
+          <label className="space-y-1">
+            <span className="text-[var(--text-secondary)] block">Sets / Lift</span>
+            <input
+              type="number"
+              min={2}
+              max={5}
+              value={settings.setsPerLift}
+              onChange={(e) =>
+                onUpdateSettings({
+                  setsPerLift: Math.max(2, Math.min(5, Number(e.target.value) || 3)),
+                })
+              }
+              className="w-full h-10 px-3 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)] font-semibold tabular-nums"
+            />
+          </label>
+          <label className="space-y-1">
+            <span className="text-[var(--text-secondary)] block">Compound Reps</span>
+            <div className="flex items-center gap-1.5">
+              <input
+                type="number"
+                value={settings.compoundRepMin}
+                onChange={(e) =>
+                  onUpdateSettings({ compoundRepMin: Math.max(3, Number(e.target.value) || 5) })
+                }
+                className="w-full h-10 px-2 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)] text-center font-semibold tabular-nums"
+              />
+              <span>–</span>
+              <input
+                type="number"
+                value={settings.compoundRepMax}
+                onChange={(e) =>
+                  onUpdateSettings({ compoundRepMax: Math.max(5, Number(e.target.value) || 8) })
+                }
+                className="w-full h-10 px-2 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)] text-center font-semibold tabular-nums"
+              />
+            </div>
+          </label>
+          <label className="space-y-1">
+            <span className="text-[var(--text-secondary)] block">Isolation Reps</span>
+            <div className="flex items-center gap-1.5">
+              <input
+                type="number"
+                value={settings.isolationRepMin}
+                onChange={(e) =>
+                  onUpdateSettings({ isolationRepMin: Math.max(6, Number(e.target.value) || 8) })
+                }
+                className="w-full h-10 px-2 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)] text-center font-semibold tabular-nums"
+              />
+              <span>–</span>
+              <input
+                type="number"
+                value={settings.isolationRepMax}
+                onChange={(e) =>
+                  onUpdateSettings({ isolationRepMax: Math.max(8, Number(e.target.value) || 12) })
+                }
+                className="w-full h-10 px-2 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)] text-center font-semibold tabular-nums"
+              />
+            </div>
+          </label>
+          <label className="space-y-1">
+            <span className="text-[var(--text-secondary)] block">Compound Rest (sec)</span>
+            <input
+              type="number"
+              step={15}
+              value={settings.compoundRestSec}
+              onChange={(e) =>
+                onUpdateSettings({ compoundRestSec: Math.max(30, Number(e.target.value) || 150) })
+              }
+              className="w-full h-10 px-3 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)] font-semibold tabular-nums"
+            />
+          </label>
+          <label className="space-y-1">
+            <span className="text-[var(--text-secondary)] block">Isolation Rest (sec)</span>
+            <input
+              type="number"
+              step={15}
+              value={settings.isolationRestSec}
+              onChange={(e) =>
+                onUpdateSettings({ isolationRestSec: Math.max(30, Number(e.target.value) || 75) })
+              }
+              className="w-full h-10 px-3 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)] font-semibold tabular-nums"
+            />
+          </label>
+        </div>
+
+        <div className="space-y-2.5 pt-2 border-t border-[var(--border-subtle)] text-xs">
+          <label className="flex items-center justify-between cursor-pointer">
+            <span>Auto-generate warmup sets on compound opener</span>
+            <input
+              type="checkbox"
+              checked={settings.autoWarmups}
+              onChange={(e) => onUpdateSettings({ autoWarmups: e.target.checked })}
+              className="h-4 w-4 accent-[var(--accent)]"
+            />
+          </label>
+          <label className="flex items-center justify-between cursor-pointer">
+            <span>Auto-pair trailing isolation exercises as supersets</span>
+            <input
+              type="checkbox"
+              checked={settings.autoSupersets}
+              onChange={(e) => onUpdateSettings({ autoSupersets: e.target.checked })}
+              className="h-4 w-4 accent-[var(--accent)]"
+            />
+          </label>
+          <label className="flex items-center justify-between cursor-pointer">
+            <span>Rest timer audio chime</span>
+            <input
+              type="checkbox"
+              checked={settings.soundEnabled}
+              onChange={(e) => onUpdateSettings({ soundEnabled: e.target.checked })}
+              className="h-4 w-4 accent-[var(--accent)]"
+            />
+          </label>
+        </div>
+      </section>
+
+      {/* Appearance, Units & Export */}
+      <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 space-y-3">
+        <h3 className="text-sm font-bold">Display & Data</h3>
+
+        <div className="grid grid-cols-2 gap-2.5">
+          <button
+            onClick={() =>
+              onUpdateSettings({ theme: settings.theme === 'dark' ? 'light' : 'dark' })
+            }
+            className="h-11 rounded-xl bg-[var(--bg-surface)] text-xs font-semibold flex items-center justify-center gap-2"
+          >
+            {settings.theme === 'dark' ? (
+              <>
+                <Moon className="h-4 w-4 text-[var(--accent)]" />
+                Dark Gym Mode
+              </>
+            ) : (
+              <>
+                <Sun className="h-4 w-4 text-[var(--amber)]" />
+                Light Mode
+              </>
+            )}
+          </button>
+
+          <button
+            onClick={() =>
+              onUpdateSettings({
+                units: settings.units === 'lbs' ? 'kg' : 'lbs',
+                barbellWeight: settings.units === 'lbs' ? 20 : 45,
+              })
+            }
+            className="h-11 rounded-xl bg-[var(--bg-surface)] text-xs font-semibold tabular-nums"
+          >
+            Units: {settings.units.toUpperCase()} ({settings.units === 'lbs' ? '45lb' : '20kg'} bar)
+          </button>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2.5 pt-1">
+          <button
+            onClick={() =>
+              downloadFile(
+                `foundry-backup-${new Date().toISOString().slice(0, 10)}.json`,
+                JSON.stringify({ settings, workouts }, null, 2),
+                'application/json'
+              )
+            }
+            className="h-10 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs font-semibold flex items-center justify-center gap-1.5"
+          >
+            <Download className="h-3.5 w-3.5" />
+            Export JSON
+          </button>
+          <button
+            onClick={() =>
+              downloadFile(
+                `foundry-workouts-${new Date().toISOString().slice(0, 10)}.csv`,
+                workoutsToCsv(workouts),
+                'text/csv'
+              )
+            }
+            className="h-10 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs font-semibold flex items-center justify-center gap-1.5"
+          >
+            <Download className="h-3.5 w-3.5" />
+            Export CSV
+          </button>
+        </div>
+      </section>
+    </div>
+  );
+}

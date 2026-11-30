@@ -1,0 +1,117 @@
+import { DEFAULT_SETTINGS } from '../data/splits';
+import type { ExercisePreference, UserSettings, Workout } from '../types/workout';
+
+const KEYS = {
+  settings: 'foundry_settings_v1',
+  workouts: 'foundry_workouts_v1',
+  draft: 'foundry_active_draft_v1',
+  preferences: 'foundry_exercise_prefs_v1',
+  queue: 'foundry_sync_queue_v1',
+  lastSynced: 'foundry_last_synced_v1',
+  customMuscles: 'foundry_custom_muscles_v1',
+} as const;
+
+export type SyncOp =
+  | { id: string; type: 'upsert_settings'; payload: UserSettings; enqueuedAt: string }
+  | { id: string; type: 'upsert_workout'; payload: Workout; enqueuedAt: string }
+  | { id: string; type: 'delete_workout'; payload: { workoutId: string }; enqueuedAt: string }
+  | { id: string; type: 'upsert_preference'; payload: ExercisePreference; enqueuedAt: string };
+
+function readJson<T>(key: string, fallback: T): T {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return fallback;
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+function writeJson<T>(key: string, value: T): void {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Ignore quota errors cleanly
+  }
+}
+
+export function loadSettings(): UserSettings {
+  const stored = readJson<Partial<UserSettings> | null>(KEYS.settings, null);
+  if (!stored) return { ...DEFAULT_SETTINGS, equipment: { ...DEFAULT_SETTINGS.equipment } };
+  return {
+    ...DEFAULT_SETTINGS,
+    ...stored,
+    equipment: {
+      ...DEFAULT_SETTINGS.equipment,
+      ...(stored.equipment ?? {}),
+    },
+  };
+}
+
+export function saveSettings(settings: UserSettings): void {
+  writeJson(KEYS.settings, settings);
+}
+
+export function loadWorkouts(): Workout[] {
+  return readJson<Workout[]>(KEYS.workouts, []);
+}
+
+export function saveWorkouts(workouts: Workout[]): void {
+  writeJson(KEYS.workouts, workouts);
+}
+
+export function loadActiveDraft(): Workout | null {
+  return readJson<Workout | null>(KEYS.draft, null);
+}
+
+export function saveActiveDraft(workout: Workout | null): void {
+  if (!workout) {
+    try {
+      localStorage.removeItem(KEYS.draft);
+    } catch {
+      // Ignore
+    }
+    return;
+  }
+  writeJson(KEYS.draft, workout);
+}
+
+export function loadPreferences(): Record<string, ExercisePreference> {
+  return readJson<Record<string, ExercisePreference>>(KEYS.preferences, {});
+}
+
+export function savePreferences(prefs: Record<string, ExercisePreference>): void {
+  writeJson(KEYS.preferences, prefs);
+}
+
+export function loadSyncQueue(): SyncOp[] {
+  return readJson<SyncOp[]>(KEYS.queue, []);
+}
+
+export function saveSyncQueue(ops: SyncOp[]): void {
+  writeJson(KEYS.queue, ops);
+}
+
+export function loadLastSyncedAt(): string | null {
+  try {
+    return localStorage.getItem(KEYS.lastSynced);
+  } catch {
+    return null;
+  }
+}
+
+export function saveLastSyncedAt(iso: string): void {
+  try {
+    localStorage.setItem(KEYS.lastSynced, iso);
+  } catch {
+    // Ignore
+  }
+}
+
+export function loadCustomMuscles(): string[] {
+  return readJson<string[]>(KEYS.customMuscles, ['chest', 'back', 'quads', 'core']);
+}
+
+export function saveCustomMuscles(muscles: string[]): void {
+  writeJson(KEYS.customMuscles, muscles);
+}

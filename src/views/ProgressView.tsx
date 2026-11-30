@@ -1,0 +1,354 @@
+import { useMemo, useState } from 'react';
+import { Award, BarChart3, Flame, Search, TrendingUp } from 'lucide-react';
+import { EXERCISES, EXERCISE_MAP } from '../data/exercises';
+import { MUSCLE_LABELS } from '../data/splits';
+import { calculateMuscleFreshness } from '../engine/freshness';
+import { getExerciseHistory } from '../engine/progression';
+import { formatDateShort, formatRelativeTime, formatVolume } from '../lib/format';
+import type { MuscleGroup, Units, Workout } from '../types/workout';
+
+interface Props {
+  workouts: Workout[];
+  units: Units;
+}
+
+const MUSCLES = Object.keys(MUSCLE_LABELS) as MuscleGroup[];
+
+function ProgressionChart({
+  points,
+  units,
+}: {
+  points: Array<{ label: string; value: number }>;
+  units: Units;
+}) {
+  if (points.length === 0) return null;
+
+  const width = 340;
+  const height = 140;
+  const padX = 16;
+  const padY = 18;
+
+  const values = points.map((p) => p.value);
+  const minVal = Math.min(...values);
+  const maxVal = Math.max(...values);
+  const span = Math.max(1, maxVal - minVal);
+
+  const coords = points.map((p, i) => {
+    const x =
+      points.length === 1
+        ? width / 2
+        : padX + (i / (points.length - 1)) * (width - padX * 2);
+    const y =
+      height - padY - ((p.value - minVal) / span) * (height - padY * 2);
+    return { x, y, ...p };
+  });
+
+  const polyline = coords.map((c) => `${c.x},${c.y}`).join(' ');
+  const areaPath =
+    coords.length > 1
+      ? `M ${coords[0].x},${height - padY} L ${coords
+          .map((c) => `${c.x},${c.y}`)
+          .join(' L ')} L ${coords[coords.length - 1].x},${height - padY} Z`
+      : '';
+
+  return (
+    <div className="rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)] p-3">
+      <div className="flex items-center justify-between text-[11px] text-[var(--text-secondary)] mb-1 tabular-nums">
+        <span>Low: {minVal} {units}</span>
+        <span>Peak: {maxVal} {units}</span>
+      </div>
+      <svg viewBox={`0 0 ${width} ${height}`} className="w-full h-36 overflow-visible">
+        <defs>
+          <linearGradient id="foundryChartGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="var(--accent)" stopOpacity="0.32" />
+            <stop offset="100%" stopColor="var(--accent)" stopOpacity="0" />
+          </linearGradient>
+        </defs>
+
+        {areaPath && <path d={areaPath} fill="url(#foundryChartGrad)" />}
+        {coords.length > 1 && (
+          <polyline
+            fill="none"
+            stroke="var(--accent)"
+            strokeWidth="2.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            points={polyline}
+          />
+        )}
+        {coords.map((c, idx) => (
+          <g key={idx}>
+            <circle cx={c.x} cy={c.y} r="4" fill="var(--accent)" />
+            <circle cx={c.x} cy={c.y} r="2" fill="var(--bg-card)" />
+          </g>
+        ))}
+      </svg>
+      <div className="flex justify-between text-[10px] text-[var(--text-muted)] mt-1 tabular-nums">
+        <span>{points[0].label}</span>
+        <span>{points[points.length - 1].label}</span>
+      </div>
+    </div>
+  );
+}
+
+export function ProgressView({ workouts, units }: Props) {
+  const [query, setQuery] = useState('');
+  const [selectedExId, setSelectedExId] = useState<string | null>(null);
+  const [metric, setMetric] = useState<'e1rm' | 'topWeight'>('e1rm');
+
+  const completed = useMemo(
+    () => workouts.filter((w) => Boolean(w.completedAt)),
+    [workouts]
+  );
+
+  const weeklyStats = useMemo(() => {
+    const sevenDaysAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
+    let sessionsThisWeek = 0;
+    let weeklyVolume = 0;
+    let easyOrTarget = 0;
+    let hard = 0;
+
+    for (const w of completed) {
+      const ts = new Date(w.completedAt!).getTime();
+      if (ts >= sevenDaysAgo) {
+        sessionsThisWeek++;
+        weeklyVolume += w.totalVolume;
+      }
+      for (const ex of w.exercises) {
+        if (ex.effortRating === 'hard') hard++;
+        else if (ex.effortRating === 'easy' || ex.effortRating === 'target') easyOrTarget++;
+      }
+    }
+
+    const totalRated = easyOrTarget + hard;
+    const eightyPct = totalRated > 0 ? Math.round((easyOrTarget / totalRated) * 100) : null;
+
+    return { sessionsThisWeek, weeklyVolume, eightyPct };
+  }, [completed]);
+
+  const freshness = useMemo(() => calculateMuscleFreshness(completed), [completed]);
+
+  const loggedExercises = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return EXERCISES.map((ex) => {
+      const history = getExerciseHistory(ex.id, completed);
+      const bestE1RM = history.length
+        ? Math.max(...history.map((h) => h.bestEstimated1RM))
+        : 0;
+      const bestWeight = history.length
+        ? Math.max(...history.map((h) => h.topWeight))
+        : 0;
+      return { ex, history, bestE1RM, bestWeight };
+    })
+      .filter((item) => item.history.length > 0)
+      .filter(
+        (item) =>
+          !q ||
+          item.ex.name.toLowerCase().includes(q) ||
+          item.ex.primaryMuscles.some((m) => MUSCLE_LABELS[m].toLowerCase().includes(q))
+      )
+      .sort((a, b) => b.history.length - a.history.length);
+  }, [completed, query]);
+
+  const activeExId = selectedExId ?? loggedExercises[0]?.ex.id ?? null;
+  const activeDetail = loggedExercises.find((l) => l.ex.id === activeExId) ?? null;
+
+  const chartPoints = useMemo(() => {
+    if (!activeDetail) return [];
+    return [...activeDetail.history].reverse().map((h) => ({
+      label: formatDateShort(h.completedAt).replace(/^[^,]+,\s*/, ''),
+      value: metric === 'e1rm' ? h.bestEstimated1RM : h.topWeight,
+    }));
+  }, [activeDetail, metric]);
+
+  return (
+    <div className="space-y-5 pb-28">
+      <div>
+        <h2 className="text-xl font-bold">Progress & Readiness</h2>
+        <p className="text-xs text-[var(--text-secondary)]">
+          Huberman 80/20 effort balance, recovery & lift progression
+        </p>
+      </div>
+
+      {/* Top Summary Cards */}
+      <div className="grid grid-cols-3 gap-2.5">
+        <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3">
+          <div className="text-[11px] text-[var(--text-secondary)]">7d Sessions</div>
+          <div className="text-xl font-bold tabular-nums mt-0.5">
+            {weeklyStats.sessionsThisWeek}
+          </div>
+          <div className="text-[10px] text-[var(--emerald)]">Target: 3/wk</div>
+        </div>
+        <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3">
+          <div className="text-[11px] text-[var(--text-secondary)]">7d Volume</div>
+          <div className="text-xl font-bold tabular-nums mt-0.5">
+            {formatVolume(weeklyStats.weeklyVolume, units)}
+          </div>
+          <div className="text-[10px] text-[var(--text-muted)]">Working sets</div>
+        </div>
+        <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3">
+          <div className="text-[11px] text-[var(--text-secondary)]">80/20 Effort</div>
+          <div className="text-xl font-bold tabular-nums mt-0.5">
+            {weeklyStats.eightyPct !== null ? `${weeklyStats.eightyPct}%` : '—'}
+          </div>
+          <div className="text-[10px] text-[var(--text-muted)]">Non-failure</div>
+        </div>
+      </div>
+
+      {/* Muscle Freshness & Weekly Sets */}
+      <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4">
+        <div className="flex items-center justify-between mb-3">
+          <h3 className="text-sm font-bold flex items-center gap-1.5">
+            <Flame className="h-4 w-4 text-[var(--accent)]" />
+            Muscle Freshness & 7d Sets
+          </h3>
+          <span className="text-[11px] text-[var(--text-muted)]">Target ~10–15 sets/wk</span>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2.5">
+          {MUSCLES.map((m) => {
+            const f = freshness[m];
+            const barColor =
+              f.freshnessPct >= 80
+                ? 'bg-[var(--emerald)]'
+                : f.freshnessPct >= 50
+                ? 'bg-[var(--amber)]'
+                : 'bg-[var(--accent)]';
+
+            return (
+              <div key={m} className="rounded-xl bg-[var(--bg-surface)] p-2.5">
+                <div className="flex items-center justify-between text-xs mb-1">
+                  <span className="font-semibold">{MUSCLE_LABELS[m]}</span>
+                  <span className="tabular-nums text-[var(--text-secondary)]">
+                    {f.freshnessPct}%
+                  </span>
+                </div>
+                <div className="h-1.5 rounded-full bg-[var(--bg-card)] overflow-hidden mb-1.5">
+                  <div
+                    className={`h-full ${barColor}`}
+                    style={{ width: `${f.freshnessPct}%` }}
+                  />
+                </div>
+                <div className="flex items-center justify-between text-[10px] text-[var(--text-muted)] tabular-nums">
+                  <span>{f.weeklyWorkingSets} sets/7d</span>
+                  <span>{formatRelativeTime(f.lastTrainedAt)}</span>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Lift Progression Charts */}
+      <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 space-y-3">
+        <div className="flex items-center justify-between">
+          <h3 className="text-sm font-bold flex items-center gap-1.5">
+            <TrendingUp className="h-4 w-4 text-[var(--emerald)]" />
+            Lift Progression & PRs
+          </h3>
+          {activeDetail && (
+            <div className="flex rounded-lg bg-[var(--bg-surface)] p-0.5 text-[11px] font-semibold">
+              <button
+                onClick={() => setMetric('e1rm')}
+                className={`px-2 py-1 rounded-md ${
+                  metric === 'e1rm' ? 'bg-[var(--accent)] text-white' : 'text-[var(--text-secondary)]'
+                }`}
+              >
+                Est 1RM
+              </button>
+              <button
+                onClick={() => setMetric('topWeight')}
+                className={`px-2 py-1 rounded-md ${
+                  metric === 'topWeight'
+                    ? 'bg-[var(--accent)] text-white'
+                    : 'text-[var(--text-secondary)]'
+                }`}
+              >
+                Top Weight
+              </button>
+            </div>
+          )}
+        </div>
+
+        {loggedExercises.length === 0 ? (
+          <div className="py-8 text-center text-xs text-[var(--text-secondary)]">
+            <BarChart3 className="h-7 w-7 text-[var(--text-muted)] mx-auto mb-2" />
+            Complete a workout to unlock per-lift progression charts and PR tracking.
+          </div>
+        ) : (
+          <>
+            <div className="relative">
+              <Search className="h-4 w-4 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Filter logged lifts..."
+                className="w-full h-10 pl-9 pr-3 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)] text-xs focus:outline-none focus:border-[var(--accent)]"
+              />
+            </div>
+
+            <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-1">
+              {loggedExercises.map((item) => {
+                const active = item.ex.id === activeDetail?.ex.id;
+                return (
+                  <button
+                    key={item.ex.id}
+                    onClick={() => setSelectedExId(item.ex.id)}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-medium shrink-0 border transition ${
+                      active
+                        ? 'bg-[var(--accent)] border-[var(--accent)] text-white'
+                        : 'bg-[var(--bg-surface)] border-transparent text-[var(--text-secondary)]'
+                    }`}
+                  >
+                    {item.ex.name}
+                  </button>
+                );
+              })}
+            </div>
+
+            {activeDetail && (
+              <div className="space-y-3 pt-1">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <div className="font-bold text-sm">
+                      {EXERCISE_MAP[activeDetail.ex.id]?.name}
+                    </div>
+                    <div className="text-xs text-[var(--text-secondary)]">
+                      {activeDetail.history.length} sessions logged
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-[var(--amber-soft)] text-[var(--amber)] text-xs font-bold tabular-nums">
+                    <Award className="h-3.5 w-3.5" />
+                    PR: {activeDetail.bestWeight} {units} · E1RM {activeDetail.bestE1RM}
+                  </div>
+                </div>
+
+                <ProgressionChart points={chartPoints} units={units} />
+
+                <div className="space-y-1.5 max-h-48 overflow-y-auto">
+                  {activeDetail.history.map((h) => (
+                    <div
+                      key={h.workoutId}
+                      className="flex items-center justify-between rounded-xl bg-[var(--bg-surface)] px-3 py-2 text-xs tabular-nums"
+                    >
+                      <span className="text-[var(--text-secondary)]">
+                        {formatDateShort(h.completedAt)}
+                      </span>
+                      <span className="font-semibold">
+                        {h.workingSets.map((s) => `${s.weight}×${s.reps}`).join(' · ')}
+                      </span>
+                      <span className="text-[var(--emerald)] font-medium">
+                        E1RM {h.bestEstimated1RM}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </>
+        )}
+      </section>
+    </div>
+  );
+}
