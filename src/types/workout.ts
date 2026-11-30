@@ -102,6 +102,7 @@ export interface UserSettings {
   autoWarmups: boolean;
   autoSupersets: boolean;
   soundEnabled: boolean;
+  lockScreenNotifications: boolean;
   updatedAt: string;
 }
 
