@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { EXERCISE_MAP } from '../../data/exercises';
 import { COMMERCIAL_GYM_EQUIPMENT, DEFAULT_SETTINGS } from '../../data/splits';
-import type { SplitId, UserSettings } from '../../types/workout';
+import type { ExerciseDef, SplitId, UserSettings } from '../../types/workout';
 import { generateWorkout, getSwapCandidates } from '../generator';
 
 describe('workout generator', () => {
@@ -95,5 +95,54 @@ describe('workout generator', () => {
       {}
     );
     expect(commercialSwaps.some((s) => s.id === 'leg_press')).toBe(true);
+  });
+
+  it('supports Trap Bar lifts, custom exercises, and deload/pre_long_run set reductions', () => {
+    const customLift: ExerciseDef = {
+      id: 'custom_zercher_squat',
+      name: 'Zercher Squat',
+      category: 'compound',
+      movementPattern: 'squat',
+      primaryMuscles: ['quads', 'glutes'],
+      secondaryMuscles: ['core'],
+      requiredEquipment: ['barbell', 'rack'],
+      loadType: 'barbell',
+      runnerFriendly: true,
+      formCue: 'Elbows tight',
+      isCustom: true,
+    };
+
+    const deloadWorkout = generateWorkout({
+      splitId: 'ppl',
+      dayKey: 'legs',
+      settings: { ...DEFAULT_SETTINGS, trainingModifier: 'deload', setsPerLift: 3 },
+      completedWorkouts: [],
+      preferences: {},
+      customExercises: [customLift],
+    });
+    for (const ex of deloadWorkout.exercises) {
+      const workingCount = ex.sets.filter((s) => !s.isWarmup).length;
+      expect(workingCount).toBe(2);
+    }
+
+    const preRunWorkout = generateWorkout({
+      splitId: 'runner',
+      dayKey: 'runner_lower',
+      settings: { ...DEFAULT_SETTINGS, trainingModifier: 'pre_long_run', setsPerLift: 3 },
+      completedWorkouts: [],
+      preferences: {},
+    });
+    // Should favor Trap Bar Deadlift over heavy axial squats/conventional deadlifts
+    expect(preRunWorkout.exercises.some((e) => e.exerciseId === 'trap_bar_deadlift')).toBe(true);
+
+    const swapsWithCustom = getSwapCandidates(
+      'bb_back_squat',
+      [],
+      DEFAULT_SETTINGS,
+      {},
+      false,
+      [customLift]
+    );
+    expect(swapsWithCustom.some((s) => s.id === 'custom_zercher_squat')).toBe(true);
   });
 });

@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { Workout } from '../../types/workout';
-import { calculateMuscleFreshness, recommendNextDay } from '../freshness';
+import {
+  calculateMuscleFreshness,
+  computeConsistencyStats,
+  recommendNextDay,
+} from '../freshness';
 
 describe('freshness & split rotation', () => {
   const now = Date.now();
@@ -78,5 +82,27 @@ describe('freshness & split rotation', () => {
   it('rotates PPL cleanly from Legs to Push', () => {
     const next = recommendNextDay('ppl', [recentLegsWorkout], now);
     expect(next.key).toBe('push');
+  });
+
+  it('computes 16-week consistency heatmap and weekly streaks', () => {
+    const twoWeeksAgo: Workout = {
+      ...recentLegsWorkout,
+      id: 'w-prev-1',
+      completedAt: new Date(now - 7 * 24 * 60 * 60 * 1000).toISOString(),
+    };
+    const threeWeeksAgo: Workout = {
+      ...recentLegsWorkout,
+      id: 'w-prev-2',
+      completedAt: new Date(now - 14 * 24 * 60 * 60 * 1000).toISOString(),
+    };
+
+    const stats = computeConsistencyStats(
+      [recentLegsWorkout, twoWeeksAgo, threeWeeksAgo],
+      now
+    );
+    expect(stats.weeks).toHaveLength(16);
+    expect(stats.totalWorkouts).toBe(3);
+    expect(stats.currentWeeklyStreak).toBe(3);
+    expect(stats.longestWeeklyStreak).toBe(3);
   });
 });

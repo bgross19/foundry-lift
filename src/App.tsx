@@ -12,6 +12,7 @@ import { ActiveWorkout } from './components/ActiveWorkout';
 import { GYM_PROFILE_PRESETS } from './data/splits';
 import {
   loadActiveDraft,
+  loadCustomExercises,
   loadCustomMuscles,
   loadLastSyncedAt,
   loadPreferences,
@@ -19,6 +20,7 @@ import {
   loadSyncQueue,
   loadWorkouts,
   saveActiveDraft,
+  saveCustomExercises,
   saveCustomMuscles,
   savePreferences,
   saveSettings,
@@ -33,6 +35,7 @@ import {
 } from './lib/sync';
 import type {
   EquipmentKey,
+  ExerciseDef,
   ExercisePreference,
   GymProfileId,
   MuscleGroup,
@@ -53,6 +56,9 @@ export function App() {
   const [preferences, setPreferences] = useState<Record<string, ExercisePreference>>(() =>
     loadPreferences()
   );
+  const [customExercises, setCustomExercises] = useState<ExerciseDef[]>(() =>
+    loadCustomExercises()
+  );
   const [customMuscles, setCustomMuscles] = useState<MuscleGroup[]>(
     () => loadCustomMuscles() as MuscleGroup[]
   );
@@ -71,7 +77,6 @@ export function App() {
   );
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(() => loadLastSyncedAt());
 
-  // Apply theme to document root
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', settings.theme);
     const meta = document.querySelector('meta[name="theme-color"]');
@@ -80,43 +85,40 @@ export function App() {
     }
   }, [settings.theme]);
 
-  const runSync = useCallback(
-    async (uid: string | null, pull = false) => {
-      if (!uid) {
-        setSyncStatus(
-          typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'signed_out'
-        );
-        return;
-      }
-      if (typeof navigator !== 'undefined' && !navigator.onLine) {
-        setSyncStatus('offline');
-        setPendingSyncCount(loadSyncQueue().length);
-        return;
-      }
+  const runSync = useCallback(async (uid: string | null, pull = false) => {
+    if (!uid) {
+      setSyncStatus(
+        typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'signed_out'
+      );
+      return;
+    }
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setSyncStatus('offline');
+      setPendingSyncCount(loadSyncQueue().length);
+      return;
+    }
 
-      setSyncStatus('syncing');
-      try {
-        if (pull) {
-          const merged = await pullAndMergeCloud(uid);
-          setSettings(merged.settings);
-          setWorkouts(merged.workouts);
-          setPreferences(merged.preferences);
-        } else {
-          const res = await flushSyncQueue(uid);
-          if (res.error) throw new Error(res.error);
-        }
-        setPendingSyncCount(loadSyncQueue().length);
-        setLastSyncedAt(loadLastSyncedAt());
-        setSyncStatus('synced');
-      } catch {
-        setPendingSyncCount(loadSyncQueue().length);
-        setSyncStatus('error');
+    setSyncStatus('syncing');
+    try {
+      if (pull) {
+        const merged = await pullAndMergeCloud(uid);
+        setSettings(merged.settings);
+        setWorkouts(merged.workouts);
+        setPreferences(merged.preferences);
+        setCustomExercises(merged.customExercises);
+      } else {
+        const res = await flushSyncQueue(uid);
+        if (res.error) throw new Error(res.error);
       }
-    },
-    []
-  );
+      setPendingSyncCount(loadSyncQueue().length);
+      setLastSyncedAt(loadLastSyncedAt());
+      setSyncStatus('synced');
+    } catch {
+      setPendingSyncCount(loadSyncQueue().length);
+      setSyncStatus('error');
+    }
+  }, []);
 
-  // Supabase Auth listener
   useEffect(() => {
     const sb = getSupabaseClient();
     if (!sb) return;
@@ -144,7 +146,6 @@ export function App() {
     return () => sub.subscription.unsubscribe();
   }, [runSync]);
 
-  // Auto-sync on reconnect & visibility focus
   useEffect(() => {
     const onOnline = () => runSync(userId, false);
     const onOffline = () => setSyncStatus('offline');
@@ -219,6 +220,32 @@ export function App() {
     if (userId) runSync(userId, false);
   };
 
+  const handleSaveCustomExercise = (exercise: ExerciseDef) => {
+    const stamped: ExerciseDef = {
+      ...exercise,
+      isCustom: true,
+      updatedAt: new Date().toISOString(),
+    };
+    const exists = customExercises.some((e) => e.id === stamped.id);
+    const next = exists
+      ? customExercises.map((e) => (e.id === stamped.id ? stamped : e))
+      : [...customExercises, stamped].sort((a, b) => a.name.localeCompare(b.name));
+    setCustomExercises(next);
+    saveCustomExercises(next);
+    const q = enqueueSyncOp({ type: 'upsert_custom_exercise', payload: stamped });
+    setPendingSyncCount(q.length);
+    if (userId) runSync(userId, false);
+  };
+
+  const handleDeleteCustomExercise = (exerciseId: string) => {
+    const next = customExercises.filter((e) => e.id !== exerciseId);
+    setCustomExercises(next);
+    saveCustomExercises(next);
+    const q = enqueueSyncOp({ type: 'delete_custom_exercise', payload: { exerciseId } });
+    setPendingSyncCount(q.length);
+    if (userId) runSync(userId, false);
+  };
+
   const handleChangeDraft = (next: Workout | null) => {
     setActiveDraft(next);
     saveActiveDraft(next);
@@ -267,8 +294,10 @@ export function App() {
         settings={settings}
         completedWorkouts={workouts}
         preferences={preferences}
+        customExercises={customExercises}
         onChangeWorkout={handleChangeDraft}
         onUpdatePreference={handleUpdatePreference}
+        onSaveCustomExercise={handleSaveCustomExercise}
         onToggleSound={() => handleUpdateSettings({ soundEnabled: !settings.soundEnabled })}
         onMinimize={() => setIsWorkoutFullscreen(false)}
         onFinishWorkout={handleFinishWorkout}
@@ -282,7 +311,6 @@ export function App() {
 
   return (
     <div className="min-h-screen flex flex-col">
-      {/* Top App Header */}
       <header className="sticky top-0 z-30 border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)]/92 backdrop-blur-md safe-top">
         <div className="max-w-xl mx-auto px-4 h-13 flex items-center justify-between">
           <div className="flex items-center gap-2">
@@ -321,20 +349,24 @@ export function App() {
         </div>
       </header>
 
-      {/* Main Content */}
       <main className="flex-1 max-w-xl w-full mx-auto px-4 pt-4">
         {tab === 'train' && (
           <TrainView
             settings={settings}
             completedWorkouts={workouts}
             preferences={preferences}
+            customExercises={customExercises}
             customMuscles={customMuscles}
             onChangeCustomMuscles={(m) => {
               setCustomMuscles(m);
               saveCustomMuscles(m);
             }}
             onQuickSwitchGym={handleSelectGymPreset}
+            onChangeModifier={(trainingModifier) =>
+              handleUpdateSettings({ trainingModifier })
+            }
             onUpdatePreference={handleUpdatePreference}
+            onSaveCustomExercise={handleSaveCustomExercise}
             onStartWorkout={handleStartWorkout}
           />
         )}
@@ -343,19 +375,25 @@ export function App() {
           <HistoryView
             workouts={workouts}
             units={settings.units}
+            customExercises={customExercises}
             onUpdateWorkout={handleUpdateWorkout}
             onDeleteWorkout={handleDeleteWorkout}
           />
         )}
 
         {tab === 'progress' && (
-          <ProgressView workouts={workouts} units={settings.units} />
+          <ProgressView
+            workouts={workouts}
+            units={settings.units}
+            customExercises={customExercises}
+          />
         )}
 
         {tab === 'settings' && (
           <SettingsView
             settings={settings}
             workouts={workouts}
+            customExercises={customExercises}
             userEmail={userEmail}
             syncStatus={syncStatus}
             pendingSyncCount={pendingSyncCount}
@@ -363,12 +401,13 @@ export function App() {
             onUpdateSettings={handleUpdateSettings}
             onSelectGymPreset={handleSelectGymPreset}
             onToggleEquipment={handleToggleEquipment}
+            onSaveCustomExercise={handleSaveCustomExercise}
+            onDeleteCustomExercise={handleDeleteCustomExercise}
             onTriggerSync={() => userId && runSync(userId, true)}
           />
         )}
       </main>
 
-      {/* Floating Resume Pill when active workout is minimized */}
       {activeDraft && !isWorkoutFullscreen && (
         <div className="fixed bottom-20 left-1/2 -translate-x-1/2 z-40 w-[calc(100%-2rem)] max-w-md">
           <button
@@ -384,7 +423,6 @@ export function App() {
         </div>
       )}
 
-      {/* Bottom Tab Navigation */}
       <nav className="fixed bottom-0 inset-x-0 z-30 border-t border-[var(--border-subtle)] bg-[var(--bg-canvas)]/95 backdrop-blur-md safe-bottom">
         <div className="max-w-xl mx-auto grid grid-cols-4 h-16">
           {(

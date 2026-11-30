@@ -1,10 +1,17 @@
 import { DEFAULT_SETTINGS } from '../data/splits';
 import type {
   EffortRating,
+  EquipmentKey,
+  ExerciseCategory,
+  ExerciseDef,
   ExercisePreference,
   GymProfileId,
+  LoadType,
+  MovementPattern,
+  MuscleGroup,
   SplitId,
   ThemeMode,
+  TrainingModifier,
   Units,
   UserSettings,
   Workout,
@@ -12,10 +19,12 @@ import type {
   WorkoutSet,
 } from '../types/workout';
 import {
+  loadCustomExercises,
   loadPreferences,
   loadSettings,
   loadSyncQueue,
   loadWorkouts,
+  saveCustomExercises,
   saveLastSyncedAt,
   savePreferences,
   saveSettings,
@@ -35,7 +44,6 @@ export function enqueueSyncOp(op: Omit<SyncOp, 'id' | 'enqueuedAt'>): SyncOp[] {
     enqueuedAt: new Date().toISOString(),
   } as SyncOp;
 
-  // Coalesce duplicate ops targeting the same entity so offline queue stays small
   const filtered = queue.filter((existing) => {
     if (existing.type !== nextOp.type) return true;
     if (nextOp.type === 'upsert_settings' && existing.type === 'upsert_settings') return false;
@@ -60,17 +68,38 @@ export function enqueueSyncOp(op: Omit<SyncOp, 'id' | 'enqueuedAt'>): SyncOp[] {
     ) {
       return false;
     }
+    if (
+      nextOp.type === 'upsert_custom_exercise' &&
+      existing.type === 'upsert_custom_exercise' &&
+      existing.payload.id === nextOp.payload.id
+    ) {
+      return false;
+    }
+    if (
+      nextOp.type === 'delete_custom_exercise' &&
+      existing.type === 'delete_custom_exercise' &&
+      existing.payload.exerciseId === nextOp.payload.exerciseId
+    ) {
+      return false;
+    }
     return true;
   });
 
-  // If deleting a workout that has an unsent upsert, drop the upsert too
-  const finalQueue =
-    nextOp.type === 'delete_workout'
-      ? filtered.filter(
-          (item) =>
-            !(item.type === 'upsert_workout' && item.payload.id === nextOp.payload.workoutId)
+  let finalQueue = filtered;
+  if (nextOp.type === 'delete_workout') {
+    finalQueue = finalQueue.filter(
+      (item) =>
+        !(item.type === 'upsert_workout' && item.payload.id === nextOp.payload.workoutId)
+    );
+  } else if (nextOp.type === 'delete_custom_exercise') {
+    finalQueue = finalQueue.filter(
+      (item) =>
+        !(
+          item.type === 'upsert_custom_exercise' &&
+          item.payload.id === nextOp.payload.exerciseId
         )
-      : filtered;
+    );
+  }
 
   finalQueue.push(nextOp);
   saveSyncQueue(finalQueue);
@@ -97,6 +126,9 @@ async function applyOpToCloud(userId: string, op: SyncOp): Promise<void> {
       compound_rest_sec: s.compoundRestSec,
       isolation_rest_sec: s.isolationRestSec,
       barbell_weight: s.barbellWeight,
+      max_dumbbell_weight: s.maxDumbbellWeight,
+      keep_screen_awake: s.keepScreenAwake,
+      training_modifier: s.trainingModifier,
       units: s.units,
       theme: s.theme,
       auto_warmups: s.autoWarmups,
@@ -117,6 +149,36 @@ async function applyOpToCloud(userId: string, op: SyncOp): Promise<void> {
       personal_note: p.personalNote,
       updated_at: p.updatedAt,
     });
+    if (error) throw error;
+    return;
+  }
+
+  if (op.type === 'upsert_custom_exercise') {
+    const ex = op.payload;
+    const { error } = await sb.from('custom_exercises').upsert({
+      id: ex.id,
+      user_id: userId,
+      name: ex.name,
+      category: ex.category,
+      movement_pattern: ex.movementPattern,
+      primary_muscles: ex.primaryMuscles,
+      secondary_muscles: ex.secondaryMuscles,
+      required_equipment: ex.requiredEquipment,
+      load_type: ex.loadType,
+      runner_friendly: ex.runnerFriendly,
+      form_cue: ex.formCue,
+      updated_at: ex.updatedAt ?? new Date().toISOString(),
+    });
+    if (error) throw error;
+    return;
+  }
+
+  if (op.type === 'delete_custom_exercise') {
+    const { error } = await sb
+      .from('custom_exercises')
+      .delete()
+      .eq('id', op.payload.exerciseId)
+      .eq('user_id', userId);
     if (error) throw error;
     return;
   }
@@ -150,7 +212,6 @@ async function applyOpToCloud(userId: string, op: SyncOp): Promise<void> {
     });
     if (wErr) throw wErr;
 
-    // Replace child rows cleanly for this workout so edits/deletions stay exact
     const { error: delSetsErr } = await sb
       .from('workout_sets')
       .delete()
@@ -245,6 +306,7 @@ export async function pullAndMergeCloud(userId: string): Promise<{
   settings: UserSettings;
   workouts: Workout[];
   preferences: Record<string, ExercisePreference>;
+  customExercises: ExerciseDef[];
 }> {
   const sb = getSupabaseClient();
   if (!sb) {
@@ -252,27 +314,41 @@ export async function pullAndMergeCloud(userId: string): Promise<{
       settings: loadSettings(),
       workouts: loadWorkouts(),
       preferences: loadPreferences(),
+      customExercises: loadCustomExercises(),
     };
   }
 
-  // First push any pending local mutations so cloud gets latest edits
   await flushSyncQueue(userId);
 
-  const [settingsRes, prefsRes, workoutsRes, exercisesRes, setsRes] = await Promise.all([
-    sb.from('user_settings').select('*').eq('user_id', userId).maybeSingle(),
-    sb.from('exercise_preferences').select('*').eq('user_id', userId),
-    sb.from('workouts').select('*').eq('user_id', userId).order('completed_at', { ascending: false }),
-    sb.from('workout_exercises').select('*').eq('user_id', userId).order('order_index', { ascending: true }),
-    sb.from('workout_sets').select('*').eq('user_id', userId).order('set_index', { ascending: true }),
-  ]);
+  const [settingsRes, prefsRes, customExRes, workoutsRes, exercisesRes, setsRes] =
+    await Promise.all([
+      sb.from('user_settings').select('*').eq('user_id', userId).maybeSingle(),
+      sb.from('exercise_preferences').select('*').eq('user_id', userId),
+      sb.from('custom_exercises').select('*').eq('user_id', userId),
+      sb
+        .from('workouts')
+        .select('*')
+        .eq('user_id', userId)
+        .order('completed_at', { ascending: false }),
+      sb
+        .from('workout_exercises')
+        .select('*')
+        .eq('user_id', userId)
+        .order('order_index', { ascending: true }),
+      sb
+        .from('workout_sets')
+        .select('*')
+        .eq('user_id', userId)
+        .order('set_index', { ascending: true }),
+    ]);
 
   if (settingsRes.error) throw settingsRes.error;
   if (prefsRes.error) throw prefsRes.error;
+  if (customExRes.error) throw customExRes.error;
   if (workoutsRes.error) throw workoutsRes.error;
   if (exercisesRes.error) throw exercisesRes.error;
   if (setsRes.error) throw setsRes.error;
 
-  // Merge settings
   const localSettings = loadSettings();
   let mergedSettings = localSettings;
   if (settingsRes.data) {
@@ -283,7 +359,8 @@ export async function pullAndMergeCloud(userId: string): Promise<{
       mergedSettings = {
         ...DEFAULT_SETTINGS,
         activeSplit: (remote.active_split as SplitId) ?? DEFAULT_SETTINGS.activeSplit,
-        activeGymProfile: (remote.active_gym_profile as GymProfileId) ?? DEFAULT_SETTINGS.activeGymProfile,
+        activeGymProfile:
+          (remote.active_gym_profile as GymProfileId) ?? DEFAULT_SETTINGS.activeGymProfile,
         equipment: {
           ...DEFAULT_SETTINGS.equipment,
           ...(remote.equipment ?? {}),
@@ -297,6 +374,14 @@ export async function pullAndMergeCloud(userId: string): Promise<{
         compoundRestSec: Number(remote.compound_rest_sec ?? DEFAULT_SETTINGS.compoundRestSec),
         isolationRestSec: Number(remote.isolation_rest_sec ?? DEFAULT_SETTINGS.isolationRestSec),
         barbellWeight: Number(remote.barbell_weight ?? DEFAULT_SETTINGS.barbellWeight),
+        maxDumbbellWeight: Number(
+          remote.max_dumbbell_weight ?? DEFAULT_SETTINGS.maxDumbbellWeight
+        ),
+        keepScreenAwake: Boolean(
+          remote.keep_screen_awake ?? DEFAULT_SETTINGS.keepScreenAwake
+        ),
+        trainingModifier:
+          (remote.training_modifier as TrainingModifier) ?? DEFAULT_SETTINGS.trainingModifier,
         units: (remote.units as Units) ?? DEFAULT_SETTINGS.units,
         theme: (remote.theme as ThemeMode) ?? DEFAULT_SETTINGS.theme,
         autoWarmups: Boolean(remote.auto_warmups ?? DEFAULT_SETTINGS.autoWarmups),
@@ -307,7 +392,6 @@ export async function pullAndMergeCloud(userId: string): Promise<{
       saveSettings(mergedSettings);
     }
   } else if (new Date(localSettings.updatedAt).getTime() > 0) {
-    // Push initial local settings to cloud
     enqueueSyncOp({ type: 'upsert_settings', payload: localSettings });
   }
 
@@ -329,6 +413,41 @@ export async function pullAndMergeCloud(userId: string): Promise<{
     }
   }
   savePreferences(mergedPrefs);
+
+  // Merge custom exercises
+  const localCustom = loadCustomExercises();
+  const customMap = new Map<string, ExerciseDef>();
+  for (const row of customExRes.data ?? []) {
+    customMap.set(row.id, {
+      id: row.id,
+      name: row.name,
+      category: row.category as ExerciseCategory,
+      movementPattern: row.movement_pattern as MovementPattern,
+      primaryMuscles: (row.primary_muscles ?? []) as MuscleGroup[],
+      secondaryMuscles: (row.secondary_muscles ?? []) as MuscleGroup[],
+      requiredEquipment: (row.required_equipment ?? []) as EquipmentKey[],
+      loadType: row.load_type as LoadType,
+      runnerFriendly: Boolean(row.runner_friendly),
+      formCue: row.form_cue ?? '',
+      isCustom: true,
+      updatedAt: row.updated_at,
+    });
+  }
+  for (const lc of localCustom) {
+    const existing = customMap.get(lc.id);
+    if (!existing) {
+      customMap.set(lc.id, lc);
+      enqueueSyncOp({ type: 'upsert_custom_exercise', payload: lc });
+    } else if (
+      new Date(lc.updatedAt ?? 0).getTime() > new Date(existing.updatedAt ?? 0).getTime()
+    ) {
+      customMap.set(lc.id, lc);
+    }
+  }
+  const mergedCustomExercises = Array.from(customMap.values()).sort((a, b) =>
+    a.name.localeCompare(b.name)
+  );
+  saveCustomExercises(mergedCustomExercises);
 
   // Reconstruct cloud workouts
   const setsByEx = new Map<string, WorkoutSet[]>();
@@ -382,14 +501,12 @@ export async function pullAndMergeCloud(userId: string): Promise<{
     updatedAt: w.updated_at,
   }));
 
-  // Merge local + remote workouts (keep any unsynced local-only workouts too)
   const localWorkouts = loadWorkouts();
   const byId = new Map<string, Workout>();
   for (const rw of remoteWorkouts) byId.set(rw.id, rw);
   for (const lw of localWorkouts) {
     const existing = byId.get(lw.id);
     if (!existing) {
-      // Local workout created offline before sign-in — keep & enqueue upload
       byId.set(lw.id, lw);
       enqueueSyncOp({ type: 'upsert_workout', payload: lw });
     } else if (new Date(lw.updatedAt).getTime() > new Date(existing.updatedAt).getTime()) {
@@ -411,5 +528,6 @@ export async function pullAndMergeCloud(userId: string): Promise<{
     settings: mergedSettings,
     workouts: mergedWorkouts,
     preferences: mergedPrefs,
+    customExercises: mergedCustomExercises,
   };
 }
