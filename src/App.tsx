@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Activity,
   Cloud,
@@ -9,6 +9,7 @@ import {
   Settings as SettingsIcon,
 } from 'lucide-react';
 import { ActiveWorkout } from './components/ActiveWorkout';
+import { buildExerciseMap } from './data/exercises';
 import { GYM_PROFILE_PRESETS } from './data/splits';
 import {
   loadActiveDraft,
@@ -17,6 +18,8 @@ import {
   loadLastSyncedAt,
   loadPreferences,
   loadSettings,
+  loadStravaRuns,
+  loadStravaStatus,
   loadSyncQueue,
   loadWorkouts,
   saveActiveDraft,
@@ -24,8 +27,18 @@ import {
   saveCustomMuscles,
   savePreferences,
   saveSettings,
+  saveStravaRuns,
+  saveStravaStatus,
   saveWorkouts,
 } from './lib/storage';
+import {
+  disconnectStrava,
+  exchangeStravaCode,
+  fetchRecentStravaRuns,
+  fetchStravaStatus,
+  getStravaAuthorizeUrl,
+  postWorkoutToStrava,
+} from './lib/stravaClient';
 import { getSupabaseClient } from './lib/supabase';
 import {
   enqueueSyncOp,
@@ -39,6 +52,8 @@ import type {
   ExercisePreference,
   GymProfileId,
   MuscleGroup,
+  StravaRunSummary,
+  StravaStatus,
   UserSettings,
   Workout,
 } from './types/workout';
@@ -62,6 +77,10 @@ export function App() {
   const [customMuscles, setCustomMuscles] = useState<MuscleGroup[]>(
     () => loadCustomMuscles() as MuscleGroup[]
   );
+  const [stravaStatus, setStravaStatus] = useState<StravaStatus>(() => loadStravaStatus());
+  const [stravaRuns, setStravaRuns] = useState<StravaRunSummary[]>(() => loadStravaRuns());
+  const [stravaMessage, setStravaMessage] = useState<string | null>(null);
+
   const [activeDraft, setActiveDraft] = useState<Workout | null>(() => loadActiveDraft());
   const [isWorkoutFullscreen, setIsWorkoutFullscreen] = useState<boolean>(() =>
     Boolean(loadActiveDraft())
@@ -77,6 +96,11 @@ export function App() {
   );
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(() => loadLastSyncedAt());
 
+  const exerciseMap = useMemo(
+    () => buildExerciseMap(customExercises),
+    [customExercises]
+  );
+
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', settings.theme);
     const meta = document.querySelector('meta[name="theme-color"]');
@@ -85,40 +109,67 @@ export function App() {
     }
   }, [settings.theme]);
 
-  const runSync = useCallback(async (uid: string | null, pull = false) => {
-    if (!uid) {
-      setSyncStatus(
-        typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'signed_out'
-      );
-      return;
-    }
-    if (typeof navigator !== 'undefined' && !navigator.onLine) {
-      setSyncStatus('offline');
-      setPendingSyncCount(loadSyncQueue().length);
-      return;
-    }
+  useEffect(() => {
+    if (!stravaMessage) return;
+    const t = window.setTimeout(() => setStravaMessage(null), 5000);
+    return () => window.clearTimeout(t);
+  }, [stravaMessage]);
 
-    setSyncStatus('syncing');
+  const refreshStravaData = useCallback(async (uid: string | null) => {
+    if (!uid || (typeof navigator !== 'undefined' && !navigator.onLine)) return;
     try {
-      if (pull) {
-        const merged = await pullAndMergeCloud(uid);
-        setSettings(merged.settings);
-        setWorkouts(merged.workouts);
-        setPreferences(merged.preferences);
-        setCustomExercises(merged.customExercises);
-      } else {
-        const res = await flushSyncQueue(uid);
-        if (res.error) throw new Error(res.error);
+      const status = await fetchStravaStatus();
+      setStravaStatus(status);
+      saveStravaStatus(status);
+      if (status.connected) {
+        const runs = await fetchRecentStravaRuns(7);
+        setStravaRuns(runs);
+        saveStravaRuns(runs);
       }
-      setPendingSyncCount(loadSyncQueue().length);
-      setLastSyncedAt(loadLastSyncedAt());
-      setSyncStatus('synced');
     } catch {
-      setPendingSyncCount(loadSyncQueue().length);
-      setSyncStatus('error');
+      // Non-fatal: keep cached Strava status/runs offline
     }
   }, []);
 
+  const runSync = useCallback(
+    async (uid: string | null, pull = false) => {
+      if (!uid) {
+        setSyncStatus(
+          typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'signed_out'
+        );
+        return;
+      }
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        setSyncStatus('offline');
+        setPendingSyncCount(loadSyncQueue().length);
+        return;
+      }
+
+      setSyncStatus('syncing');
+      try {
+        if (pull) {
+          const merged = await pullAndMergeCloud(uid);
+          setSettings(merged.settings);
+          setWorkouts(merged.workouts);
+          setPreferences(merged.preferences);
+          setCustomExercises(merged.customExercises);
+          refreshStravaData(uid);
+        } else {
+          const res = await flushSyncQueue(uid);
+          if (res.error) throw new Error(res.error);
+        }
+        setPendingSyncCount(loadSyncQueue().length);
+        setLastSyncedAt(loadLastSyncedAt());
+        setSyncStatus('synced');
+      } catch {
+        setPendingSyncCount(loadSyncQueue().length);
+        setSyncStatus('error');
+      }
+    },
+    [refreshStravaData]
+  );
+
+  // Supabase Auth listener
   useEffect(() => {
     const sb = getSupabaseClient();
     if (!sb) return;
@@ -145,6 +196,42 @@ export function App() {
 
     return () => sub.subscription.unsubscribe();
   }, [runSync]);
+
+  // Handle Strava OAuth callback (?code=...&state=foundry_strava) once signed in
+  useEffect(() => {
+    if (!userId) return;
+    const params = new URLSearchParams(window.location.search);
+    const code = params.get('code');
+    const state = params.get('state');
+    const scope = params.get('scope') ?? undefined;
+    const oauthErr = params.get('error');
+
+    if (oauthErr && state === 'foundry_strava') {
+      window.history.replaceState({}, '', window.location.pathname);
+      setStravaMessage(`Strava authorization canceled (${oauthErr}).`);
+      setTab('settings');
+      return;
+    }
+
+    if (code && state === 'foundry_strava') {
+      window.history.replaceState({}, '', window.location.pathname);
+      setTab('settings');
+      exchangeStravaCode(code, scope)
+        .then(async (status) => {
+          setStravaStatus(status);
+          saveStravaStatus(status);
+          const runs = await fetchRecentStravaRuns(7);
+          setStravaRuns(runs);
+          saveStravaRuns(runs);
+          setStravaMessage(`Connected to Strava as ${status.athleteName ?? 'Athlete'}!`);
+        })
+        .catch((err) => {
+          setStravaMessage(
+            err instanceof Error ? err.message : 'Strava connection failed'
+          );
+        });
+    }
+  }, [userId]);
 
   useEffect(() => {
     const onOnline = () => runSync(userId, false);
@@ -246,6 +333,51 @@ export function App() {
     if (userId) runSync(userId, false);
   };
 
+  const handlePostToStrava = async (workout: Workout) => {
+    if (!userId) {
+      setStravaMessage('Sign in to Supabase in Settings before posting to Strava.');
+      return;
+    }
+    // Ensure workout is synced first so the Edge Function can record strava_activity_id
+    await runSync(userId, false);
+    const res = await postWorkoutToStrava(workout, exerciseMap, settings.units);
+    const updated: Workout = {
+      ...workout,
+      stravaActivityId: res.stravaActivityId,
+      updatedAt: new Date().toISOString(),
+    };
+    setWorkouts((prev) => {
+      const next = prev.map((w) => (w.id === workout.id ? updated : w));
+      saveWorkouts(next);
+      return next;
+    });
+    setStravaMessage(
+      res.alreadyPosted ? 'Already posted on Strava!' : 'Workout posted to Strava!'
+    );
+  };
+
+  const handleConnectStrava = async () => {
+    const redirectUri = `${window.location.origin}${window.location.pathname}`;
+    const url = await getStravaAuthorizeUrl(redirectUri);
+    window.location.assign(url);
+  };
+
+  const handleDisconnectStrava = async () => {
+    const status = await disconnectStrava();
+    setStravaStatus(status);
+    saveStravaStatus(status);
+    setStravaRuns([]);
+    saveStravaRuns([]);
+    setStravaMessage('Disconnected Strava.');
+  };
+
+  const handleRefreshStravaRuns = async () => {
+    const runs = await fetchRecentStravaRuns(7);
+    setStravaRuns(runs);
+    saveStravaRuns(runs);
+    setStravaMessage(`Synced ${runs.length} Strava run${runs.length === 1 ? '' : 's'} (7d).`);
+  };
+
   const handleChangeDraft = (next: Workout | null) => {
     setActiveDraft(next);
     saveActiveDraft(next);
@@ -266,7 +398,13 @@ export function App() {
 
     const q = enqueueSyncOp({ type: 'upsert_workout', payload: finalWorkout });
     setPendingSyncCount(q.length);
-    if (userId) runSync(userId, false);
+    if (userId) {
+      runSync(userId, false).then(() => {
+        if (stravaStatus.connected && settings.stravaAutoPost && navigator.onLine) {
+          handlePostToStrava(finalWorkout).catch(() => {});
+        }
+      });
+    }
   };
 
   const handleUpdateWorkout = (updated: Workout) => {
@@ -349,6 +487,17 @@ export function App() {
         </div>
       </header>
 
+      {stravaMessage && (
+        <div className="max-w-xl w-full mx-auto px-4 pt-3">
+          <div className="rounded-xl bg-[#FC4C02]/15 border border-[#FC4C02]/40 px-3 py-2 text-xs font-medium text-[#FC4C02] flex items-center justify-between">
+            <span>{stravaMessage}</span>
+            <button onClick={() => setStravaMessage(null)} className="underline ml-2">
+              Dismiss
+            </button>
+          </div>
+        </div>
+      )}
+
       <main className="flex-1 max-w-xl w-full mx-auto px-4 pt-4">
         {tab === 'train' && (
           <TrainView
@@ -356,6 +505,7 @@ export function App() {
             completedWorkouts={workouts}
             preferences={preferences}
             customExercises={customExercises}
+            stravaRuns={stravaRuns}
             customMuscles={customMuscles}
             onChangeCustomMuscles={(m) => {
               setCustomMuscles(m);
@@ -376,6 +526,8 @@ export function App() {
             workouts={workouts}
             units={settings.units}
             customExercises={customExercises}
+            stravaConnected={stravaStatus.connected}
+            onPostToStrava={handlePostToStrava}
             onUpdateWorkout={handleUpdateWorkout}
             onDeleteWorkout={handleDeleteWorkout}
           />
@@ -386,6 +538,7 @@ export function App() {
             workouts={workouts}
             units={settings.units}
             customExercises={customExercises}
+            stravaRuns={stravaRuns}
           />
         )}
 
@@ -398,12 +551,17 @@ export function App() {
             syncStatus={syncStatus}
             pendingSyncCount={pendingSyncCount}
             lastSyncedAt={lastSyncedAt}
+            stravaStatus={stravaStatus}
+            stravaRunsCount={stravaRuns.length}
             onUpdateSettings={handleUpdateSettings}
             onSelectGymPreset={handleSelectGymPreset}
             onToggleEquipment={handleToggleEquipment}
             onSaveCustomExercise={handleSaveCustomExercise}
             onDeleteCustomExercise={handleDeleteCustomExercise}
             onTriggerSync={() => userId && runSync(userId, true)}
+            onConnectStrava={handleConnectStrava}
+            onDisconnectStrava={handleDisconnectStrava}
+            onRefreshStravaRuns={handleRefreshStravaRuns}
           />
         )}
       </main>

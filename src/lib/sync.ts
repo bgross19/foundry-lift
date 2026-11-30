@@ -129,6 +129,7 @@ async function applyOpToCloud(userId: string, op: SyncOp): Promise<void> {
       max_dumbbell_weight: s.maxDumbbellWeight,
       keep_screen_awake: s.keepScreenAwake,
       training_modifier: s.trainingModifier,
+      strava_auto_post: s.stravaAutoPost,
       units: s.units,
       theme: s.theme,
       auto_warmups: s.autoWarmups,
@@ -208,6 +209,7 @@ async function applyOpToCloud(userId: string, op: SyncOp): Promise<void> {
       total_volume: w.totalVolume,
       notes: w.notes,
       cooldown_completed: w.cooldownCompleted,
+      strava_activity_id: w.stravaActivityId ?? null,
       updated_at: w.updatedAt,
     });
     if (wErr) throw wErr;
@@ -382,6 +384,9 @@ export async function pullAndMergeCloud(userId: string): Promise<{
         ),
         trainingModifier:
           (remote.training_modifier as TrainingModifier) ?? DEFAULT_SETTINGS.trainingModifier,
+        stravaAutoPost: Boolean(
+          remote.strava_auto_post ?? DEFAULT_SETTINGS.stravaAutoPost
+        ),
         units: (remote.units as Units) ?? DEFAULT_SETTINGS.units,
         theme: (remote.theme as ThemeMode) ?? DEFAULT_SETTINGS.theme,
         autoWarmups: Boolean(remote.auto_warmups ?? DEFAULT_SETTINGS.autoWarmups),
@@ -497,6 +502,7 @@ export async function pullAndMergeCloud(userId: string): Promise<{
     totalVolume: Number(w.total_volume),
     notes: w.notes ?? '',
     cooldownCompleted: Boolean(w.cooldown_completed),
+    stravaActivityId: w.strava_activity_id != null ? Number(w.strava_activity_id) : null,
     exercises: (exByWorkout.get(w.id) ?? []).sort((a, b) => a.orderIndex - b.orderIndex),
     updatedAt: w.updated_at,
   }));
