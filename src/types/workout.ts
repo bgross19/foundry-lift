@@ -1,0 +1,180 @@
+export type EquipmentKey =
+  | 'barbell'
+  | 'rack'
+  | 'dumbbell'
+  | 'bench'
+  | 'kettlebell'
+  | 'bodyweight'
+  | 'pullup_bar'
+  | 'dip_bar'
+  | 'landmine'
+  | 'band'
+  | 'cable'
+  | 'machine';
+
+export type MuscleGroup =
+  | 'quads'
+  | 'hamstrings'
+  | 'glutes'
+  | 'calves'
+  | 'chest'
+  | 'back'
+  | 'shoulders'
+  | 'biceps'
+  | 'triceps'
+  | 'core'
+  | 'neck';
+
+export type SplitId =
+  | 'ppl'
+  | 'runner'
+  | 'huberman'
+  | 'upper_lower'
+  | 'full_body'
+  | 'custom';
+
+export type GymProfileId = 'school' | 'commercial' | 'custom';
+
+export type MovementPattern =
+  | 'squat'
+  | 'hinge'
+  | 'lunge'
+  | 'calf'
+  | 'horizontal_push'
+  | 'vertical_push'
+  | 'horizontal_pull'
+  | 'vertical_pull'
+  | 'fly_raise'
+  | 'biceps'
+  | 'triceps'
+  | 'core'
+  | 'neck';
+
+export type ExerciseCategory = 'compound' | 'isolation';
+
+export type LoadType = 'barbell' | 'dumbbell' | 'bodyweight_plus' | 'machine' | 'band';
+
+export type EffortRating = 'easy' | 'target' | 'hard';
+
+export type Units = 'lbs' | 'kg';
+
+export type ThemeMode = 'dark' | 'light';
+
+export interface ExerciseDef {
+  id: string;
+  name: string;
+  category: ExerciseCategory;
+  movementPattern: MovementPattern;
+  primaryMuscles: MuscleGroup[];
+  secondaryMuscles: MuscleGroup[];
+  requiredEquipment: EquipmentKey[];
+  loadType: LoadType;
+  runnerFriendly: boolean;
+  formCue: string;
+}
+
+export type EquipmentMap = Record<EquipmentKey, boolean>;
+
+export interface UserSettings {
+  activeSplit: SplitId;
+  activeGymProfile: GymProfileId;
+  equipment: EquipmentMap;
+  liftsPerWorkout: number;
+  setsPerLift: number;
+  compoundRepMin: number;
+  compoundRepMax: number;
+  isolationRepMin: number;
+  isolationRepMax: number;
+  compoundRestSec: number;
+  isolationRestSec: number;
+  barbellWeight: number;
+  units: Units;
+  theme: ThemeMode;
+  autoWarmups: boolean;
+  autoSupersets: boolean;
+  soundEnabled: boolean;
+  updatedAt: string;
+}
+
+export interface WorkoutSet {
+  id: string;
+  setIndex: number;
+  isWarmup: boolean;
+  weight: number;
+  reps: number;
+  completed: boolean;
+  isPr: boolean;
+  completedAt: string | null;
+  updatedAt: string;
+}
+
+export interface WorkoutExercise {
+  id: string;
+  exerciseId: string;
+  orderIndex: number;
+  supersetGroup: string | null;
+  targetRepMin: number;
+  targetRepMax: number;
+  restSec: number;
+  effortRating: EffortRating | null;
+  sets: WorkoutSet[];
+  updatedAt: string;
+  // Transient UI/generator metadata (not required in DB)
+  progressionNote?: string;
+  progressionBadge?: 'up_weight' | 'up_reps' | 'hold' | 'new';
+}
+
+export interface Workout {
+  id: string;
+  splitId: SplitId;
+  dayKey: string;
+  title: string;
+  gymProfile: GymProfileId;
+  startedAt: string;
+  completedAt: string | null;
+  durationSec: number;
+  totalVolume: number;
+  notes: string;
+  cooldownCompleted: boolean;
+  exercises: WorkoutExercise[];
+  updatedAt: string;
+}
+
+export interface ExercisePreference {
+  exerciseId: string;
+  pinned: boolean;
+  excluded: boolean;
+  personalNote: string;
+  updatedAt: string;
+}
+
+export interface MuscleFreshness {
+  muscle: MuscleGroup;
+  freshnessPct: number; // 0..100
+  lastTrainedAt: string | null;
+  weeklyWorkingSets: number;
+}
+
+export interface SplitSlot {
+  muscles: MuscleGroup[];
+  category: ExerciseCategory;
+  preferredPatterns?: MovementPattern[];
+}
+
+export interface SplitDayDef {
+  key: string;
+  label: string;
+  shortLabel: string;
+  description: string;
+  targetMuscles: MuscleGroup[];
+  slots: SplitSlot[];
+}
+
+export interface SplitDef {
+  id: SplitId;
+  name: string;
+  shortName: string;
+  tagline: string;
+  defaultLifts: number;
+  days: SplitDayDef[];
+}

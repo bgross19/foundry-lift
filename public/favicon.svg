@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="112" fill="#0B0D12"/>
+  <rect x="36" y="36" width="440" height="440" rx="92" fill="#141821" stroke="#252C3D" stroke-width="6"/>
+  <!-- Minimal stylized dumbbell / anvil F mark -->
+  <g fill="#FF5A36">
+    <rect x="96" y="186" width="32" height="140" rx="10"/>
+    <rect x="136" y="154" width="40" height="204" rx="12"/>
+    <rect x="184" y="238" width="144" height="36" rx="8"/>
+    <rect x="336" y="154" width="40" height="204" rx="12"/>
+    <rect x="384" y="186" width="32" height="140" rx="10"/>
+  </g>
+</svg>

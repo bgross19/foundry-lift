@@ -1,0 +1,419 @@
+import { useCallback, useEffect, useState } from 'react';
+import {
+  Activity,
+  Cloud,
+  CloudOff,
+  Dumbbell,
+  History,
+  Play,
+  Settings as SettingsIcon,
+} from 'lucide-react';
+import { ActiveWorkout } from './components/ActiveWorkout';
+import { GYM_PROFILE_PRESETS } from './data/splits';
+import {
+  loadActiveDraft,
+  loadCustomMuscles,
+  loadLastSyncedAt,
+  loadPreferences,
+  loadSettings,
+  loadSyncQueue,
+  loadWorkouts,
+  saveActiveDraft,
+  saveCustomMuscles,
+  savePreferences,
+  saveSettings,
+  saveWorkouts,
+} from './lib/storage';
+import { getSupabaseClient } from './lib/supabase';
+import {
+  enqueueSyncOp,
+  flushSyncQueue,
+  pullAndMergeCloud,
+  type SyncStatus,
+} from './lib/sync';
+import type {
+  EquipmentKey,
+  ExercisePreference,
+  GymProfileId,
+  MuscleGroup,
+  UserSettings,
+  Workout,
+} from './types/workout';
+import { HistoryView } from './views/HistoryView';
+import { ProgressView } from './views/ProgressView';
+import { SettingsView } from './views/SettingsView';
+import { TrainView } from './views/TrainView';
+
+type TabId = 'train' | 'history' | 'progress' | 'settings';
+
+export function App() {
+  const [tab, setTab] = useState<TabId>('train');
+  const [settings, setSettings] = useState<UserSettings>(() => loadSettings());
+  const [workouts, setWorkouts] = useState<Workout[]>(() => loadWorkouts());
+  const [preferences, setPreferences] = useState<Record<string, ExercisePreference>>(() =>
+    loadPreferences()
+  );
+  const [customMuscles, setCustomMuscles] = useState<MuscleGroup[]>(
+    () => loadCustomMuscles() as MuscleGroup[]
+  );
+  const [activeDraft, setActiveDraft] = useState<Workout | null>(() => loadActiveDraft());
+  const [isWorkoutFullscreen, setIsWorkoutFullscreen] = useState<boolean>(() =>
+    Boolean(loadActiveDraft())
+  );
+
+  const [userId, setUserId] = useState<string | null>(null);
+  const [userEmail, setUserEmail] = useState<string | null>(null);
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>(
+    typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'signed_out'
+  );
+  const [pendingSyncCount, setPendingSyncCount] = useState<number>(
+    () => loadSyncQueue().length
+  );
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(() => loadLastSyncedAt());
+
+  // Apply theme to document root
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', settings.theme);
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) {
+      meta.setAttribute('content', settings.theme === 'dark' ? '#0B0D12' : '#F4F6FA');
+    }
+  }, [settings.theme]);
+
+  const runSync = useCallback(
+    async (uid: string | null, pull = false) => {
+      if (!uid) {
+        setSyncStatus(
+          typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'signed_out'
+        );
+        return;
+      }
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        setSyncStatus('offline');
+        setPendingSyncCount(loadSyncQueue().length);
+        return;
+      }
+
+      setSyncStatus('syncing');
+      try {
+        if (pull) {
+          const merged = await pullAndMergeCloud(uid);
+          setSettings(merged.settings);
+          setWorkouts(merged.workouts);
+          setPreferences(merged.preferences);
+        } else {
+          const res = await flushSyncQueue(uid);
+          if (res.error) throw new Error(res.error);
+        }
+        setPendingSyncCount(loadSyncQueue().length);
+        setLastSyncedAt(loadLastSyncedAt());
+        setSyncStatus('synced');
+      } catch {
+        setPendingSyncCount(loadSyncQueue().length);
+        setSyncStatus('error');
+      }
+    },
+    []
+  );
+
+  // Supabase Auth listener
+  useEffect(() => {
+    const sb = getSupabaseClient();
+    if (!sb) return;
+
+    sb.auth.getSession().then(({ data }) => {
+      const u = data.session?.user ?? null;
+      setUserId(u?.id ?? null);
+      setUserEmail(u?.email ?? null);
+      if (u?.id) {
+        runSync(u.id, true);
+      }
+    });
+
+    const { data: sub } = sb.auth.onAuthStateChange((_event, session) => {
+      const u = session?.user ?? null;
+      setUserId(u?.id ?? null);
+      setUserEmail(u?.email ?? null);
+      if (u?.id) {
+        runSync(u.id, true);
+      } else {
+        setSyncStatus(navigator.onLine ? 'signed_out' : 'offline');
+      }
+    });
+
+    return () => sub.subscription.unsubscribe();
+  }, [runSync]);
+
+  // Auto-sync on reconnect & visibility focus
+  useEffect(() => {
+    const onOnline = () => runSync(userId, false);
+    const onOffline = () => setSyncStatus('offline');
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible' && userId) {
+        runSync(userId, false);
+      }
+    };
+
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [userId, runSync]);
+
+  const commitSettings = (next: UserSettings) => {
+    const stamped = { ...next, updatedAt: new Date().toISOString() };
+    setSettings(stamped);
+    saveSettings(stamped);
+    const q = enqueueSyncOp({ type: 'upsert_settings', payload: stamped });
+    setPendingSyncCount(q.length);
+    if (userId) runSync(userId, false);
+  };
+
+  const handleUpdateSettings = (patch: Partial<UserSettings>) => {
+    commitSettings({ ...settings, ...patch });
+  };
+
+  const handleSelectGymPreset = (preset: Exclude<GymProfileId, 'custom'>) => {
+    commitSettings({
+      ...settings,
+      activeGymProfile: preset,
+      equipment: { ...GYM_PROFILE_PRESETS[preset].equipment },
+    });
+  };
+
+  const handleToggleEquipment = (key: EquipmentKey) => {
+    const nextEquip = { ...settings.equipment, [key]: !settings.equipment[key] };
+    commitSettings({
+      ...settings,
+      activeGymProfile: 'custom',
+      equipment: nextEquip,
+    });
+  };
+
+  const handleUpdatePreference = (
+    exerciseId: string,
+    patch: Partial<ExercisePreference>
+  ) => {
+    const prev = preferences[exerciseId] ?? {
+      exerciseId,
+      pinned: false,
+      excluded: false,
+      personalNote: '',
+      updatedAt: new Date().toISOString(),
+    };
+    const updated: ExercisePreference = {
+      ...prev,
+      ...patch,
+      exerciseId,
+      updatedAt: new Date().toISOString(),
+    };
+    const nextMap = { ...preferences, [exerciseId]: updated };
+    setPreferences(nextMap);
+    savePreferences(nextMap);
+    const q = enqueueSyncOp({ type: 'upsert_preference', payload: updated });
+    setPendingSyncCount(q.length);
+    if (userId) runSync(userId, false);
+  };
+
+  const handleChangeDraft = (next: Workout | null) => {
+    setActiveDraft(next);
+    saveActiveDraft(next);
+  };
+
+  const handleStartWorkout = (workout: Workout) => {
+    handleChangeDraft(workout);
+    setIsWorkoutFullscreen(true);
+  };
+
+  const handleFinishWorkout = (finalWorkout: Workout) => {
+    const nextWorkouts = [finalWorkout, ...workouts];
+    setWorkouts(nextWorkouts);
+    saveWorkouts(nextWorkouts);
+    handleChangeDraft(null);
+    setIsWorkoutFullscreen(false);
+    setTab('history');
+
+    const q = enqueueSyncOp({ type: 'upsert_workout', payload: finalWorkout });
+    setPendingSyncCount(q.length);
+    if (userId) runSync(userId, false);
+  };
+
+  const handleUpdateWorkout = (updated: Workout) => {
+    const nextWorkouts = workouts.map((w) => (w.id === updated.id ? updated : w));
+    setWorkouts(nextWorkouts);
+    saveWorkouts(nextWorkouts);
+    const q = enqueueSyncOp({ type: 'upsert_workout', payload: updated });
+    setPendingSyncCount(q.length);
+    if (userId) runSync(userId, false);
+  };
+
+  const handleDeleteWorkout = (workoutId: string) => {
+    const nextWorkouts = workouts.filter((w) => w.id !== workoutId);
+    setWorkouts(nextWorkouts);
+    saveWorkouts(nextWorkouts);
+    const q = enqueueSyncOp({ type: 'delete_workout', payload: { workoutId } });
+    setPendingSyncCount(q.length);
+    if (userId) runSync(userId, false);
+  };
+
+  if (activeDraft && isWorkoutFullscreen) {
+    return (
+      <ActiveWorkout
+        workout={activeDraft}
+        settings={settings}
+        completedWorkouts={workouts}
+        preferences={preferences}
+        onChangeWorkout={handleChangeDraft}
+        onUpdatePreference={handleUpdatePreference}
+        onToggleSound={() => handleUpdateSettings({ soundEnabled: !settings.soundEnabled })}
+        onMinimize={() => setIsWorkoutFullscreen(false)}
+        onFinishWorkout={handleFinishWorkout}
+        onDiscardWorkout={() => {
+          handleChangeDraft(null);
+          setIsWorkoutFullscreen(false);
+        }}
+      />
+    );
+  }
+
+  return (
+    <div className="min-h-screen flex flex-col">
+      {/* Top App Header */}
+      <header className="sticky top-0 z-30 border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)]/92 backdrop-blur-md safe-top">
+        <div className="max-w-xl mx-auto px-4 h-13 flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <div className="h-8 w-8 rounded-xl bg-[var(--accent)] flex items-center justify-center text-white shadow-sm">
+              <Dumbbell className="h-4 w-4" />
+            </div>
+            <span className="font-extrabold tracking-tight text-base">Foundry</span>
+          </div>
+
+          <button
+            onClick={() => (userId ? runSync(userId, true) : setTab('settings'))}
+            className="h-8 px-2.5 rounded-full bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[11px] font-medium text-[var(--text-secondary)] flex items-center gap-1.5"
+          >
+            {syncStatus === 'synced' ? (
+              <>
+                <Cloud className="h-3.5 w-3.5 text-[var(--emerald)]" />
+                <span>Synced</span>
+              </>
+            ) : syncStatus === 'syncing' ? (
+              <>
+                <Cloud className="h-3.5 w-3.5 text-[var(--accent)] animate-pulse" />
+                <span>Syncing</span>
+              </>
+            ) : syncStatus === 'offline' ? (
+              <>
+                <CloudOff className="h-3.5 w-3.5 text-[var(--amber)]" />
+                <span>Offline</span>
+              </>
+            ) : (
+              <>
+                <CloudOff className="h-3.5 w-3.5 text-[var(--text-muted)]" />
+                <span>Local</span>
+              </>
+            )}
+          </button>
+        </div>
+      </header>
+
+      {/* Main Content */}
+      <main className="flex-1 max-w-xl w-full mx-auto px-4 pt-4">
+        {tab === 'train' && (
+          <TrainView
+            settings={settings}
+            completedWorkouts={workouts}
+            preferences={preferences}
+            customMuscles={customMuscles}
+            onChangeCustomMuscles={(m) => {
+              setCustomMuscles(m);
+              saveCustomMuscles(m);
+            }}
+            onQuickSwitchGym={handleSelectGymPreset}
+            onUpdatePreference={handleUpdatePreference}
+            onStartWorkout={handleStartWorkout}
+          />
+        )}
+
+        {tab === 'history' && (
+          <HistoryView
+            workouts={workouts}
+            units={settings.units}
+            onUpdateWorkout={handleUpdateWorkout}
+            onDeleteWorkout={handleDeleteWorkout}
+          />
+        )}
+
+        {tab === 'progress' && (
+          <ProgressView workouts={workouts} units={settings.units} />
+        )}
+
+        {tab === 'settings' && (
+          <SettingsView
+            settings={settings}
+            workouts={workouts}
+            userEmail={userEmail}
+            syncStatus={syncStatus}
+            pendingSyncCount={pendingSyncCount}
+            lastSyncedAt={lastSyncedAt}
+            onUpdateSettings={handleUpdateSettings}
+            onSelectGymPreset={handleSelectGymPreset}
+            onToggleEquipment={handleToggleEquipment}
+            onTriggerSync={() => userId && runSync(userId, true)}
+          />
+        )}
+      </main>
+
+      {/* Floating Resume Pill when active workout is minimized */}
+      {activeDraft && !isWorkoutFullscreen && (
+        <div className="fixed bottom-20 left-1/2 -translate-x-1/2 z-40 w-[calc(100%-2rem)] max-w-md">
+          <button
+            onClick={() => setIsWorkoutFullscreen(true)}
+            className="w-full h-12 rounded-2xl bg-[var(--accent)] text-white font-bold text-sm px-4 shadow-xl flex items-center justify-between"
+          >
+            <span className="truncate">In Progress: {activeDraft.title}</span>
+            <span className="flex items-center gap-1 shrink-0">
+              <Play className="h-4 w-4 fill-current" />
+              Resume
+            </span>
+          </button>
+        </div>
+      )}
+
+      {/* Bottom Tab Navigation */}
+      <nav className="fixed bottom-0 inset-x-0 z-30 border-t border-[var(--border-subtle)] bg-[var(--bg-canvas)]/95 backdrop-blur-md safe-bottom">
+        <div className="max-w-xl mx-auto grid grid-cols-4 h-16">
+          {(
+            [
+              { id: 'train', label: 'Train', icon: Dumbbell },
+              { id: 'history', label: 'History', icon: History },
+              { id: 'progress', label: 'Progress', icon: Activity },
+              { id: 'settings', label: 'Settings', icon: SettingsIcon },
+            ] as const
+          ).map((item) => {
+            const Icon = item.icon;
+            const active = tab === item.id;
+            return (
+              <button
+                key={item.id}
+                onClick={() => setTab(item.id)}
+                className={`flex flex-col items-center justify-center gap-1 text-[11px] font-semibold transition ${
+                  active ? 'text-[var(--accent)]' : 'text-[var(--text-muted)]'
+                }`}
+              >
+                <Icon className="h-5 w-5" />
+                <span>{item.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
+    </div>
+  );
+}
+
+export default App;
