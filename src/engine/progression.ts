@@ -1,6 +1,8 @@
 import type {
   EffortRating,
   ExerciseDef,
+  LoadType,
+  MuscleGroup,
   Units,
   UserSettings,
   Workout,
@@ -27,6 +29,22 @@ export interface ExerciseHistoryEntry {
   topReps: number;
   bestEstimated1RM: number;
   totalVolume: number;
+}
+
+const LOWER_MUSCLES: MuscleGroup[] = ['quads', 'hamstrings', 'glutes', 'calves'];
+
+/**
+ * Formats weight cleanly for standard lifts vs weighted bodyweight lifts (BW / BW + 25 lb).
+ */
+export function formatWeightDisplay(
+  weight: number,
+  loadType: LoadType | undefined,
+  units: Units
+): string {
+  if (loadType === 'bodyweight_plus') {
+    return weight > 0 ? `BW + ${weight} ${units}` : 'BW';
+  }
+  return `${weight} ${units}`;
 }
 
 /**
@@ -68,9 +86,50 @@ function defaultStartingWeight(exercise: ExerciseDef, settings: UserSettings): n
     return settings.barbellWeight;
   }
   if (exercise.loadType === 'machine') return isKg ? 35 : 70;
-  // Dumbbell
-  if (exercise.category === 'compound') return isKg ? 15 : 35;
-  return isKg ? 10 : 20;
+  // Dumbbell (respect school gym cap)
+  const baseDb = exercise.category === 'compound' ? (isKg ? 15 : 35) : (isKg ? 10 : 20);
+  if (settings.maxDumbbellWeight > 0) {
+    return Math.min(baseDb, settings.maxDumbbellWeight);
+  }
+  return baseDb;
+}
+
+function applyTrainingModifier(
+  suggestion: TargetSuggestion,
+  exercise: ExerciseDef,
+  settings: UserSettings
+): TargetSuggestion {
+  const step = getWeightIncrement(exercise, settings.units);
+  const floor = exercise.loadType === 'barbell' ? settings.barbellWeight : 0;
+
+  if (settings.trainingModifier === 'deload') {
+    const scaled =
+      suggestion.suggestedWeight > 0
+        ? Math.max(floor, roundWeight(suggestion.suggestedWeight * 0.85, step))
+        : 0;
+    return {
+      ...suggestion,
+      suggestedWeight: scaled,
+      progressionBadge: 'hold',
+      progressionNote: 'Deload week (-15% load · 2 sets)',
+    };
+  }
+
+  const isLower = exercise.primaryMuscles.some((m) => LOWER_MUSCLES.includes(m));
+  if (settings.trainingModifier === 'pre_long_run' && isLower) {
+    const scaled =
+      suggestion.suggestedWeight > 0
+        ? Math.max(floor, roundWeight(suggestion.suggestedWeight * 0.925, step))
+        : 0;
+    return {
+      ...suggestion,
+      suggestedWeight: scaled,
+      progressionBadge: 'hold',
+      progressionNote: 'Pre-long-run mode (low DOMS · 2 sets)',
+    };
+  }
+
+  return suggestion;
 }
 
 /**
@@ -122,7 +181,8 @@ export function getExerciseHistory(
 }
 
 /**
- * Computes Huberman Compound (5-8) vs Isolation (8-12) double-progression targets.
+ * Computes Huberman Compound (5-8) vs Isolation (8-12) double-progression targets,
+ * respecting School Gym dumbbell caps, BW+ progression, and Marathon/Deload modifiers.
  */
 export function suggestExerciseTargets(
   exercise: ExerciseDef,
@@ -137,16 +197,20 @@ export function suggestExerciseTargets(
   const history = getExerciseHistory(exercise.id, completedWorkouts);
   if (history.length === 0) {
     const startWeight = defaultStartingWeight(exercise, settings);
-    return {
-      suggestedWeight: startWeight,
-      suggestedReps: Math.round((targetRepMin + targetRepMax) / 2),
-      targetRepMin,
-      targetRepMax,
-      restSec,
-      progressionNote: 'First session — find your 1–2 RIR working weight',
-      progressionBadge: 'new',
-      lastSessionSummary: null,
-    };
+    return applyTrainingModifier(
+      {
+        suggestedWeight: startWeight,
+        suggestedReps: Math.round((targetRepMin + targetRepMax) / 2),
+        targetRepMin,
+        targetRepMax,
+        restSec,
+        progressionNote: 'First session — find your 1–2 RIR working weight',
+        progressionBadge: 'new',
+        lastSessionSummary: null,
+      },
+      exercise,
+      settings
+    );
   }
 
   const last = history[0];
@@ -158,14 +222,25 @@ export function suggestExerciseTargets(
   const allSetsHitTop = sets.every((s) => s.reps >= targetRepMax);
   const minRepsHit = Math.min(...sets.map((s) => s.reps));
   const avgReps = Math.round(sets.reduce((sum, s) => sum + s.reps, 0) / sets.length);
-  const lastSummary = `${last.topWeight}${settings.units === 'kg' ? 'kg' : 'lb'} × ${sets
-    .map((s) => s.reps)
-    .join('/')}`;
+  const unitShort = settings.units === 'kg' ? 'kg' : 'lb';
+  const weightTag =
+    exercise.loadType === 'bodyweight_plus'
+      ? last.topWeight > 0
+        ? `BW+${last.topWeight}${unitShort}`
+        : 'BW'
+      : `${last.topWeight}${unitShort}`;
+  const lastSummary = `${weightTag} × ${sets.map((s) => s.reps).join('/')}`;
 
-  // Effort-aware double progression aligned with Huberman 80/20 rule
+  const dbCap =
+    exercise.loadType === 'dumbbell' && settings.maxDumbbellWeight > 0
+      ? settings.maxDumbbellWeight
+      : null;
+
+  let baseSuggestion: TargetSuggestion;
+
   if (last.effortRating === 'hard' && !allSetsHitTop) {
-    return {
-      suggestedWeight: workingWeight,
+    baseSuggestion = {
+      suggestedWeight: dbCap ? Math.min(workingWeight, dbCap) : workingWeight,
       suggestedReps: Math.max(targetRepMin, Math.min(targetRepMax, minRepsHit)),
       targetRepMin,
       targetRepMax,
@@ -174,49 +249,85 @@ export function suggestExerciseTargets(
       progressionBadge: 'hold',
       lastSessionSummary: lastSummary,
     };
-  }
-
-  if (allSetsHitTop && last.effortRating !== 'hard') {
+  } else if (allSetsHitTop && last.effortRating !== 'hard') {
     const bump =
       last.effortRating === 'easy' && exercise.loadType === 'barbell' ? step * 2 : step;
-    const nextWeight = workingWeight + bump;
-    return {
-      suggestedWeight: nextWeight,
-      suggestedReps: targetRepMin,
+    const rawNextWeight = workingWeight + bump;
+
+    if (dbCap !== null && workingWeight >= dbCap) {
+      const repCapBoost = Math.min(targetRepMax + 2, avgReps + 1);
+      baseSuggestion = {
+        suggestedWeight: dbCap,
+        suggestedReps: repCapBoost,
+        targetRepMin,
+        targetRepMax,
+        restSec,
+        progressionNote: `At ${dbCap} ${settings.units} DB cap → push ${repCapBoost} reps / slow tempo`,
+        progressionBadge: 'up_reps',
+        lastSessionSummary: lastSummary,
+      };
+    } else {
+      const cappedWeight = dbCap !== null ? Math.min(rawNextWeight, dbCap) : rawNextWeight;
+      const actualBump = cappedWeight - workingWeight;
+      baseSuggestion = {
+        suggestedWeight: cappedWeight,
+        suggestedReps: targetRepMin,
+        targetRepMin,
+        targetRepMax,
+        restSec,
+        progressionNote:
+          exercise.loadType === 'bodyweight_plus' && workingWeight === 0
+            ? `Hit ${targetRepMax} BW reps → add +${actualBump} ${settings.units}`
+            : `Hit ${targetRepMax} reps across sets → +${actualBump} ${settings.units}`,
+        progressionBadge: 'up_weight',
+        lastSessionSummary: lastSummary,
+      };
+    }
+  } else if (last.effortRating === 'easy' && (workingWeight > 0 || exercise.loadType === 'bodyweight_plus')) {
+    const rawNextWeight = workingWeight + step;
+    if (dbCap !== null && workingWeight >= dbCap) {
+      const repCapBoost = Math.min(targetRepMax + 2, avgReps + 1);
+      baseSuggestion = {
+        suggestedWeight: dbCap,
+        suggestedReps: repCapBoost,
+        targetRepMin,
+        targetRepMax,
+        restSec,
+        progressionNote: `At ${dbCap} ${settings.units} DB cap → push ${repCapBoost} reps`,
+        progressionBadge: 'up_reps',
+        lastSessionSummary: lastSummary,
+      };
+    } else {
+      const cappedWeight = dbCap !== null ? Math.min(rawNextWeight, dbCap) : rawNextWeight;
+      baseSuggestion = {
+        suggestedWeight: cappedWeight,
+        suggestedReps: Math.max(targetRepMin, avgReps),
+        targetRepMin,
+        targetRepMax,
+        restSec,
+        progressionNote:
+          exercise.loadType === 'bodyweight_plus' && workingWeight === 0
+            ? `Last felt easy → add +${cappedWeight} ${settings.units}`
+            : `Last felt easy → bump +${cappedWeight - workingWeight} ${settings.units}`,
+        progressionBadge: 'up_weight',
+        lastSessionSummary: lastSummary,
+      };
+    }
+  } else {
+    const nextReps = Math.min(targetRepMax, Math.max(targetRepMin, minRepsHit + 1));
+    baseSuggestion = {
+      suggestedWeight: dbCap ? Math.min(workingWeight, dbCap) : workingWeight,
+      suggestedReps: nextReps,
       targetRepMin,
       targetRepMax,
       restSec,
-      progressionNote: `Hit ${targetRepMax} reps across sets → +${bump} ${settings.units}`,
-      progressionBadge: 'up_weight',
+      progressionNote: `Double progression: push toward ${nextReps} reps`,
+      progressionBadge: 'up_reps',
       lastSessionSummary: lastSummary,
     };
   }
 
-  if (last.effortRating === 'easy' && workingWeight > 0) {
-    const nextWeight = workingWeight + step;
-    return {
-      suggestedWeight: nextWeight,
-      suggestedReps: Math.max(targetRepMin, avgReps),
-      targetRepMin,
-      targetRepMax,
-      restSec,
-      progressionNote: `Last felt easy → bump +${step} ${settings.units}`,
-      progressionBadge: 'up_weight',
-      lastSessionSummary: lastSummary,
-    };
-  }
-
-  const nextReps = Math.min(targetRepMax, Math.max(targetRepMin, minRepsHit + 1));
-  return {
-    suggestedWeight: workingWeight,
-    suggestedReps: nextReps,
-    targetRepMin,
-    targetRepMax,
-    restSec,
-    progressionNote: `Double progression: push toward ${nextReps} reps`,
-    progressionBadge: 'up_reps',
-    lastSessionSummary: lastSummary,
-  };
+  return applyTrainingModifier(baseSuggestion, exercise, settings);
 }
 
 /**
@@ -252,7 +363,7 @@ export function generateWarmupSets(
 }
 
 /**
- * Checks if a completed working set sets an all-time PR (highest E1RM or weight at >= reps).
+ * Checks if a completed working set sets an all-time PR (supports weighted & BW-only lifts).
  */
 export function detectSetPR(
   exerciseId: string,
@@ -260,9 +371,20 @@ export function detectSetPR(
   reps: number,
   completedWorkouts: Workout[]
 ): boolean {
-  if (reps <= 0 || weight <= 0) return false;
+  if (reps <= 0 || weight < 0) return false;
   const history = getExerciseHistory(exerciseId, completedWorkouts);
-  if (history.length === 0) return false; // First-ever session establishes baseline rather than false PR
+  if (history.length === 0) return false;
+
+  if (weight === 0) {
+    let bestZeroReps = 0;
+    for (const h of history) {
+      for (const s of h.workingSets) {
+        if (s.weight > 0) return false; // Already moved beyond bodyweight-only
+        if (s.reps > bestZeroReps) bestZeroReps = s.reps;
+      }
+    }
+    return reps > bestZeroReps;
+  }
 
   const currentE1RM = estimate1RM(weight, reps);
   const historicalBestE1RM = Math.max(...history.map((h) => h.bestEstimated1RM));

@@ -1,6 +1,13 @@
-import { EXERCISE_MAP } from '../data/exercises';
+import { buildExerciseMap } from '../data/exercises';
 import { MUSCLE_LABELS, SPLITS } from '../data/splits';
-import type { MuscleFreshness, MuscleGroup, SplitDayDef, SplitId, Workout } from '../types/workout';
+import type {
+  ExerciseDef,
+  MuscleFreshness,
+  MuscleGroup,
+  SplitDayDef,
+  SplitId,
+  Workout,
+} from '../types/workout';
 
 const ALL_MUSCLES = Object.keys(MUSCLE_LABELS) as MuscleGroup[];
 
@@ -10,13 +17,46 @@ const EFFORT_RECOVERY_HOURS: Record<string, number> = {
   hard: 72,
 };
 
+export interface HeatmapDay {
+  dateKey: string;
+  count: number;
+  workingSets: number;
+  titles: string[];
+  isToday: boolean;
+  isFuture: boolean;
+}
+
+export interface ConsistencyStats {
+  weeks: HeatmapDay[][];
+  currentWeeklyStreak: number;
+  longestWeeklyStreak: number;
+  totalWorkouts: number;
+}
+
+function toLocalDateKey(d: Date): string {
+  const yr = d.getFullYear();
+  const mo = String(d.getMonth() + 1).padStart(2, '0');
+  const dy = String(d.getDate()).padStart(2, '0');
+  return `${yr}-${mo}-${dy}`;
+}
+
+function getMondayStart(d: Date): Date {
+  const copy = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  const day = copy.getDay(); // 0=Sun..6=Sat
+  const diff = day === 0 ? -6 : 1 - day;
+  copy.setDate(copy.getDate() + diff);
+  return copy;
+}
+
 /**
  * Computes recovery percentage (0..100) and weekly working sets per muscle group.
  */
 export function calculateMuscleFreshness(
   workouts: Workout[],
-  nowMs: number = Date.now()
+  nowMs: number = Date.now(),
+  customExercises: ExerciseDef[] = []
 ): Record<MuscleGroup, MuscleFreshness> {
+  const exerciseMap = buildExerciseMap(customExercises);
   const result = {} as Record<MuscleGroup, MuscleFreshness>;
 
   for (const muscle of ALL_MUSCLES) {
@@ -43,7 +83,7 @@ export function calculateMuscleFreshness(
     const isThisWeek = completedMs >= sevenDaysAgoMs;
 
     for (const ex of w.exercises) {
-      const def = EXERCISE_MAP[ex.exerciseId];
+      const def = exerciseMap[ex.exerciseId];
       if (!def) continue;
 
       const workingSets = ex.sets.filter((s) => !s.isWarmup && s.completed).length;
@@ -60,7 +100,6 @@ export function calculateMuscleFreshness(
           result[muscle].weeklyWorkingSets += workingSets;
         }
         if (timeDecay > 0) {
-          // 3 working sets at 100% recency => ~39% fatigue; 6 sets => ~78% fatigue
           fatigueByMuscle[muscle] += workingSets * 13 * weightFactor * timeDecay;
         }
       };
@@ -84,7 +123,8 @@ export function calculateMuscleFreshness(
 export function recommendNextDay(
   splitId: SplitId,
   workouts: Workout[],
-  nowMs: number = Date.now()
+  nowMs: number = Date.now(),
+  customExercises: ExerciseDef[] = []
 ): SplitDayDef {
   const split = SPLITS[splitId];
   if (split.days.length <= 1) return split.days[0];
@@ -93,7 +133,6 @@ export function recommendNextDay(
     .filter((w) => Boolean(w.completedAt))
     .sort((a, b) => new Date(b.completedAt!).getTime() - new Date(a.completedAt!).getTime());
 
-  // If the last workout belongs to the current split, rotate cleanly to the next day in cycle
   const lastMatchingSplit = completed.find((w) => w.splitId === splitId);
   if (lastMatchingSplit) {
     const lastIdx = split.days.findIndex((d) => d.key === lastMatchingSplit.dayKey);
@@ -102,8 +141,7 @@ export function recommendNextDay(
     }
   }
 
-  // Otherwise pick whichever day's target muscles have the highest average freshness
-  const freshness = calculateMuscleFreshness(workouts, nowMs);
+  const freshness = calculateMuscleFreshness(workouts, nowMs, customExercises);
   let bestDay = split.days[0];
   let bestScore = -1;
 
@@ -118,4 +156,98 @@ export function recommendNextDay(
   }
 
   return bestDay;
+}
+
+/**
+ * Computes 16-week lifting consistency heatmap and weekly streaks (>=1 workout/week).
+ */
+export function computeConsistencyStats(
+  workouts: Workout[],
+  nowMs: number = Date.now(),
+  numWeeks = 16
+): ConsistencyStats {
+  const completed = workouts.filter((w) => Boolean(w.completedAt));
+  const byDay = new Map<string, { count: number; workingSets: number; titles: string[] }>();
+  const activeWeekKeys = new Set<string>();
+
+  for (const w of completed) {
+    const d = new Date(w.completedAt!);
+    const key = toLocalDateKey(d);
+    const weekKey = toLocalDateKey(getMondayStart(d));
+    activeWeekKeys.add(weekKey);
+
+    const sets = w.exercises.reduce(
+      (acc, ex) => acc + ex.sets.filter((s) => !s.isWarmup && s.completed).length,
+      0
+    );
+    const prev = byDay.get(key) ?? { count: 0, workingSets: 0, titles: [] };
+    prev.count += 1;
+    prev.workingSets += sets;
+    prev.titles.push(w.title);
+    byDay.set(key, prev);
+  }
+
+  const today = new Date(nowMs);
+  const todayKey = toLocalDateKey(today);
+  const currentMonday = getMondayStart(today);
+  const startMonday = new Date(currentMonday);
+  startMonday.setDate(startMonday.getDate() - (numWeeks - 1) * 7);
+
+  const weeks: HeatmapDay[][] = [];
+  for (let wIdx = 0; wIdx < numWeeks; wIdx++) {
+    const col: HeatmapDay[] = [];
+    for (let dIdx = 0; dIdx < 7; dIdx++) {
+      const cellDate = new Date(startMonday);
+      cellDate.setDate(startMonday.getDate() + wIdx * 7 + dIdx);
+      const dateKey = toLocalDateKey(cellDate);
+      const info = byDay.get(dateKey);
+      col.push({
+        dateKey,
+        count: info?.count ?? 0,
+        workingSets: info?.workingSets ?? 0,
+        titles: info?.titles ?? [],
+        isToday: dateKey === todayKey,
+        isFuture: cellDate.getTime() > today.getTime() && dateKey !== todayKey,
+      });
+    }
+    weeks.push(col);
+  }
+
+  // Current streak: count backwards from current week (or last week if current week has 0 so far)
+  let currentWeeklyStreak = 0;
+  const cursor = new Date(currentMonday);
+  if (!activeWeekKeys.has(toLocalDateKey(cursor))) {
+    cursor.setDate(cursor.getDate() - 7);
+  }
+  while (activeWeekKeys.has(toLocalDateKey(cursor))) {
+    currentWeeklyStreak++;
+    cursor.setDate(cursor.getDate() - 7);
+  }
+
+  // Longest weekly streak across all logged history
+  let longestWeeklyStreak = currentWeeklyStreak;
+  if (activeWeekKeys.size > 0) {
+    const sortedWeeks = Array.from(activeWeekKeys).sort();
+    let run = 0;
+    let prevDate: Date | null = null;
+    for (const wk of sortedWeeks) {
+      const [y, m, d] = wk.split('-').map(Number);
+      const curr = new Date(y, m - 1, d);
+      if (prevDate) {
+        const diffDays = Math.round((curr.getTime() - prevDate.getTime()) / (1000 * 60 * 60 * 24));
+        run = diffDays === 7 ? run + 1 : 1;
+      } else {
+        run = 1;
+      }
+      if (run > longestWeeklyStreak) longestWeeklyStreak = run;
+      prevDate = curr;
+    }
+  }
+
+  return {
+    weeks,
+    currentWeeklyStreak,
+    longestWeeklyStreak,
+    totalWorkouts: completed.length,
+  };
 }

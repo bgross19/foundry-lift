@@ -1,15 +1,21 @@
 import { useMemo, useState } from 'react';
 import { Award, BarChart3, Flame, Search, TrendingUp } from 'lucide-react';
-import { EXERCISES, EXERCISE_MAP } from '../data/exercises';
+import { buildExerciseMap, getAllExercises } from '../data/exercises';
 import { MUSCLE_LABELS } from '../data/splits';
-import { calculateMuscleFreshness } from '../engine/freshness';
-import { getExerciseHistory } from '../engine/progression';
+import {
+  calculateMuscleFreshness,
+  computeConsistencyStats,
+} from '../engine/freshness';
+import { formatWeightDisplay, getExerciseHistory } from '../engine/progression';
 import { formatDateShort, formatRelativeTime, formatVolume } from '../lib/format';
-import type { MuscleGroup, Units, Workout } from '../types/workout';
+import type { ExerciseDef, MuscleGroup, Units, Workout } from '../types/workout';
+import { ConsistencyHeatmap } from '../components/ConsistencyHeatmap';
+import { MuscleMapSvg } from '../components/MuscleMapSvg';
 
 interface Props {
   workouts: Workout[];
   units: Units;
+  customExercises: ExerciseDef[];
 }
 
 const MUSCLES = Object.keys(MUSCLE_LABELS) as MuscleGroup[];
@@ -91,15 +97,23 @@ function ProgressionChart({
   );
 }
 
-export function ProgressView({ workouts, units }: Props) {
+export function ProgressView({ workouts, units, customExercises }: Props) {
   const [query, setQuery] = useState('');
   const [selectedExId, setSelectedExId] = useState<string | null>(null);
   const [metric, setMetric] = useState<'e1rm' | 'topWeight'>('e1rm');
+  const [selectedMuscle, setSelectedMuscle] = useState<MuscleGroup | null>(null);
+
+  const exerciseMap = useMemo(
+    () => buildExerciseMap(customExercises),
+    [customExercises]
+  );
 
   const completed = useMemo(
     () => workouts.filter((w) => Boolean(w.completedAt)),
     [workouts]
   );
+
+  const consistency = useMemo(() => computeConsistencyStats(completed), [completed]);
 
   const weeklyStats = useMemo(() => {
     const sevenDaysAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
@@ -126,20 +140,24 @@ export function ProgressView({ workouts, units }: Props) {
     return { sessionsThisWeek, weeklyVolume, eightyPct };
   }, [completed]);
 
-  const freshness = useMemo(() => calculateMuscleFreshness(completed), [completed]);
+  const freshness = useMemo(
+    () => calculateMuscleFreshness(completed, Date.now(), customExercises),
+    [completed, customExercises]
+  );
 
   const loggedExercises = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return EXERCISES.map((ex) => {
-      const history = getExerciseHistory(ex.id, completed);
-      const bestE1RM = history.length
-        ? Math.max(...history.map((h) => h.bestEstimated1RM))
-        : 0;
-      const bestWeight = history.length
-        ? Math.max(...history.map((h) => h.topWeight))
-        : 0;
-      return { ex, history, bestE1RM, bestWeight };
-    })
+    return getAllExercises(customExercises)
+      .map((ex) => {
+        const history = getExerciseHistory(ex.id, completed);
+        const bestE1RM = history.length
+          ? Math.max(...history.map((h) => h.bestEstimated1RM))
+          : 0;
+        const bestWeight = history.length
+          ? Math.max(...history.map((h) => h.topWeight))
+          : 0;
+        return { ex, history, bestE1RM, bestWeight };
+      })
       .filter((item) => item.history.length > 0)
       .filter(
         (item) =>
@@ -148,7 +166,7 @@ export function ProgressView({ workouts, units }: Props) {
           item.ex.primaryMuscles.some((m) => MUSCLE_LABELS[m].toLowerCase().includes(q))
       )
       .sort((a, b) => b.history.length - a.history.length);
-  }, [completed, query]);
+  }, [completed, customExercises, query]);
 
   const activeExId = selectedExId ?? loggedExercises[0]?.ex.id ?? null;
   const activeDetail = loggedExercises.find((l) => l.ex.id === activeExId) ?? null;
@@ -166,7 +184,7 @@ export function ProgressView({ workouts, units }: Props) {
       <div>
         <h2 className="text-xl font-bold">Progress & Readiness</h2>
         <p className="text-xs text-[var(--text-secondary)]">
-          Huberman 80/20 effort balance, recovery & lift progression
+          16-week consistency, muscle recovery heat map & lift progression
         </p>
       </div>
 
@@ -195,17 +213,45 @@ export function ProgressView({ workouts, units }: Props) {
         </div>
       </div>
 
-      {/* Muscle Freshness & Weekly Sets */}
-      <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4">
-        <div className="flex items-center justify-between mb-3">
+      {/* Consistency Heatmap */}
+      <ConsistencyHeatmap stats={consistency} />
+
+      {/* Visual Muscle Map + Weekly Sets Breakdown */}
+      <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 space-y-3">
+        <div className="flex items-center justify-between">
           <h3 className="text-sm font-bold flex items-center gap-1.5">
             <Flame className="h-4 w-4 text-[var(--accent)]" />
-            Muscle Freshness & 7d Sets
+            Muscle Heat Map & 7d Sets
           </h3>
-          <span className="text-[11px] text-[var(--text-muted)]">Target ~10–15 sets/wk</span>
+          <span className="text-[11px] text-[var(--text-muted)]">Tap muscle to inspect</span>
         </div>
 
-        <div className="grid grid-cols-2 gap-2.5">
+        <MuscleMapSvg
+          freshness={freshness}
+          selectedMuscles={selectedMuscle ? [selectedMuscle] : undefined}
+          onSelectMuscle={(m) => setSelectedMuscle((prev) => (prev === m ? null : m))}
+        />
+
+        {selectedMuscle && (
+          <div className="rounded-xl bg-[var(--bg-surface)] border border-[var(--accent)]/40 p-3 flex items-center justify-between text-xs">
+            <div>
+              <div className="font-bold">{MUSCLE_LABELS[selectedMuscle]}</div>
+              <div className="text-[var(--text-secondary)]">
+                Last trained: {formatRelativeTime(freshness[selectedMuscle].lastTrainedAt)}
+              </div>
+            </div>
+            <div className="text-right tabular-nums">
+              <div className="font-bold text-[var(--emerald)]">
+                {freshness[selectedMuscle].freshnessPct}% Fresh
+              </div>
+              <div className="text-[var(--text-muted)]">
+                {freshness[selectedMuscle].weeklyWorkingSets} sets / 7d
+              </div>
+            </div>
+          </div>
+        )}
+
+        <div className="grid grid-cols-2 gap-2">
           {MUSCLES.map((m) => {
             const f = freshness[m];
             const barColor =
@@ -216,7 +262,15 @@ export function ProgressView({ workouts, units }: Props) {
                 : 'bg-[var(--accent)]';
 
             return (
-              <div key={m} className="rounded-xl bg-[var(--bg-surface)] p-2.5">
+              <button
+                key={m}
+                onClick={() => setSelectedMuscle((prev) => (prev === m ? null : m))}
+                className={`text-left rounded-xl p-2.5 transition border ${
+                  selectedMuscle === m
+                    ? 'bg-[var(--bg-surface)] border-[var(--accent)]'
+                    : 'bg-[var(--bg-surface)] border-transparent'
+                }`}
+              >
                 <div className="flex items-center justify-between text-xs mb-1">
                   <span className="font-semibold">{MUSCLE_LABELS[m]}</span>
                   <span className="tabular-nums text-[var(--text-secondary)]">
@@ -233,7 +287,7 @@ export function ProgressView({ workouts, units }: Props) {
                   <span>{f.weeklyWorkingSets} sets/7d</span>
                   <span>{formatRelativeTime(f.lastTrainedAt)}</span>
                 </div>
-              </div>
+              </button>
             );
           })}
         </div>
@@ -309,18 +363,24 @@ export function ProgressView({ workouts, units }: Props) {
 
             {activeDetail && (
               <div className="space-y-3 pt-1">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <div>
                     <div className="font-bold text-sm">
-                      {EXERCISE_MAP[activeDetail.ex.id]?.name}
+                      {exerciseMap[activeDetail.ex.id]?.name ?? activeDetail.ex.name}
                     </div>
                     <div className="text-xs text-[var(--text-secondary)]">
                       {activeDetail.history.length} sessions logged
                     </div>
                   </div>
-                  <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-[var(--amber-soft)] text-[var(--amber)] text-xs font-bold tabular-nums">
+                  <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-[var(--amber-soft)] text-[var(--amber)] text-xs font-bold tabular-nums shrink-0">
                     <Award className="h-3.5 w-3.5" />
-                    PR: {activeDetail.bestWeight} {units} · E1RM {activeDetail.bestE1RM}
+                    PR:{' '}
+                    {formatWeightDisplay(
+                      activeDetail.bestWeight,
+                      activeDetail.ex.loadType,
+                      units
+                    )}
+                    {activeDetail.bestE1RM > 0 ? ` · E1RM ${activeDetail.bestE1RM}` : ''}
                   </div>
                 </div>
 
@@ -336,10 +396,21 @@ export function ProgressView({ workouts, units }: Props) {
                         {formatDateShort(h.completedAt)}
                       </span>
                       <span className="font-semibold">
-                        {h.workingSets.map((s) => `${s.weight}×${s.reps}`).join(' · ')}
+                        {h.workingSets
+                          .map(
+                            (s) =>
+                              `${
+                                activeDetail.ex.loadType === 'bodyweight_plus'
+                                  ? s.weight > 0
+                                    ? `BW+${s.weight}`
+                                    : 'BW'
+                                  : s.weight
+                              }×${s.reps}`
+                          )
+                          .join(' · ')}
                       </span>
                       <span className="text-[var(--emerald)] font-medium">
-                        E1RM {h.bestEstimated1RM}
+                        {h.bestEstimated1RM > 0 ? `E1RM ${h.bestEstimated1RM}` : 'BW'}
                       </span>
                     </div>
                   ))}

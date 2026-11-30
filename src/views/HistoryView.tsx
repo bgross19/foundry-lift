@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Award, Calendar, Check, Clock, Flame, Pencil, Plus, Trash2, X } from 'lucide-react';
-import { EXERCISE_MAP } from '../data/exercises';
+import { buildExerciseMap } from '../data/exercises';
 import {
   computeWorkoutVolume,
   formatDateShort,
@@ -8,19 +8,31 @@ import {
   formatMonthGroup,
   formatVolume,
 } from '../lib/format';
-import type { Units, Workout } from '../types/workout';
+import type { ExerciseDef, Units, Workout } from '../types/workout';
 
 interface Props {
   workouts: Workout[];
   units: Units;
+  customExercises: ExerciseDef[];
   onUpdateWorkout: (updated: Workout) => void;
   onDeleteWorkout: (workoutId: string) => void;
 }
 
-export function HistoryView({ workouts, units, onUpdateWorkout, onDeleteWorkout }: Props) {
+export function HistoryView({
+  workouts,
+  units,
+  customExercises,
+  onUpdateWorkout,
+  onDeleteWorkout,
+}: Props) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [editing, setEditing] = useState<Workout | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+
+  const exerciseMap = useMemo(
+    () => buildExerciseMap(customExercises),
+    [customExercises]
+  );
 
   const grouped = useMemo(() => {
     const sorted = [...workouts]
@@ -131,7 +143,7 @@ export function HistoryView({ workouts, units, onUpdateWorkout, onDeleteWorkout 
 
                   <div className="text-xs text-[var(--text-muted)] truncate">
                     {w.exercises
-                      .map((e) => EXERCISE_MAP[e.exerciseId]?.name ?? e.exerciseId)
+                      .map((e) => exerciseMap[e.exerciseId]?.name ?? e.exerciseId)
                       .join(' · ')}
                   </div>
                 </button>
@@ -197,7 +209,7 @@ export function HistoryView({ workouts, units, onUpdateWorkout, onDeleteWorkout 
               </div>
 
               {editing.exercises.map((exRow) => {
-                const def = EXERCISE_MAP[exRow.exerciseId];
+                const def = exerciseMap[exRow.exerciseId];
                 let setNum = 0;
 
                 return (

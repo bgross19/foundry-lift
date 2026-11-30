@@ -1,11 +1,12 @@
 import { DEFAULT_SETTINGS } from '../data/splits';
-import type { ExercisePreference, UserSettings, Workout } from '../types/workout';
+import type { ExerciseDef, ExercisePreference, UserSettings, Workout } from '../types/workout';
 
 const KEYS = {
   settings: 'foundry_settings_v1',
   workouts: 'foundry_workouts_v1',
   draft: 'foundry_active_draft_v1',
   preferences: 'foundry_exercise_prefs_v1',
+  customExercises: 'foundry_custom_exercises_v1',
   queue: 'foundry_sync_queue_v1',
   lastSynced: 'foundry_last_synced_v1',
   customMuscles: 'foundry_custom_muscles_v1',
@@ -15,7 +16,9 @@ export type SyncOp =
   | { id: string; type: 'upsert_settings'; payload: UserSettings; enqueuedAt: string }
   | { id: string; type: 'upsert_workout'; payload: Workout; enqueuedAt: string }
   | { id: string; type: 'delete_workout'; payload: { workoutId: string }; enqueuedAt: string }
-  | { id: string; type: 'upsert_preference'; payload: ExercisePreference; enqueuedAt: string };
+  | { id: string; type: 'upsert_preference'; payload: ExercisePreference; enqueuedAt: string }
+  | { id: string; type: 'upsert_custom_exercise'; payload: ExerciseDef; enqueuedAt: string }
+  | { id: string; type: 'delete_custom_exercise'; payload: { exerciseId: string }; enqueuedAt: string };
 
 function readJson<T>(key: string, fallback: T): T {
   try {
@@ -114,4 +117,12 @@ export function loadCustomMuscles(): string[] {
 
 export function saveCustomMuscles(muscles: string[]): void {
   writeJson(KEYS.customMuscles, muscles);
+}
+
+export function loadCustomExercises(): ExerciseDef[] {
+  return readJson<ExerciseDef[]>(KEYS.customExercises, []);
+}
+
+export function saveCustomExercises(exercises: ExerciseDef[]): void {
+  writeJson(KEYS.customExercises, exercises);
 }

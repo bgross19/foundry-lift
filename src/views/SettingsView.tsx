@@ -6,12 +6,16 @@ import {
   Download,
   LogOut,
   Moon,
+  Pencil,
+  Plus,
   RefreshCw,
   Sun,
+  Trash2,
 } from 'lucide-react';
 import {
   EQUIPMENT_LABELS,
   GYM_PROFILE_PRESETS,
+  MUSCLE_LABELS,
   SPLITS,
 } from '../data/splits';
 import { downloadFile, workoutsToCsv } from '../lib/format';
@@ -20,15 +24,18 @@ import { isSupabaseConfigured } from '../lib/supabaseConfig';
 import type { SyncStatus } from '../lib/sync';
 import type {
   EquipmentKey,
+  ExerciseDef,
   GymProfileId,
   SplitId,
   UserSettings,
   Workout,
 } from '../types/workout';
+import { CustomExerciseModal } from '../components/CustomExerciseModal';
 
 interface Props {
   settings: UserSettings;
   workouts: Workout[];
+  customExercises: ExerciseDef[];
   userEmail: string | null;
   syncStatus: SyncStatus;
   pendingSyncCount: number;
@@ -36,6 +43,8 @@ interface Props {
   onUpdateSettings: (patch: Partial<UserSettings>) => void;
   onSelectGymPreset: (preset: Exclude<GymProfileId, 'custom'>) => void;
   onToggleEquipment: (key: EquipmentKey) => void;
+  onSaveCustomExercise: (exercise: ExerciseDef) => void;
+  onDeleteCustomExercise: (exerciseId: string) => void;
   onTriggerSync: () => void;
 }
 
@@ -53,6 +62,7 @@ const EQUIPMENT_ORDER = Object.keys(EQUIPMENT_LABELS) as EquipmentKey[];
 export function SettingsView({
   settings,
   workouts,
+  customExercises,
   userEmail,
   syncStatus,
   pendingSyncCount,
@@ -60,6 +70,8 @@ export function SettingsView({
   onUpdateSettings,
   onSelectGymPreset,
   onToggleEquipment,
+  onSaveCustomExercise,
+  onDeleteCustomExercise,
   onTriggerSync,
 }: Props) {
   const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signin');
@@ -67,6 +79,7 @@ export function SettingsView({
   const [password, setPassword] = useState('');
   const [authMessage, setAuthMessage] = useState<string | null>(null);
   const [authBusy, setAuthBusy] = useState(false);
+  const [editingCustomEx, setEditingCustomEx] = useState<ExerciseDef | null | 'new'>(null);
 
   const handleAuthSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -111,7 +124,7 @@ export function SettingsView({
       <div>
         <h2 className="text-xl font-bold">Settings & Protocol</h2>
         <p className="text-xs text-[var(--text-secondary)]">
-          Splits, gym equipment, Huberman protocol defaults & cloud sync
+          Splits, gym equipment, custom lifts, Huberman defaults & cloud sync
         </p>
       </div>
 
@@ -182,7 +195,7 @@ export function SettingsView({
         ) : (
           <form onSubmit={handleAuthSubmit} className="space-y-2.5">
             <p className="text-xs text-[var(--text-secondary)]">
-              Sign in once per device to back up & sync workouts across iPhone and Mac.
+              Sign in once per device to back up & sync workouts across your Pixel 10 and Mac.
             </p>
             <div className="flex rounded-xl bg-[var(--bg-surface)] p-1 text-xs font-semibold">
               <button
@@ -221,9 +234,7 @@ export function SettingsView({
               placeholder="Password (6+ chars)"
               className="w-full h-10 px-3 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)] text-sm"
             />
-            {authMessage && (
-              <p className="text-xs text-[var(--amber)]">{authMessage}</p>
-            )}
+            {authMessage && <p className="text-xs text-[var(--amber)]">{authMessage}</p>}
             <button
               type="submit"
               disabled={authBusy}
@@ -297,6 +308,27 @@ export function SettingsView({
           </div>
         </div>
 
+        <label className="flex items-center justify-between gap-3 rounded-xl bg-[var(--bg-surface)] p-3 text-xs">
+          <div>
+            <div className="font-semibold">Max Dumbbell Weight ({settings.units})</div>
+            <div className="text-[var(--text-muted)]">
+              Caps DB suggestions (set 0 for no cap)
+            </div>
+          </div>
+          <input
+            type="number"
+            min={0}
+            step={5}
+            value={settings.maxDumbbellWeight}
+            onChange={(e) =>
+              onUpdateSettings({
+                maxDumbbellWeight: Math.max(0, Number(e.target.value) || 0),
+              })
+            }
+            className="w-20 h-9 px-2 rounded-lg bg-[var(--bg-input)] border border-[var(--border-subtle)] text-center font-bold tabular-nums"
+          />
+        </label>
+
         <div className="divide-y divide-[var(--border-subtle)]">
           {EQUIPMENT_ORDER.map((eqKey) => {
             const enabled = settings.equipment[eqKey];
@@ -316,6 +348,63 @@ export function SettingsView({
             );
           })}
         </div>
+      </section>
+
+      {/* Custom Exercises Manager */}
+      <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 space-y-3">
+        <div className="flex items-center justify-between">
+          <div>
+            <h3 className="text-sm font-bold">Custom Exercises</h3>
+            <p className="text-[11px] text-[var(--text-secondary)]">
+              Add specialty lifts to your generator & swap library
+            </p>
+          </div>
+          <button
+            onClick={() => setEditingCustomEx('new')}
+            className="h-8 px-3 rounded-xl bg-[var(--accent)] text-white text-xs font-semibold flex items-center gap-1"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            New
+          </button>
+        </div>
+
+        {customExercises.length === 0 ? (
+          <div className="rounded-xl bg-[var(--bg-surface)] p-3 text-xs text-[var(--text-secondary)] text-center">
+            No custom exercises yet.
+          </div>
+        ) : (
+          <div className="space-y-2">
+            {customExercises.map((ex) => (
+              <div
+                key={ex.id}
+                className="rounded-xl bg-[var(--bg-surface)] px-3 py-2.5 flex items-center justify-between gap-2"
+              >
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold truncate">{ex.name}</div>
+                  <div className="text-[11px] text-[var(--text-muted)]">
+                    {ex.category} · {ex.primaryMuscles.map((m) => MUSCLE_LABELS[m]).join(', ')}
+                  </div>
+                </div>
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    onClick={() => setEditingCustomEx(ex)}
+                    className="h-8 w-8 rounded-lg bg-[var(--bg-card)] flex items-center justify-center text-[var(--text-secondary)]"
+                    aria-label="Edit custom exercise"
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    onClick={() => onDeleteCustomExercise(ex.id)}
+                    className="h-8 w-8 rounded-lg bg-[var(--bg-card)] flex items-center justify-center text-[var(--text-muted)] hover:text-red-400"
+                    aria-label="Delete custom exercise"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </section>
 
       {/* Protocol Parameters */}
@@ -425,6 +514,15 @@ export function SettingsView({
 
         <div className="space-y-2.5 pt-2 border-t border-[var(--border-subtle)] text-xs">
           <label className="flex items-center justify-between cursor-pointer">
+            <span>Keep screen awake during active workouts</span>
+            <input
+              type="checkbox"
+              checked={settings.keepScreenAwake}
+              onChange={(e) => onUpdateSettings({ keepScreenAwake: e.target.checked })}
+              className="h-4 w-4 accent-[var(--accent)]"
+            />
+          </label>
+          <label className="flex items-center justify-between cursor-pointer">
             <span>Auto-generate warmup sets on compound opener</span>
             <input
               type="checkbox"
@@ -483,6 +581,7 @@ export function SettingsView({
               onUpdateSettings({
                 units: settings.units === 'lbs' ? 'kg' : 'lbs',
                 barbellWeight: settings.units === 'lbs' ? 20 : 45,
+                maxDumbbellWeight: settings.units === 'lbs' ? 36 : 80,
               })
             }
             className="h-11 rounded-xl bg-[var(--bg-surface)] text-xs font-semibold tabular-nums"
@@ -496,7 +595,7 @@ export function SettingsView({
             onClick={() =>
               downloadFile(
                 `foundry-backup-${new Date().toISOString().slice(0, 10)}.json`,
-                JSON.stringify({ settings, workouts }, null, 2),
+                JSON.stringify({ settings, workouts, customExercises }, null, 2),
                 'application/json'
               )
             }
@@ -509,7 +608,7 @@ export function SettingsView({
             onClick={() =>
               downloadFile(
                 `foundry-workouts-${new Date().toISOString().slice(0, 10)}.csv`,
-                workoutsToCsv(workouts),
+                workoutsToCsv(workouts, customExercises),
                 'text/csv'
               )
             }
@@ -520,6 +619,17 @@ export function SettingsView({
           </button>
         </div>
       </section>
+
+      {editingCustomEx && (
+        <CustomExerciseModal
+          initialExercise={editingCustomEx === 'new' ? null : editingCustomEx}
+          onSave={(ex) => {
+            onSaveCustomExercise(ex);
+            setEditingCustomEx(null);
+          }}
+          onClose={() => setEditingCustomEx(null)}
+        />
+      )}
     </div>
   );
 }

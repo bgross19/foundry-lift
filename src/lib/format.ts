@@ -1,5 +1,5 @@
-import { EXERCISE_MAP } from '../data/exercises';
-import type { Units, Workout } from '../types/workout';
+import { buildExerciseMap } from '../data/exercises';
+import type { ExerciseDef, Units, Workout } from '../types/workout';
 
 export function formatDuration(seconds: number): string {
   const safe = Math.max(0, Math.floor(seconds));
@@ -63,7 +63,11 @@ export function computeWorkoutVolume(workout: Workout): number {
   return Math.round(vol);
 }
 
-export function workoutsToCsv(workouts: Workout[]): string {
+export function workoutsToCsv(
+  workouts: Workout[],
+  customExercises: ExerciseDef[] = []
+): string {
+  const exerciseMap = buildExerciseMap(customExercises);
   const headers = [
     'date',
     'title',
@@ -86,7 +90,7 @@ export function workoutsToCsv(workouts: Workout[]): string {
     const date = (w.completedAt ?? w.startedAt).slice(0, 10);
     const durMin = Math.round(w.durationSec / 60);
     for (const ex of w.exercises) {
-      const def = EXERCISE_MAP[ex.exerciseId];
+      const def = exerciseMap[ex.exerciseId];
       const name = (def?.name ?? ex.exerciseId).replace(/"/g, '""');
       const cat = def?.category ?? '';
       for (const s of ex.sets) {

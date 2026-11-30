@@ -1,6 +1,8 @@
 import { useMemo, useState } from 'react';
 import {
+  ArrowDown,
   ArrowLeftRight,
+  ArrowUp,
   Building2,
   Dumbbell,
   Link2,
@@ -11,64 +13,93 @@ import {
   Sparkles,
   Trash2,
 } from 'lucide-react';
-import { EXERCISE_MAP } from '../data/exercises';
+import { buildExerciseMap } from '../data/exercises';
 import { MUSCLE_LABELS, SPLITS } from '../data/splits';
 import { calculateMuscleFreshness, recommendNextDay } from '../engine/freshness';
 import { buildWorkoutExercise, generateWorkout } from '../engine/generator';
+import { formatWeightDisplay } from '../engine/progression';
 import { formatRest } from '../lib/format';
 import type {
   ExerciseDef,
   ExercisePreference,
   GymProfileId,
   MuscleGroup,
+  TrainingModifier,
   UserSettings,
   Workout,
 } from '../types/workout';
+import { CustomExerciseModal } from '../components/CustomExerciseModal';
+import { MuscleMapSvg } from '../components/MuscleMapSvg';
 import { SwapExerciseModal } from '../components/SwapExerciseModal';
 
 interface Props {
   settings: UserSettings;
   completedWorkouts: Workout[];
   preferences: Record<string, ExercisePreference>;
+  customExercises: ExerciseDef[];
   customMuscles: MuscleGroup[];
   onChangeCustomMuscles: (muscles: MuscleGroup[]) => void;
   onQuickSwitchGym: (profile: Exclude<GymProfileId, 'custom'>) => void;
+  onChangeModifier: (modifier: TrainingModifier) => void;
   onUpdatePreference: (exerciseId: string, patch: Partial<ExercisePreference>) => void;
+  onSaveCustomExercise: (exercise: ExerciseDef) => void;
   onStartWorkout: (workout: Workout) => void;
 }
 
 const ALL_MUSCLES = Object.keys(MUSCLE_LABELS) as MuscleGroup[];
 
+const MODIFIERS: Array<{ id: TrainingModifier; label: string; hint: string }> = [
+  { id: 'normal', label: 'Normal', hint: '' },
+  {
+    id: 'pre_long_run',
+    label: 'Pre-Long-Run',
+    hint: '2 sets on legs, low-DOMS concentric lifts & -7.5% lower load',
+  },
+  {
+    id: 'deload',
+    label: 'Deload',
+    hint: 'Recovery week: 2 sets per lift & -15% working weight across all lifts',
+  },
+];
+
 export function TrainView({
   settings,
   completedWorkouts,
   preferences,
+  customExercises,
   customMuscles,
   onChangeCustomMuscles,
   onQuickSwitchGym,
+  onChangeModifier,
   onUpdatePreference,
+  onSaveCustomExercise,
   onStartWorkout,
 }: Props) {
   const split = SPLITS[settings.activeSplit];
+  const exerciseMap = useMemo(
+    () => buildExerciseMap(customExercises),
+    [customExercises]
+  );
   const recommendedDay = useMemo(
-    () => recommendNextDay(settings.activeSplit, completedWorkouts),
-    [settings.activeSplit, completedWorkouts]
+    () => recommendNextDay(settings.activeSplit, completedWorkouts, Date.now(), customExercises),
+    [settings.activeSplit, completedWorkouts, customExercises]
   );
 
   const [selectedDayKey, setSelectedDayKey] = useState<string>(recommendedDay.key);
   const [variationSeed, setVariationSeed] = useState(0);
   const [editedPreview, setEditedPreview] = useState<Workout | null>(null);
+  const [readinessView, setReadinessView] = useState<'bars' | 'map'>('bars');
   const [swapModal, setSwapModal] = useState<{ mode: 'swap' | 'add'; targetExRowId?: string } | null>(
     null
   );
+  const [showCustomModal, setShowCustomModal] = useState(false);
 
-  // Keep selectedDayKey valid if user switched splits in Settings
   const activeDay =
     split.days.find((d) => d.key === selectedDayKey) ?? recommendedDay;
 
   const freshness = useMemo(
-    () => calculateMuscleFreshness(completedWorkouts),
-    [completedWorkouts]
+    () => calculateMuscleFreshness(completedWorkouts, Date.now(), customExercises),
+    [completedWorkouts, customExercises]
   );
 
   const generatedWorkout = useMemo(() => {
@@ -79,6 +110,7 @@ export function TrainView({
       settings,
       completedWorkouts,
       preferences,
+      customExercises,
       variationSeed,
     });
   }, [
@@ -87,6 +119,7 @@ export function TrainView({
     customMuscles,
     completedWorkouts,
     preferences,
+    customExercises,
     variationSeed,
   ]);
 
@@ -110,6 +143,18 @@ export function TrainView({
     } else {
       onChangeCustomMuscles([...customMuscles, muscle]);
     }
+  };
+
+  const handleMovePreview = (index: number, direction: -1 | 1) => {
+    const targetIdx = index + direction;
+    if (targetIdx < 0 || targetIdx >= previewWorkout.exercises.length) return;
+    const copy = [...previewWorkout.exercises];
+    const [moved] = copy.splice(index, 1);
+    copy.splice(targetIdx, 0, moved);
+    setEditedPreview({
+      ...previewWorkout,
+      exercises: copy.map((e, i) => ({ ...e, orderIndex: i })),
+    });
   };
 
   const handleSwapOrAdd = (selected: ExerciseDef) => {
@@ -155,10 +200,11 @@ export function TrainView({
 
   const targetMuscles =
     settings.activeSplit === 'custom' ? customMuscles : activeDay.targetMuscles;
+  const activeModifierMeta = MODIFIERS.find((m) => m.id === settings.trainingModifier);
 
   return (
     <div className="space-y-4 pb-28">
-      {/* Split & Quick Gym Switcher */}
+      {/* Split, Modifier & Quick Gym Switcher */}
       <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4">
         <div className="flex items-start justify-between gap-2 mb-3">
           <div>
@@ -218,6 +264,42 @@ export function TrainView({
           </div>
         )}
 
+        {/* Marathon / Recovery Training Modifier */}
+        <div className="mt-3 pt-3 border-t border-[var(--border-subtle)]">
+          <div className="flex items-center justify-between text-[11px] text-[var(--text-secondary)] mb-1.5">
+            <span>Session Mode</span>
+            {settings.trainingModifier !== 'normal' && (
+              <span className="text-[var(--amber)] font-semibold">Active</span>
+            )}
+          </div>
+          <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-[var(--bg-surface)] p-1">
+            {MODIFIERS.map((mod) => {
+              const active = settings.trainingModifier === mod.id;
+              return (
+                <button
+                  key={mod.id}
+                  onClick={() => {
+                    setEditedPreview(null);
+                    onChangeModifier(mod.id);
+                  }}
+                  className={`py-1.5 rounded-lg text-[11px] font-semibold transition ${
+                    active
+                      ? mod.id === 'normal'
+                        ? 'bg-[var(--bg-card)] text-[var(--text-primary)] shadow-xs'
+                        : 'bg-[var(--amber)] text-slate-950 shadow-xs'
+                      : 'text-[var(--text-secondary)]'
+                  }`}
+                >
+                  {mod.label}
+                </button>
+              );
+            })}
+          </div>
+          {activeModifierMeta?.hint && (
+            <p className="text-[11px] text-[var(--amber)] mt-1.5">{activeModifierMeta.hint}</p>
+          )}
+        </div>
+
         {/* Custom Muscle Picker */}
         {settings.activeSplit === 'custom' && (
           <div className="mt-3 pt-3 border-t border-[var(--border-subtle)]">
@@ -245,41 +327,75 @@ export function TrainView({
           </div>
         )}
 
-        {/* Target Muscle Freshness Strip */}
+        {/* Target Muscle Readiness (Bars vs Visual Body Map) */}
         <div className="mt-3 pt-3 border-t border-[var(--border-subtle)]">
           <div className="flex items-center justify-between text-[11px] text-[var(--text-secondary)] mb-2">
             <span>Target Muscle Readiness</span>
-            <span>
-              {previewWorkout.exercises.length} lifts · {settings.setsPerLift} sets · ~50m
-            </span>
+            <div className="flex items-center gap-2">
+              <span>{previewWorkout.exercises.length} lifts</span>
+              <div className="flex rounded-lg bg-[var(--bg-surface)] p-0.5 text-[10px] font-semibold">
+                <button
+                  onClick={() => setReadinessView('bars')}
+                  className={`px-2 py-0.5 rounded ${
+                    readinessView === 'bars'
+                      ? 'bg-[var(--bg-card)] text-[var(--text-primary)]'
+                      : 'text-[var(--text-muted)]'
+                  }`}
+                >
+                  Bars
+                </button>
+                <button
+                  onClick={() => setReadinessView('map')}
+                  className={`px-2 py-0.5 rounded ${
+                    readinessView === 'map'
+                      ? 'bg-[var(--bg-card)] text-[var(--text-primary)]'
+                      : 'text-[var(--text-muted)]'
+                  }`}
+                >
+                  Map
+                </button>
+              </div>
+            </div>
           </div>
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-            {targetMuscles.map((m) => {
-              const f = freshness[m];
-              const barColor =
-                f.freshnessPct >= 80
-                  ? 'bg-[var(--emerald)]'
-                  : f.freshnessPct >= 50
-                  ? 'bg-[var(--amber)]'
-                  : 'bg-[var(--accent)]';
-              return (
-                <div key={m} className="rounded-lg bg-[var(--bg-surface)] px-2.5 py-1.5">
-                  <div className="flex items-center justify-between text-[11px] mb-1">
-                    <span className="font-medium">{MUSCLE_LABELS[m]}</span>
-                    <span className="tabular-nums text-[var(--text-secondary)]">
-                      {f.freshnessPct}%
-                    </span>
+
+          {readinessView === 'bars' ? (
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+              {targetMuscles.map((m) => {
+                const f = freshness[m];
+                const barColor =
+                  f.freshnessPct >= 80
+                    ? 'bg-[var(--emerald)]'
+                    : f.freshnessPct >= 50
+                    ? 'bg-[var(--amber)]'
+                    : 'bg-[var(--accent)]';
+                return (
+                  <div key={m} className="rounded-lg bg-[var(--bg-surface)] px-2.5 py-1.5">
+                    <div className="flex items-center justify-between text-[11px] mb-1">
+                      <span className="font-medium">{MUSCLE_LABELS[m]}</span>
+                      <span className="tabular-nums text-[var(--text-secondary)]">
+                        {f.freshnessPct}%
+                      </span>
+                    </div>
+                    <div className="h-1 rounded-full bg-[var(--bg-card)] overflow-hidden">
+                      <div
+                        className={`h-full ${barColor}`}
+                        style={{ width: `${f.freshnessPct}%` }}
+                      />
+                    </div>
                   </div>
-                  <div className="h-1 rounded-full bg-[var(--bg-card)] overflow-hidden">
-                    <div
-                      className={`h-full ${barColor}`}
-                      style={{ width: `${f.freshnessPct}%` }}
-                    />
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+                );
+              })}
+            </div>
+          ) : (
+            <MuscleMapSvg
+              freshness={freshness}
+              selectedMuscles={targetMuscles}
+              onSelectMuscle={
+                settings.activeSplit === 'custom' ? toggleCustomMuscle : undefined
+              }
+              compact
+            />
+          )}
         </div>
       </div>
 
@@ -325,8 +441,8 @@ export function TrainView({
           </button>
         </div>
 
-        {previewWorkout.exercises.map((exRow) => {
-          const def = EXERCISE_MAP[exRow.exerciseId];
+        {previewWorkout.exercises.map((exRow, idx) => {
+          const def = exerciseMap[exRow.exerciseId];
           if (!def) return null;
           const workingSets = exRow.sets.filter((s) => !s.isWarmup);
           const firstWorking = workingSets[0];
@@ -335,7 +451,7 @@ export function TrainView({
           return (
             <div
               key={exRow.id}
-              className={`rounded-2xl border bg-[var(--bg-card)] p-3.5 flex items-center justify-between gap-3 ${
+              className={`rounded-2xl border bg-[var(--bg-card)] p-3.5 flex items-center justify-between gap-2 ${
                 exRow.supersetGroup
                   ? 'border-l-4 border-l-[var(--blue)] border-[var(--border-subtle)]'
                   : 'border-[var(--border-subtle)]'
@@ -368,19 +484,41 @@ export function TrainView({
                 <div className="text-xs text-[var(--text-secondary)] tabular-nums mt-0.5 flex items-center gap-2">
                   <span className="inline-flex items-center gap-1">
                     <Dumbbell className="h-3 w-3 text-[var(--text-muted)]" />
-                    {firstWorking && firstWorking.weight > 0
-                      ? `Target: ${firstWorking.weight} ${settings.units} × ${firstWorking.reps}`
-                      : `Target: ${firstWorking?.reps ?? exRow.targetRepMin} reps`}
+                    Target:{' '}
+                    {formatWeightDisplay(
+                      firstWorking?.weight ?? 0,
+                      def.loadType,
+                      settings.units
+                    )}{' '}
+                    × {firstWorking?.reps ?? exRow.targetRepMin}
                   </span>
                 </div>
               </div>
 
               <div className="flex items-center gap-1 shrink-0">
+                <div className="flex flex-col gap-0.5 mr-0.5">
+                  <button
+                    onClick={() => handleMovePreview(idx, -1)}
+                    disabled={idx === 0}
+                    className="h-4.5 w-6 rounded bg-[var(--bg-surface)] text-[var(--text-secondary)] flex items-center justify-center disabled:opacity-25"
+                    aria-label="Move up"
+                  >
+                    <ArrowUp className="h-3 w-3" />
+                  </button>
+                  <button
+                    onClick={() => handleMovePreview(idx, 1)}
+                    disabled={idx === previewWorkout.exercises.length - 1}
+                    className="h-4.5 w-6 rounded bg-[var(--bg-surface)] text-[var(--text-secondary)] flex items-center justify-center disabled:opacity-25"
+                    aria-label="Move down"
+                  >
+                    <ArrowDown className="h-3 w-3" />
+                  </button>
+                </div>
                 <button
                   onClick={() =>
                     onUpdatePreference(exRow.exerciseId, { pinned: !isPinned })
                   }
-                  className={`h-9 w-9 rounded-xl flex items-center justify-center transition ${
+                  className={`h-9 w-8 rounded-xl flex items-center justify-center transition ${
                     isPinned
                       ? 'bg-[var(--amber-soft)] text-[var(--amber)]'
                       : 'bg-[var(--bg-surface)] text-[var(--text-muted)]'
@@ -391,7 +529,7 @@ export function TrainView({
                 </button>
                 <button
                   onClick={() => setSwapModal({ mode: 'swap', targetExRowId: exRow.id })}
-                  className="h-9 w-9 rounded-xl bg-[var(--bg-surface)] text-[var(--text-secondary)] flex items-center justify-center"
+                  className="h-9 w-8 rounded-xl bg-[var(--bg-surface)] text-[var(--text-secondary)] flex items-center justify-center"
                   aria-label="Swap exercise"
                 >
                   <ArrowLeftRight className="h-3.5 w-3.5" />
@@ -399,7 +537,7 @@ export function TrainView({
                 {previewWorkout.exercises.length > 1 && (
                   <button
                     onClick={() => handleRemovePreviewEx(exRow.id)}
-                    className="h-9 w-9 rounded-xl bg-[var(--bg-surface)] text-[var(--text-muted)] hover:text-red-400 flex items-center justify-center"
+                    className="h-9 w-8 rounded-xl bg-[var(--bg-surface)] text-[var(--text-muted)] hover:text-red-400 flex items-center justify-center"
                     aria-label="Remove exercise"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
@@ -423,8 +561,23 @@ export function TrainView({
           settings={settings}
           completedWorkouts={completedWorkouts}
           preferences={preferences}
+          customExercises={customExercises}
           onSelect={handleSwapOrAdd}
+          onCreateCustom={() => setShowCustomModal(true)}
           onClose={() => setSwapModal(null)}
+        />
+      )}
+
+      {showCustomModal && (
+        <CustomExerciseModal
+          onSave={(newEx) => {
+            onSaveCustomExercise(newEx);
+            setShowCustomModal(false);
+            if (swapModal) {
+              handleSwapOrAdd(newEx);
+            }
+          }}
+          onClose={() => setShowCustomModal(false)}
         />
       )}
     </div>

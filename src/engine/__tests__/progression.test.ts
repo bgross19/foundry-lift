@@ -5,6 +5,7 @@ import type { Workout } from '../../types/workout';
 import {
   detectSetPR,
   estimate1RM,
+  formatWeightDisplay,
   generateWarmupSets,
   suggestExerciseTargets,
 } from '../progression';
@@ -130,5 +131,89 @@ describe('progression engine', () => {
     expect(detectSetPR('bb_bench_press', 185, 4, history)).toBe(false);
     // First-ever session has no prior history so returns false
     expect(detectSetPR('bb_bench_press', 185, 5, [])).toBe(false);
+  });
+
+  it('caps dumbbell suggestions at maxDumbbellWeight and pushes reps instead', () => {
+    const dbPress = EXERCISE_MAP['db_bench_press'];
+    const history = [
+      makeCompletedWorkout(
+        'db_bench_press',
+        [
+          { weight: 80, reps: 8 },
+          { weight: 80, reps: 8 },
+          { weight: 80, reps: 8 },
+        ],
+        'target'
+      ),
+    ];
+
+    const suggestion = suggestExerciseTargets(dbPress, history, {
+      ...DEFAULT_SETTINGS,
+      maxDumbbellWeight: 80,
+    });
+    expect(suggestion.suggestedWeight).toBe(80);
+    expect(suggestion.suggestedReps).toBe(9);
+    expect(suggestion.progressionBadge).toBe('up_reps');
+  });
+
+  it('handles bodyweight_plus progression, formatting, and BW PR detection', () => {
+    const pullUp = EXERCISE_MAP['pull_up'];
+    const history = [
+      makeCompletedWorkout(
+        'pull_up',
+        [
+          { weight: 0, reps: 8 },
+          { weight: 0, reps: 8 },
+          { weight: 0, reps: 8 },
+        ],
+        'target'
+      ),
+    ];
+
+    const suggestion = suggestExerciseTargets(pullUp, history, DEFAULT_SETTINGS);
+    expect(suggestion.suggestedWeight).toBe(2.5);
+    expect(suggestion.lastSessionSummary).toContain('BW ×');
+    expect(formatWeightDisplay(0, 'bodyweight_plus', 'lbs')).toBe('BW');
+    expect(formatWeightDisplay(25, 'bodyweight_plus', 'lbs')).toBe('BW + 25 lbs');
+    expect(detectSetPR('pull_up', 0, 9, history)).toBe(true);
+    expect(detectSetPR('pull_up', 0, 7, history)).toBe(false);
+  });
+
+  it('applies deload (-15%) and pre_long_run lower-body load reductions', () => {
+    const squat = EXERCISE_MAP['bb_back_squat'];
+    const bench = EXERCISE_MAP['bb_bench_press'];
+    const squatHistory = [
+      makeCompletedWorkout(
+        'bb_back_squat',
+        [
+          { weight: 200, reps: 6 },
+          { weight: 200, reps: 6 },
+        ],
+        'target'
+      ),
+    ];
+
+    const deloadSquat = suggestExerciseTargets(squat, squatHistory, {
+      ...DEFAULT_SETTINGS,
+      trainingModifier: 'deload',
+    });
+    expect(deloadSquat.suggestedWeight).toBe(170);
+    expect(deloadSquat.progressionBadge).toBe('hold');
+
+    const preLongRunSquat = suggestExerciseTargets(squat, squatHistory, {
+      ...DEFAULT_SETTINGS,
+      trainingModifier: 'pre_long_run',
+    });
+    expect(preLongRunSquat.suggestedWeight).toBeLessThan(200);
+    expect(preLongRunSquat.progressionNote).toContain('Pre-long-run');
+
+    const benchHistory = [
+      makeCompletedWorkout('bb_bench_press', [{ weight: 185, reps: 8 }], 'target'),
+    ];
+    const preLongRunBench = suggestExerciseTargets(bench, benchHistory, {
+      ...DEFAULT_SETTINGS,
+      trainingModifier: 'pre_long_run',
+    });
+    expect(preLongRunBench.suggestedWeight).toBe(190);
   });
 });

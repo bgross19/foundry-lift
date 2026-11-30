@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
+  ArrowDown,
   ArrowLeftRight,
+  ArrowUp,
   Award,
   Check,
   ChevronDown,
@@ -15,16 +17,18 @@ import {
   RefreshCw,
   SkipForward,
   StickyNote,
+  Sun,
   Timer,
   Trash2,
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import { EXERCISE_MAP } from '../data/exercises';
+import { buildExerciseMap } from '../data/exercises';
 import { buildWorkoutExercise } from '../engine/generator';
-import { detectSetPR, getExerciseHistory } from '../engine/progression';
+import { detectSetPR, formatWeightDisplay, getExerciseHistory } from '../engine/progression';
 import { playRestCompleteChime } from '../lib/audio';
 import { computeWorkoutVolume, formatDuration, formatRest } from '../lib/format';
+import { useWakeLock } from '../lib/wakeLock';
 import type {
   EffortRating,
   ExerciseDef,
@@ -35,6 +39,7 @@ import type {
   WorkoutSet,
 } from '../types/workout';
 import { CooldownModal } from './CooldownModal';
+import { CustomExerciseModal } from './CustomExerciseModal';
 import { PlateCalculatorModal } from './PlateCalculatorModal';
 import { SwapExerciseModal } from './SwapExerciseModal';
 
@@ -43,8 +48,10 @@ interface Props {
   settings: UserSettings;
   completedWorkouts: Workout[];
   preferences: Record<string, ExercisePreference>;
+  customExercises: ExerciseDef[];
   onChangeWorkout: (next: Workout) => void;
   onUpdatePreference: (exerciseId: string, patch: Partial<ExercisePreference>) => void;
+  onSaveCustomExercise: (exercise: ExerciseDef) => void;
   onToggleSound: () => void;
   onMinimize: () => void;
   onFinishWorkout: (finalWorkout: Workout) => void;
@@ -54,8 +61,8 @@ interface Props {
 interface RestTimerState {
   exerciseName: string;
   totalSec: number;
-  remainingSec: number;
-  running: boolean;
+  endsAtMs: number | null; // Wall-clock timestamp when timer finishes (null if paused)
+  pausedRemainingSec: number;
 }
 
 export function ActiveWorkout({
@@ -63,8 +70,10 @@ export function ActiveWorkout({
   settings,
   completedWorkouts,
   preferences,
+  customExercises,
   onChangeWorkout,
   onUpdatePreference,
+  onSaveCustomExercise,
   onToggleSound,
   onMinimize,
   onFinishWorkout,
@@ -74,17 +83,22 @@ export function ActiveWorkout({
     Math.max(0, Math.floor((Date.now() - new Date(workout.startedAt).getTime()) / 1000))
   );
   const [restTimer, setRestTimer] = useState<RestTimerState | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const [expandedCues, setExpandedCues] = useState<Record<string, boolean>>({});
   const [plateModal, setPlateModal] = useState<{ exId: string; weight: number } | null>(null);
   const [swapModal, setSwapModal] = useState<{ mode: 'swap' | 'add'; targetExRowId?: string } | null>(
     null
   );
+  const [showCustomModal, setShowCustomModal] = useState(false);
   const [pairingFromId, setPairingFromId] = useState<string | null>(null);
   const [showFinishModal, setShowFinishModal] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [prBanner, setPrBanner] = useState<string | null>(null);
 
-  // Live session clock
+  const wakeLock = useWakeLock(settings.keepScreenAwake);
+  const exerciseMap = useMemo(() => buildExerciseMap(customExercises), [customExercises]);
+
+  // Live session clock (wall-clock anchored)
   useEffect(() => {
     const id = window.setInterval(() => {
       setElapsedSec(
@@ -94,28 +108,40 @@ export function ActiveWorkout({
     return () => window.clearInterval(id);
   }, [workout.startedAt]);
 
-  // Countdown rest timer
+  // Wall-clock rest timer (survives screen lock / backgrounding on Pixel 10)
   useEffect(() => {
-    if (!restTimer || !restTimer.running) return;
-    const id = window.setInterval(() => {
-      setRestTimer((prev) => {
-        if (!prev || !prev.running) return prev;
-        if (prev.remainingSec <= 1) {
-          playRestCompleteChime(settings.soundEnabled);
-          return null;
-        }
-        return { ...prev, remainingSec: prev.remainingSec - 1 };
-      });
-    }, 1000);
-    return () => window.clearInterval(id);
-  }, [restTimer?.running, settings.soundEnabled]);
+    if (!restTimer || restTimer.endsAtMs === null) return;
+    const tick = () => {
+      const current = Date.now();
+      setNowMs(current);
+      if (current >= restTimer.endsAtMs!) {
+        playRestCompleteChime(settings.soundEnabled);
+        setRestTimer(null);
+      }
+    };
+    tick();
+    const id = window.setInterval(tick, 250);
+    const onVis = () => {
+      if (document.visibilityState === 'visible') tick();
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener('visibilitychange', onVis);
+    };
+  }, [restTimer?.endsAtMs, settings.soundEnabled]);
 
-  // PR toast auto-hide
   useEffect(() => {
     if (!prBanner) return;
     const t = window.setTimeout(() => setPrBanner(null), 3500);
     return () => window.clearTimeout(t);
   }, [prBanner]);
+
+  const restRemainingSec = restTimer
+    ? restTimer.endsAtMs !== null
+      ? Math.max(0, Math.ceil((restTimer.endsAtMs - nowMs) / 1000))
+      : restTimer.pausedRemainingSec
+    : 0;
 
   const stats = useMemo(() => {
     let completedSets = 0;
@@ -153,6 +179,15 @@ export function ActiveWorkout({
     });
   };
 
+  const handleMoveExercise = (index: number, direction: -1 | 1) => {
+    const targetIdx = index + direction;
+    if (targetIdx < 0 || targetIdx >= workout.exercises.length) return;
+    const copy = [...workout.exercises];
+    const [moved] = copy.splice(index, 1);
+    copy.splice(targetIdx, 0, moved);
+    touchWorkout(copy.map((ex, idx) => ({ ...ex, orderIndex: idx })));
+  };
+
   const handleSetChange = (
     exRowId: string,
     setId: string,
@@ -165,7 +200,7 @@ export function ActiveWorkout({
 
     const nextExercises = workout.exercises.map((ex) => {
       if (ex.id !== exRowId) return ex;
-      const def = EXERCISE_MAP[ex.exerciseId];
+      const def = exerciseMap[ex.exerciseId];
 
       const nextSets = ex.sets.map((s) => {
         if (s.id !== setId) return s;
@@ -181,11 +216,14 @@ export function ActiveWorkout({
           merged.isPr = isPr;
           merged.completedAt = now;
           if (isPr && def) {
-            newPrLabel = `${def.name}: ${merged.weight} ${settings.units} × ${merged.reps}`;
+            newPrLabel = `${def.name}: ${formatWeightDisplay(
+              merged.weight,
+              def.loadType,
+              settings.units
+            )} × ${merged.reps}`;
           }
 
           if (autoStartRest) {
-            // Smart superset awareness: if paired in a superset, check if a partner still needs this set
             const partnerStillPending =
               ex.supersetGroup &&
               workout.exercises.some(
@@ -218,11 +256,13 @@ export function ActiveWorkout({
     if (newPrLabel) setPrBanner(newPrLabel);
     if (triggerRest) {
       const rest = triggerRest as { name: string; restSec: number };
+      const currentNow = Date.now();
+      setNowMs(currentNow);
       setRestTimer({
         exerciseName: rest.name,
         totalSec: rest.restSec,
-        remainingSec: rest.restSec,
-        running: true,
+        endsAtMs: currentNow + rest.restSec * 1000,
+        pausedRemainingSec: rest.restSec,
       });
     }
   };
@@ -314,7 +354,6 @@ export function ActiveWorkout({
     const target = workout.exercises.find((e) => e.id === exRowId);
     if (!target) return;
 
-    // If already in a superset and not actively pairing from another, unpair it
     if (target.supersetGroup && !pairingFromId) {
       const group = target.supersetGroup;
       const groupMembers = workout.exercises.filter((e) => e.supersetGroup === group);
@@ -340,7 +379,6 @@ export function ActiveWorkout({
       return;
     }
 
-    // Assign a fresh superset letter to the two selected exercises
     const usedLetters = new Set(
       workout.exercises.map((e) => e.supersetGroup).filter(Boolean) as string[]
     );
@@ -352,6 +390,37 @@ export function ActiveWorkout({
       )
     );
     setPairingFromId(null);
+  };
+
+  const adjustRest = (deltaSec: number) => {
+    setRestTimer((prev) => {
+      if (!prev) return prev;
+      if (prev.endsAtMs !== null) {
+        const currentRem = Math.max(0, Math.ceil((prev.endsAtMs - Date.now()) / 1000));
+        const nextRem = Math.max(5, currentRem + deltaSec);
+        return {
+          ...prev,
+          endsAtMs: Date.now() + nextRem * 1000,
+          pausedRemainingSec: nextRem,
+        };
+      }
+      const nextRem = Math.max(5, prev.pausedRemainingSec + deltaSec);
+      return { ...prev, pausedRemainingSec: nextRem };
+    });
+  };
+
+  const togglePauseRest = () => {
+    setRestTimer((prev) => {
+      if (!prev) return prev;
+      if (prev.endsAtMs !== null) {
+        const rem = Math.max(1, Math.ceil((prev.endsAtMs - Date.now()) / 1000));
+        return { ...prev, endsAtMs: null, pausedRemainingSec: rem };
+      }
+      return {
+        ...prev,
+        endsAtMs: Date.now() + prev.pausedRemainingSec * 1000,
+      };
+    });
   };
 
   return (
@@ -369,7 +438,18 @@ export function ActiveWorkout({
               <Minimize2 className="h-4 w-4" />
             </button>
             <div className="min-w-0">
-              <div className="text-sm font-bold truncate">{workout.title}</div>
+              <div className="text-sm font-bold truncate flex items-center gap-1.5">
+                <span className="truncate">{workout.title}</span>
+                {wakeLock.active && (
+                  <span
+                    className="inline-flex items-center gap-0.5 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-[var(--amber-soft)] text-[var(--amber)] shrink-0"
+                    title="Screen Wake Lock active"
+                  >
+                    <Sun className="h-2.5 w-2.5" />
+                    Awake
+                  </span>
+                )}
+              </div>
               <div className="flex items-center gap-2 text-xs text-[var(--text-secondary)] tabular-nums">
                 <span className="font-semibold text-[var(--text-primary)]">
                   {formatDuration(elapsedSec)}
@@ -390,7 +470,6 @@ export function ActiveWorkout({
           </button>
         </div>
 
-        {/* Huberman 50-60 min pace bar */}
         <div className="max-w-xl mx-auto px-4 pb-2">
           <div className="h-1 w-full rounded-full bg-[var(--bg-surface)] overflow-hidden">
             <div
@@ -401,7 +480,6 @@ export function ActiveWorkout({
         </div>
       </header>
 
-      {/* PR Banner Toast */}
       {prBanner && (
         <div className="fixed top-20 left-1/2 -translate-x-1/2 z-40 px-4 py-2 rounded-full bg-[var(--amber)] text-slate-950 font-bold text-xs shadow-lg flex items-center gap-1.5 animate-bounce">
           <Award className="h-4 w-4" />
@@ -409,7 +487,6 @@ export function ActiveWorkout({
         </div>
       )}
 
-      {/* Superset Pairing Helper Prompt */}
       {pairingFromId && (
         <div className="max-w-xl mx-auto px-4 pt-3">
           <div className="rounded-xl bg-[var(--blue-soft)] border border-[var(--blue)]/40 px-3 py-2 flex items-center justify-between text-xs text-[var(--blue)]">
@@ -421,10 +498,9 @@ export function ActiveWorkout({
         </div>
       )}
 
-      {/* Exercise Cards */}
       <main className="max-w-xl mx-auto px-4 pt-4 space-y-4">
-        {workout.exercises.map((exRow) => {
-          const def = EXERCISE_MAP[exRow.exerciseId];
+        {workout.exercises.map((exRow, idx) => {
+          const def = exerciseMap[exRow.exerciseId];
           if (!def) return null;
 
           const pref = preferences[exRow.exerciseId];
@@ -435,6 +511,7 @@ export function ActiveWorkout({
           const isPairingSource = pairingFromId === exRow.id;
           const workingSets = exRow.sets.filter((s) => !s.isWarmup);
           const firstWorkingWeight = workingSets[0]?.weight ?? settings.barbellWeight;
+          const isBodyweightPlus = def.loadType === 'bodyweight_plus';
 
           let workingNumber = 0;
 
@@ -447,7 +524,6 @@ export function ActiveWorkout({
                   : 'border-[var(--border-subtle)]'
               }`}
             >
-              {/* Card Header */}
               <div className="flex items-start justify-between gap-2 mb-2">
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-1.5 mb-1">
@@ -483,23 +559,40 @@ export function ActiveWorkout({
                   )}
                 </div>
 
-                <button
-                  onClick={() =>
-                    onUpdatePreference(exRow.exerciseId, { pinned: !isPinned })
-                  }
-                  className={`h-8 w-8 rounded-lg flex items-center justify-center shrink-0 transition ${
-                    isPinned
-                      ? 'bg-[var(--amber-soft)] text-[var(--amber)]'
-                      : 'bg-[var(--bg-surface)] text-[var(--text-muted)]'
-                  }`}
-                  aria-label={isPinned ? 'Unpin staple' : 'Pin staple'}
-                  title="Pin as staple exercise"
-                >
-                  <Pin className="h-3.5 w-3.5" />
-                </button>
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    onClick={() => handleMoveExercise(idx, -1)}
+                    disabled={idx === 0}
+                    className="h-8 w-7 rounded-lg bg-[var(--bg-surface)] text-[var(--text-secondary)] flex items-center justify-center disabled:opacity-30"
+                    aria-label="Move exercise up"
+                  >
+                    <ArrowUp className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    onClick={() => handleMoveExercise(idx, 1)}
+                    disabled={idx === workout.exercises.length - 1}
+                    className="h-8 w-7 rounded-lg bg-[var(--bg-surface)] text-[var(--text-secondary)] flex items-center justify-center disabled:opacity-30"
+                    aria-label="Move exercise down"
+                  >
+                    <ArrowDown className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    onClick={() =>
+                      onUpdatePreference(exRow.exerciseId, { pinned: !isPinned })
+                    }
+                    className={`h-8 w-8 rounded-lg flex items-center justify-center transition ${
+                      isPinned
+                        ? 'bg-[var(--amber-soft)] text-[var(--amber)]'
+                        : 'bg-[var(--bg-surface)] text-[var(--text-muted)]'
+                    }`}
+                    aria-label={isPinned ? 'Unpin staple' : 'Pin staple'}
+                    title="Pin as staple exercise"
+                  >
+                    <Pin className="h-3.5 w-3.5" />
+                  </button>
+                </div>
               </div>
 
-              {/* Action Strip */}
               <div className="flex flex-wrap items-center gap-1.5 mb-3">
                 {def.loadType === 'barbell' && (
                   <button
@@ -559,7 +652,6 @@ export function ActiveWorkout({
                 )}
               </div>
 
-              {/* Expandable Form Cue + Personal Note */}
               {cueOpen && (
                 <div className="mb-3 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)] p-3 space-y-2">
                   <p className="text-xs text-[var(--text-secondary)]">
@@ -578,16 +670,16 @@ export function ActiveWorkout({
                 </div>
               )}
 
-              {/* Set Table Header */}
-              <div className="grid grid-cols-[36px_1fr_76px_64px_48px] gap-2 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)] px-1 mb-1.5">
+              <div className="grid grid-cols-[36px_1fr_82px_60px_48px] gap-2 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)] px-1 mb-1.5">
                 <div>Set</div>
                 <div>Previous</div>
-                <div className="text-center">{settings.units}</div>
+                <div className="text-center">
+                  {isBodyweightPlus ? `+${settings.units}` : settings.units}
+                </div>
                 <div className="text-center">Reps</div>
                 <div className="text-center">Done</div>
               </div>
 
-              {/* Set Rows */}
               <div className="space-y-2">
                 {exRow.sets.map((set) => {
                   const displayLabel = set.isWarmup ? 'W' : String(++workingNumber);
@@ -598,7 +690,7 @@ export function ActiveWorkout({
                   return (
                     <div
                       key={set.id}
-                      className={`grid grid-cols-[36px_1fr_76px_64px_48px] gap-2 items-center rounded-xl p-1 transition ${
+                      className={`grid grid-cols-[36px_1fr_82px_60px_48px] gap-2 items-center rounded-xl p-1 transition ${
                         set.completed
                           ? 'bg-[var(--emerald-soft)]/70'
                           : set.isWarmup
@@ -624,7 +716,13 @@ export function ActiveWorkout({
                         {set.isWarmup ? (
                           <span className="text-[var(--amber)]">Warmup</span>
                         ) : prevSet ? (
-                          `${prevSet.weight} × ${prevSet.reps}`
+                          `${
+                            isBodyweightPlus
+                              ? prevSet.weight > 0
+                                ? `BW+${prevSet.weight}`
+                                : 'BW'
+                              : prevSet.weight
+                          } × ${prevSet.reps}`
                         ) : (
                           '—'
                         )}
@@ -635,19 +733,28 @@ export function ActiveWorkout({
                         )}
                       </div>
 
-                      <input
-                        type="number"
-                        inputMode="decimal"
-                        step="any"
-                        value={set.weight === 0 ? '' : set.weight}
-                        placeholder="0"
-                        onChange={(e) =>
-                          handleSetChange(exRow.id, set.id, {
-                            weight: e.target.value === '' ? 0 : Number(e.target.value),
-                          })
-                        }
-                        className="h-11 w-full rounded-lg bg-[var(--bg-input)] border border-[var(--border-subtle)] text-center text-sm font-semibold tabular-nums focus:outline-none focus:border-[var(--accent)]"
-                      />
+                      <div className="relative flex items-center">
+                        {isBodyweightPlus && (
+                          <span className="absolute left-1.5 text-[9px] font-bold text-[var(--text-muted)] pointer-events-none">
+                            BW+
+                          </span>
+                        )}
+                        <input
+                          type="number"
+                          inputMode="decimal"
+                          step="any"
+                          value={set.weight === 0 ? '' : set.weight}
+                          placeholder="0"
+                          onChange={(e) =>
+                            handleSetChange(exRow.id, set.id, {
+                              weight: e.target.value === '' ? 0 : Number(e.target.value),
+                            })
+                          }
+                          className={`h-11 w-full rounded-lg bg-[var(--bg-input)] border border-[var(--border-subtle)] text-center text-sm font-semibold tabular-nums focus:outline-none focus:border-[var(--accent)] ${
+                            isBodyweightPlus ? 'pl-6 pr-1' : ''
+                          }`}
+                        />
+                      </div>
 
                       <input
                         type="number"
@@ -685,7 +792,6 @@ export function ActiveWorkout({
                 })}
               </div>
 
-              {/* Card Footer: Add Set + Huberman 80/20 Effort */}
               <div className="mt-3 pt-3 border-t border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2">
                 <button
                   onClick={() => handleAddSet(exRow.id)}
@@ -729,7 +835,6 @@ export function ActiveWorkout({
           );
         })}
 
-        {/* Add Exercise / Discard Workout */}
         <div className="space-y-3 pt-1">
           <button
             onClick={() => setSwapModal({ mode: 'add' })}
@@ -768,7 +873,7 @@ export function ActiveWorkout({
         </div>
       </main>
 
-      {/* Floating Rest Timer Dock */}
+      {/* Wall-Clock Floating Rest Timer Dock */}
       {restTimer && (
         <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-40 w-[calc(100%-2rem)] max-w-md rounded-2xl border border-[var(--accent)]/40 bg-[var(--bg-card)]/95 backdrop-blur-md p-3 shadow-2xl">
           <div className="flex items-center justify-between gap-2 mb-2">
@@ -793,40 +898,28 @@ export function ActiveWorkout({
 
           <div className="flex items-center justify-between gap-2">
             <div className="text-2xl font-bold tabular-nums text-[var(--accent)]">
-              {formatRest(restTimer.remainingSec)}
+              {formatRest(restRemainingSec)}
             </div>
 
             <div className="flex items-center gap-1.5">
               <button
-                onClick={() =>
-                  setRestTimer((prev) =>
-                    prev
-                      ? { ...prev, remainingSec: Math.max(5, prev.remainingSec - 30) }
-                      : prev
-                  )
-                }
+                onClick={() => adjustRest(-30)}
                 className="h-9 px-2.5 rounded-xl bg-[var(--bg-surface)] text-xs font-semibold tabular-nums"
               >
                 -30s
               </button>
               <button
-                onClick={() =>
-                  setRestTimer((prev) =>
-                    prev ? { ...prev, remainingSec: prev.remainingSec + 30 } : prev
-                  )
-                }
+                onClick={() => adjustRest(30)}
                 className="h-9 px-2.5 rounded-xl bg-[var(--bg-surface)] text-xs font-semibold tabular-nums"
               >
                 +30s
               </button>
               <button
-                onClick={() =>
-                  setRestTimer((prev) => (prev ? { ...prev, running: !prev.running } : prev))
-                }
+                onClick={togglePauseRest}
                 className="h-9 w-9 rounded-xl bg-[var(--bg-surface)] flex items-center justify-center"
-                aria-label={restTimer.running ? 'Pause timer' : 'Resume timer'}
+                aria-label={restTimer.endsAtMs !== null ? 'Pause timer' : 'Resume timer'}
               >
-                {restTimer.running ? (
+                {restTimer.endsAtMs !== null ? (
                   <Pause className="h-4 w-4" />
                 ) : (
                   <Play className="h-4 w-4" />
@@ -844,11 +937,11 @@ export function ActiveWorkout({
 
           <div className="mt-2 h-1 rounded-full bg-[var(--bg-surface)] overflow-hidden">
             <div
-              className="h-full bg-[var(--accent)] transition-all duration-500"
+              className="h-full bg-[var(--accent)] transition-all duration-300"
               style={{
                 width: `${Math.min(
                   100,
-                  Math.max(0, (restTimer.remainingSec / Math.max(1, restTimer.totalSec)) * 100)
+                  Math.max(0, (restRemainingSec / Math.max(1, restTimer.totalSec)) * 100)
                 )}%`,
               }}
             />
@@ -856,17 +949,18 @@ export function ActiveWorkout({
         </div>
       )}
 
-      {/* Manual Rest Timer Trigger Pill when timer is closed */}
       {!restTimer && (
         <button
-          onClick={() =>
+          onClick={() => {
+            const currentNow = Date.now();
+            setNowMs(currentNow);
             setRestTimer({
               exerciseName: 'Manual Rest',
               totalSec: settings.compoundRestSec,
-              remainingSec: settings.compoundRestSec,
-              running: true,
-            })
-          }
+              endsAtMs: currentNow + settings.compoundRestSec * 1000,
+              pausedRemainingSec: settings.compoundRestSec,
+            });
+          }}
           className="fixed bottom-5 right-5 z-30 h-12 px-4 rounded-full bg-[var(--bg-card)] border border-[var(--border-subtle)] shadow-lg flex items-center gap-2 text-xs font-semibold text-[var(--text-secondary)]"
         >
           <RefreshCw className="h-3.5 w-3.5 text-[var(--accent)]" />
@@ -874,7 +968,6 @@ export function ActiveWorkout({
         </button>
       )}
 
-      {/* Plate Calculator Modal */}
       {plateModal && (
         <PlateCalculatorModal
           initialWeight={plateModal.weight}
@@ -901,7 +994,6 @@ export function ActiveWorkout({
         />
       )}
 
-      {/* Swap / Add Exercise Modal */}
       {swapModal && (
         <SwapExerciseModal
           mode={swapModal.mode}
@@ -914,12 +1006,26 @@ export function ActiveWorkout({
           settings={settings}
           completedWorkouts={completedWorkouts}
           preferences={preferences}
+          customExercises={customExercises}
           onSelect={handleSwapOrAdd}
+          onCreateCustom={() => setShowCustomModal(true)}
           onClose={() => setSwapModal(null)}
         />
       )}
 
-      {/* Finish & Cooldown Modal */}
+      {showCustomModal && (
+        <CustomExerciseModal
+          onSave={(newEx) => {
+            onSaveCustomExercise(newEx);
+            setShowCustomModal(false);
+            if (swapModal) {
+              handleSwapOrAdd(newEx);
+            }
+          }}
+          onClose={() => setShowCustomModal(false)}
+        />
+      )}
+
       {showFinishModal && (
         <CooldownModal
           title={workout.title}

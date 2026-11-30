@@ -135,6 +135,30 @@ export const EXERCISES: ExerciseDef[] = [
     formCue: 'Pull slack out of bar, lats tight, push the floor away with legs.',
   },
   {
+    id: 'trap_bar_deadlift',
+    name: 'Trap Bar (Hex Bar) Deadlift',
+    category: 'compound',
+    movementPattern: 'hinge',
+    primaryMuscles: ['quads', 'glutes', 'hamstrings'],
+    secondaryMuscles: ['back', 'core'],
+    requiredEquipment: ['trap_bar'],
+    loadType: 'barbell',
+    runnerFriendly: true,
+    formCue: 'Center handles in line with mid-foot, chest tall, drive floor away without rounding.',
+  },
+  {
+    id: 'trap_bar_farmers_carry',
+    name: 'Trap Bar Loaded Carry',
+    category: 'isolation',
+    movementPattern: 'core',
+    primaryMuscles: ['core', 'glutes'],
+    secondaryMuscles: ['back', 'quads'],
+    requiredEquipment: ['trap_bar'],
+    loadType: 'barbell',
+    runnerFriendly: true,
+    formCue: 'Walk brisk 30–40 yards tall with packed shoulders and brisk midfoot steps.',
+  },
+  {
     id: 'bb_hip_thrust',
     name: 'Barbell Hip Thrust',
     category: 'compound',
@@ -965,3 +989,17 @@ export const EXERCISES: ExerciseDef[] = [
 export const EXERCISE_MAP: Record<string, ExerciseDef> = Object.fromEntries(
   EXERCISES.map((ex) => [ex.id, ex])
 );
+
+export function getAllExercises(customExercises: ExerciseDef[] = []): ExerciseDef[] {
+  return [...EXERCISES, ...customExercises];
+}
+
+export function buildExerciseMap(
+  customExercises: ExerciseDef[] = []
+): Record<string, ExerciseDef> {
+  if (customExercises.length === 0) return EXERCISE_MAP;
+  return {
+    ...EXERCISE_MAP,
+    ...Object.fromEntries(customExercises.map((ex) => [ex.id, ex])),
+  };
+}

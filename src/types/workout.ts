@@ -8,9 +8,12 @@ export type EquipmentKey =
   | 'pullup_bar'
   | 'dip_bar'
   | 'landmine'
+  | 'trap_bar'
   | 'band'
   | 'cable'
   | 'machine';
+
+export type TrainingModifier = 'normal' | 'pre_long_run' | 'deload';
 
 export type MuscleGroup =
   | 'quads'
@@ -71,6 +74,8 @@ export interface ExerciseDef {
   loadType: LoadType;
   runnerFriendly: boolean;
   formCue: string;
+  isCustom?: boolean;
+  updatedAt?: string;
 }
 
 export type EquipmentMap = Record<EquipmentKey, boolean>;
@@ -88,6 +93,9 @@ export interface UserSettings {
   compoundRestSec: number;
   isolationRestSec: number;
   barbellWeight: number;
+  maxDumbbellWeight: number;
+  keepScreenAwake: boolean;
+  trainingModifier: TrainingModifier;
   units: Units;
   theme: ThemeMode;
   autoWarmups: boolean;

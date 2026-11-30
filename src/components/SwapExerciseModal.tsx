@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react';
-import { Dumbbell, Pin, Search, X } from 'lucide-react';
-import { EXERCISES, EXERCISE_MAP } from '../data/exercises';
+import { Dumbbell, Pin, Plus, Search, X } from 'lucide-react';
+import { buildExerciseMap, getAllExercises } from '../data/exercises';
 import { MUSCLE_LABELS } from '../data/splits';
 import { getSwapCandidates, isExerciseAvailable } from '../engine/generator';
-import { getExerciseHistory } from '../engine/progression';
+import { formatWeightDisplay, getExerciseHistory } from '../engine/progression';
 import type {
   ExerciseDef,
   ExercisePreference,
@@ -18,7 +18,9 @@ interface Props {
   settings: UserSettings;
   completedWorkouts: Workout[];
   preferences: Record<string, ExercisePreference>;
+  customExercises?: ExerciseDef[];
   onSelect: (exercise: ExerciseDef) => void;
+  onCreateCustom?: () => void;
   onClose: () => void;
 }
 
@@ -29,19 +31,33 @@ export function SwapExerciseModal({
   settings,
   completedWorkouts,
   preferences,
+  customExercises = [],
   onSelect,
+  onCreateCustom,
   onClose,
 }: Props) {
   const [query, setQuery] = useState('');
   const [showUnavailable, setShowUnavailable] = useState(false);
 
-  const currentDef = currentExerciseId ? EXERCISE_MAP[currentExerciseId] : null;
+  const exerciseMap = useMemo(
+    () => buildExerciseMap(customExercises),
+    [customExercises]
+  );
+  const currentDef = currentExerciseId ? exerciseMap[currentExerciseId] : null;
 
   const list = useMemo(() => {
+    const all = getAllExercises(customExercises);
     const base =
       mode === 'swap' && currentExerciseId
-        ? getSwapCandidates(currentExerciseId, excludeIds, settings, preferences, showUnavailable)
-        : EXERCISES.filter((ex) => {
+        ? getSwapCandidates(
+            currentExerciseId,
+            excludeIds,
+            settings,
+            preferences,
+            showUnavailable,
+            customExercises
+          )
+        : all.filter((ex) => {
             if (excludeIds.includes(ex.id)) return false;
             if (!showUnavailable && !isExerciseAvailable(ex, settings.equipment)) return false;
             return true;
@@ -55,7 +71,16 @@ export function SwapExerciseModal({
         ex.primaryMuscles.some((m) => MUSCLE_LABELS[m].toLowerCase().includes(q)) ||
         ex.category.includes(q)
     );
-  }, [mode, currentExerciseId, excludeIds, settings, preferences, showUnavailable, query]);
+  }, [
+    mode,
+    currentExerciseId,
+    excludeIds,
+    settings,
+    preferences,
+    showUnavailable,
+    customExercises,
+    query,
+  ]);
 
   return (
     <div
@@ -66,7 +91,7 @@ export function SwapExerciseModal({
         className="w-full max-w-lg max-h-[86vh] flex flex-col rounded-t-3xl sm:rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="p-4 border-b border-[var(--border-subtle)] flex items-center justify-between">
+        <div className="p-4 border-b border-[var(--border-subtle)] flex items-center justify-between gap-2">
           <div>
             <h3 className="text-base font-semibold">
               {mode === 'swap' ? `Swap ${currentDef?.name ?? 'Exercise'}` : 'Add Exercise'}
@@ -77,13 +102,24 @@ export function SwapExerciseModal({
                 : 'Choose any movement to add to today’s lift'}
             </p>
           </div>
-          <button
-            onClick={onClose}
-            className="h-9 w-9 rounded-full bg-[var(--bg-surface)] flex items-center justify-center text-[var(--text-secondary)]"
-            aria-label="Close"
-          >
-            <X className="h-4 w-4" />
-          </button>
+          <div className="flex items-center gap-1.5">
+            {onCreateCustom && (
+              <button
+                onClick={onCreateCustom}
+                className="h-9 px-2.5 rounded-xl bg-[var(--accent-soft)] text-[var(--accent)] text-xs font-semibold flex items-center gap-1"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Custom
+              </button>
+            )}
+            <button
+              onClick={onClose}
+              className="h-9 w-9 rounded-full bg-[var(--bg-surface)] flex items-center justify-center text-[var(--text-secondary)]"
+              aria-label="Close"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
         </div>
 
         <div className="p-3 border-b border-[var(--border-subtle)] space-y-2.5">
@@ -93,7 +129,7 @@ export function SwapExerciseModal({
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search exercise or muscle (e.g. RDL, quads, chest)..."
+              placeholder="Search exercise or muscle (e.g. RDL, trap bar, chest)..."
               className="w-full h-11 pl-9 pr-3 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)] text-sm focus:outline-none focus:border-[var(--accent)]"
             />
           </div>
@@ -110,8 +146,16 @@ export function SwapExerciseModal({
 
         <div className="flex-1 overflow-y-auto p-3 space-y-2 safe-bottom">
           {list.length === 0 ? (
-            <div className="text-center py-10 text-sm text-[var(--text-secondary)]">
-              No matching exercises found. Try toggling unavailable equipment above.
+            <div className="text-center py-10 text-sm text-[var(--text-secondary)] space-y-2">
+              <p>No matching exercises found.</p>
+              {onCreateCustom && (
+                <button
+                  onClick={onCreateCustom}
+                  className="px-3 py-1.5 rounded-xl bg-[var(--accent)] text-white text-xs font-semibold"
+                >
+                  + Create Custom Exercise
+                </button>
+              )}
             </div>
           ) : (
             list.map((ex) => {
@@ -129,6 +173,11 @@ export function SwapExerciseModal({
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
                       <span className="font-medium text-sm truncate">{ex.name}</span>
+                      {ex.isCustom && (
+                        <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-[var(--emerald-soft)] text-[var(--emerald)]">
+                          Custom
+                        </span>
+                      )}
                       {pinned && <Pin className="h-3.5 w-3.5 text-[var(--amber)] shrink-0" />}
                     </div>
                     <div className="flex flex-wrap items-center gap-1.5 mt-1">
@@ -156,7 +205,8 @@ export function SwapExerciseModal({
                   <div className="text-right shrink-0">
                     {last ? (
                       <div className="text-xs font-medium tabular-nums text-[var(--emerald)]">
-                        {last.topWeight} {settings.units} × {last.topReps}
+                        {formatWeightDisplay(last.topWeight, ex.loadType, settings.units)} ×{' '}
+                        {last.topReps}
                       </div>
                     ) : (
                       <Dumbbell className="h-4 w-4 text-[var(--text-muted)] ml-auto" />
