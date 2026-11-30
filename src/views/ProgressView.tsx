@@ -7,8 +7,9 @@ import {
   computeConsistencyStats,
 } from '../engine/freshness';
 import { formatWeightDisplay, getExerciseHistory } from '../engine/progression';
+import { computeRunningLegFatigue } from '../engine/strava';
 import { formatDateShort, formatRelativeTime, formatVolume } from '../lib/format';
-import type { ExerciseDef, MuscleGroup, Units, Workout } from '../types/workout';
+import type { ExerciseDef, MuscleGroup, StravaRunSummary, Units, Workout } from '../types/workout';
 import { ConsistencyHeatmap } from '../components/ConsistencyHeatmap';
 import { MuscleMapSvg } from '../components/MuscleMapSvg';
 
@@ -16,6 +17,7 @@ interface Props {
   workouts: Workout[];
   units: Units;
   customExercises: ExerciseDef[];
+  stravaRuns: StravaRunSummary[];
 }
 
 const MUSCLES = Object.keys(MUSCLE_LABELS) as MuscleGroup[];
@@ -97,7 +99,7 @@ function ProgressionChart({
   );
 }
 
-export function ProgressView({ workouts, units, customExercises }: Props) {
+export function ProgressView({ workouts, units, customExercises, stravaRuns }: Props) {
   const [query, setQuery] = useState('');
   const [selectedExId, setSelectedExId] = useState<string | null>(null);
   const [metric, setMetric] = useState<'e1rm' | 'topWeight'>('e1rm');
@@ -140,9 +142,11 @@ export function ProgressView({ workouts, units, customExercises }: Props) {
     return { sessionsThisWeek, weeklyVolume, eightyPct };
   }, [completed]);
 
+  const runningLoad = useMemo(() => computeRunningLegFatigue(stravaRuns), [stravaRuns]);
+
   const freshness = useMemo(
-    () => calculateMuscleFreshness(completed, Date.now(), customExercises),
-    [completed, customExercises]
+    () => calculateMuscleFreshness(completed, Date.now(), customExercises, stravaRuns),
+    [completed, customExercises, stravaRuns]
   );
 
   const loggedExercises = useMemo(() => {
@@ -218,12 +222,16 @@ export function ProgressView({ workouts, units, customExercises }: Props) {
 
       {/* Visual Muscle Map + Weekly Sets Breakdown */}
       <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 space-y-3">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-2">
           <h3 className="text-sm font-bold flex items-center gap-1.5">
             <Flame className="h-4 w-4 text-[var(--accent)]" />
             Muscle Heat Map & 7d Sets
           </h3>
-          <span className="text-[11px] text-[var(--text-muted)]">Tap muscle to inspect</span>
+          <span className="text-[11px] text-[var(--text-muted)]">
+            {runningLoad.weeklyMiles > 0
+              ? `Includes ${runningLoad.weeklyMiles} mi Strava`
+              : 'Tap muscle to inspect'}
+          </span>
         </div>
 
         <MuscleMapSvg

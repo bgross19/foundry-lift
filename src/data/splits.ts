@@ -97,6 +97,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   maxDumbbellWeight: 80,
   keepScreenAwake: true,
   trainingModifier: 'normal',
+  stravaAutoPost: false,
   units: 'lbs',
   theme: 'dark',
   autoWarmups: true,

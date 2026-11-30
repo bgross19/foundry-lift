@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import {
+  Activity,
   CheckCircle2,
   Cloud,
   CloudOff,
@@ -27,6 +28,7 @@ import type {
   ExerciseDef,
   GymProfileId,
   SplitId,
+  StravaStatus,
   UserSettings,
   Workout,
 } from '../types/workout';
@@ -40,12 +42,17 @@ interface Props {
   syncStatus: SyncStatus;
   pendingSyncCount: number;
   lastSyncedAt: string | null;
+  stravaStatus: StravaStatus;
+  stravaRunsCount: number;
   onUpdateSettings: (patch: Partial<UserSettings>) => void;
   onSelectGymPreset: (preset: Exclude<GymProfileId, 'custom'>) => void;
   onToggleEquipment: (key: EquipmentKey) => void;
   onSaveCustomExercise: (exercise: ExerciseDef) => void;
   onDeleteCustomExercise: (exerciseId: string) => void;
   onTriggerSync: () => void;
+  onConnectStrava: () => Promise<void>;
+  onDisconnectStrava: () => Promise<void>;
+  onRefreshStravaRuns: () => Promise<void>;
 }
 
 const SPLIT_ORDER: SplitId[] = [
@@ -67,18 +74,25 @@ export function SettingsView({
   syncStatus,
   pendingSyncCount,
   lastSyncedAt,
+  stravaStatus,
+  stravaRunsCount,
   onUpdateSettings,
   onSelectGymPreset,
   onToggleEquipment,
   onSaveCustomExercise,
   onDeleteCustomExercise,
   onTriggerSync,
+  onConnectStrava,
+  onDisconnectStrava,
+  onRefreshStravaRuns,
 }: Props) {
   const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signin');
   const [email, setEmail] = useState('bgross19@gmail.com');
   const [password, setPassword] = useState('');
   const [authMessage, setAuthMessage] = useState<string | null>(null);
   const [authBusy, setAuthBusy] = useState(false);
+  const [stravaBusy, setStravaBusy] = useState(false);
+  const [stravaErr, setStravaErr] = useState<string | null>(null);
   const [editingCustomEx, setEditingCustomEx] = useState<ExerciseDef | null | 'new'>(null);
 
   const handleAuthSubmit = async (e: React.FormEvent) => {
@@ -248,6 +262,120 @@ export function SettingsView({
             </button>
           </form>
         )}
+      </section>
+
+      {/* Strava Two-Way Integration */}
+      <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 space-y-3">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <Activity className="h-4 w-4 text-[#FC4C02]" />
+            <h3 className="text-sm font-bold">Strava Integration</h3>
+          </div>
+          <span
+            className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${
+              stravaStatus.connected
+                ? 'bg-[#FC4C02]/15 text-[#FC4C02]'
+                : 'bg-[var(--bg-surface)] text-[var(--text-secondary)]'
+            }`}
+          >
+            {stravaStatus.connected ? 'Connected' : 'Not connected'}
+          </span>
+        </div>
+
+        {!userEmail ? (
+          <p className="text-xs text-[var(--text-secondary)]">
+            Sign in to Supabase Cloud Sync above first to connect your Strava account.
+          </p>
+        ) : stravaStatus.connected ? (
+          <div className="space-y-3">
+            <div className="rounded-xl bg-[var(--bg-surface)] p-3 flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="text-xs font-semibold truncate">
+                  {stravaStatus.athleteName ?? 'Strava Athlete'}
+                </div>
+                <div className="text-[11px] text-[var(--text-muted)]">
+                  {stravaRunsCount} recent run{stravaRunsCount === 1 ? '' : 's'} loaded (7d)
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  disabled={stravaBusy}
+                  onClick={async () => {
+                    setStravaBusy(true);
+                    setStravaErr(null);
+                    try {
+                      await onRefreshStravaRuns();
+                    } catch (e) {
+                      setStravaErr(e instanceof Error ? e.message : 'Run sync failed');
+                    } finally {
+                      setStravaBusy(false);
+                    }
+                  }}
+                  className="h-9 px-2.5 rounded-xl bg-[var(--bg-card)] border border-[var(--border-subtle)] text-xs font-semibold flex items-center gap-1"
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${stravaBusy ? 'animate-spin' : ''}`} />
+                  Sync Runs
+                </button>
+                <button
+                  disabled={stravaBusy}
+                  onClick={async () => {
+                    setStravaBusy(true);
+                    setStravaErr(null);
+                    try {
+                      await onDisconnectStrava();
+                    } catch (e) {
+                      setStravaErr(e instanceof Error ? e.message : 'Disconnect failed');
+                    } finally {
+                      setStravaBusy(false);
+                    }
+                  }}
+                  className="h-9 px-2.5 rounded-xl bg-[var(--bg-card)] border border-[var(--border-subtle)] text-xs text-[var(--text-secondary)]"
+                >
+                  Disconnect
+                </button>
+              </div>
+            </div>
+
+            <label className="flex items-center justify-between text-xs cursor-pointer">
+              <div>
+                <div className="font-medium">Auto-post finished lifts to Strava</div>
+                <div className="text-[11px] text-[var(--text-muted)]">
+                  Leave off if your Garmin watch already uploads strength sessions
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                checked={settings.stravaAutoPost}
+                onChange={(e) => onUpdateSettings({ stravaAutoPost: e.target.checked })}
+                className="h-4 w-4 accent-[#FC4C02]"
+              />
+            </label>
+          </div>
+        ) : (
+          <div className="space-y-2.5">
+            <p className="text-xs text-[var(--text-secondary)]">
+              Push completed lifts to Strava with full sets & PRs, and pull your runs to adjust leg readiness.
+            </p>
+            <button
+              disabled={stravaBusy}
+              onClick={async () => {
+                setStravaBusy(true);
+                setStravaErr(null);
+                try {
+                  await onConnectStrava();
+                } catch (e) {
+                  setStravaErr(e instanceof Error ? e.message : 'Strava connect failed');
+                  setStravaBusy(false);
+                }
+              }}
+              className="w-full h-10 rounded-xl bg-[#FC4C02] text-white text-xs font-bold disabled:opacity-60"
+            >
+              {stravaBusy ? 'Connecting...' : 'Connect with Strava'}
+            </button>
+          </div>
+        )}
+
+        {stravaErr && <p className="text-xs text-[var(--amber)]">{stravaErr}</p>}
       </section>
 
       {/* Training Split Selector */}

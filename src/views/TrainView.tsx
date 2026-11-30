@@ -18,12 +18,14 @@ import { MUSCLE_LABELS, SPLITS } from '../data/splits';
 import { calculateMuscleFreshness, recommendNextDay } from '../engine/freshness';
 import { buildWorkoutExercise, generateWorkout } from '../engine/generator';
 import { formatWeightDisplay } from '../engine/progression';
+import { computeRunningLegFatigue } from '../engine/strava';
 import { formatRest } from '../lib/format';
 import type {
   ExerciseDef,
   ExercisePreference,
   GymProfileId,
   MuscleGroup,
+  StravaRunSummary,
   TrainingModifier,
   UserSettings,
   Workout,
@@ -37,6 +39,7 @@ interface Props {
   completedWorkouts: Workout[];
   preferences: Record<string, ExercisePreference>;
   customExercises: ExerciseDef[];
+  stravaRuns: StravaRunSummary[];
   customMuscles: MuscleGroup[];
   onChangeCustomMuscles: (muscles: MuscleGroup[]) => void;
   onQuickSwitchGym: (profile: Exclude<GymProfileId, 'custom'>) => void;
@@ -67,6 +70,7 @@ export function TrainView({
   completedWorkouts,
   preferences,
   customExercises,
+  stravaRuns,
   customMuscles,
   onChangeCustomMuscles,
   onQuickSwitchGym,
@@ -81,8 +85,20 @@ export function TrainView({
     [customExercises]
   );
   const recommendedDay = useMemo(
-    () => recommendNextDay(settings.activeSplit, completedWorkouts, Date.now(), customExercises),
-    [settings.activeSplit, completedWorkouts, customExercises]
+    () =>
+      recommendNextDay(
+        settings.activeSplit,
+        completedWorkouts,
+        Date.now(),
+        customExercises,
+        stravaRuns
+      ),
+    [settings.activeSplit, completedWorkouts, customExercises, stravaRuns]
+  );
+
+  const runningLoad = useMemo(
+    () => computeRunningLegFatigue(stravaRuns),
+    [stravaRuns]
   );
 
   const [selectedDayKey, setSelectedDayKey] = useState<string>(recommendedDay.key);
@@ -98,8 +114,8 @@ export function TrainView({
     split.days.find((d) => d.key === selectedDayKey) ?? recommendedDay;
 
   const freshness = useMemo(
-    () => calculateMuscleFreshness(completedWorkouts, Date.now(), customExercises),
-    [completedWorkouts, customExercises]
+    () => calculateMuscleFreshness(completedWorkouts, Date.now(), customExercises, stravaRuns),
+    [completedWorkouts, customExercises, stravaRuns]
   );
 
   const generatedWorkout = useMemo(() => {
@@ -261,6 +277,27 @@ export function TrainView({
                 </button>
               );
             })}
+          </div>
+        )}
+
+        {/* Strava Running Load Banner */}
+        {runningLoad.summaryText && (
+          <div className="mt-3 pt-3 border-t border-[var(--border-subtle)] flex items-center justify-between gap-2 text-[11px]">
+            <div className="text-[var(--text-secondary)]">
+              <span className="font-semibold text-[#FC4C02]">Strava 7d:</span>{' '}
+              {runningLoad.summaryText}
+            </div>
+            {runningLoad.suggestPreLongRun && settings.trainingModifier === 'normal' && (
+              <button
+                onClick={() => {
+                  setEditedPreview(null);
+                  onChangeModifier('pre_long_run');
+                }}
+                className="px-2 py-1 rounded-lg bg-[var(--amber-soft)] text-[var(--amber)] font-semibold shrink-0"
+              >
+                Use Pre-Long-Run
+              </button>
+            )}
           </div>
         )}
 

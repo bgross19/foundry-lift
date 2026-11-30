@@ -96,6 +96,7 @@ export interface UserSettings {
   maxDumbbellWeight: number;
   keepScreenAwake: boolean;
   trainingModifier: TrainingModifier;
+  stravaAutoPost: boolean;
   units: Units;
   theme: ThemeMode;
   autoWarmups: boolean;
@@ -144,8 +145,32 @@ export interface Workout {
   totalVolume: number;
   notes: string;
   cooldownCompleted: boolean;
+  stravaActivityId?: number | null;
   exercises: WorkoutExercise[];
   updatedAt: string;
+}
+
+export interface StravaStatus {
+  configured: boolean;
+  connected: boolean;
+  athleteId: number | null;
+  athleteName: string | null;
+  scope: string | null;
+  connectedAt: string | null;
+}
+
+export interface StravaRunSummary {
+  id: number;
+  name: string;
+  sportType: string;
+  startDate: string;
+  distanceMeters: number;
+  movingTimeSec: number;
+  elapsedTimeSec: number;
+  elevationGainMeters: number;
+  sufferScore: number | null;
+  averageHeartrate: number | null;
+  workoutType: number | null;
 }
 
 export interface ExercisePreference {

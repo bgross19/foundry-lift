@@ -6,8 +6,10 @@ import type {
   MuscleGroup,
   SplitDayDef,
   SplitId,
+  StravaRunSummary,
   Workout,
 } from '../types/workout';
+import { computeRunningLegFatigue, RUNNING_FATIGUE_MUSCLES } from './strava';
 
 const ALL_MUSCLES = Object.keys(MUSCLE_LABELS) as MuscleGroup[];
 
@@ -54,7 +56,8 @@ function getMondayStart(d: Date): Date {
 export function calculateMuscleFreshness(
   workouts: Workout[],
   nowMs: number = Date.now(),
-  customExercises: ExerciseDef[] = []
+  customExercises: ExerciseDef[] = [],
+  stravaRuns: StravaRunSummary[] = []
 ): Record<MuscleGroup, MuscleFreshness> {
   const exerciseMap = buildExerciseMap(customExercises);
   const result = {} as Record<MuscleGroup, MuscleFreshness>;
@@ -109,6 +112,14 @@ export function calculateMuscleFreshness(
     }
   }
 
+  if (stravaRuns.length > 0) {
+    const runFatigue = computeRunningLegFatigue(stravaRuns, nowMs);
+    for (const m of RUNNING_FATIGUE_MUSCLES) {
+      const key = m as keyof typeof runFatigue.penalties;
+      fatigueByMuscle[m] += runFatigue.penalties[key] ?? 0;
+    }
+  }
+
   for (const muscle of ALL_MUSCLES) {
     const clamped = Math.max(5, Math.min(100, Math.round(100 - fatigueByMuscle[muscle])));
     result[muscle].freshnessPct = clamped;
@@ -124,7 +135,8 @@ export function recommendNextDay(
   splitId: SplitId,
   workouts: Workout[],
   nowMs: number = Date.now(),
-  customExercises: ExerciseDef[] = []
+  customExercises: ExerciseDef[] = [],
+  stravaRuns: StravaRunSummary[] = []
 ): SplitDayDef {
   const split = SPLITS[splitId];
   if (split.days.length <= 1) return split.days[0];
@@ -141,7 +153,7 @@ export function recommendNextDay(
     }
   }
 
-  const freshness = calculateMuscleFreshness(workouts, nowMs, customExercises);
+  const freshness = calculateMuscleFreshness(workouts, nowMs, customExercises, stravaRuns);
   let bestDay = split.days[0];
   let bestScore = -1;
 

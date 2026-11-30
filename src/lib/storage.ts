@@ -1,5 +1,12 @@
 import { DEFAULT_SETTINGS } from '../data/splits';
-import type { ExerciseDef, ExercisePreference, UserSettings, Workout } from '../types/workout';
+import type {
+  ExerciseDef,
+  ExercisePreference,
+  StravaRunSummary,
+  StravaStatus,
+  UserSettings,
+  Workout,
+} from '../types/workout';
 
 const KEYS = {
   settings: 'foundry_settings_v1',
@@ -7,6 +14,8 @@ const KEYS = {
   draft: 'foundry_active_draft_v1',
   preferences: 'foundry_exercise_prefs_v1',
   customExercises: 'foundry_custom_exercises_v1',
+  stravaRuns: 'foundry_strava_runs_v1',
+  stravaStatus: 'foundry_strava_status_v1',
   queue: 'foundry_sync_queue_v1',
   lastSynced: 'foundry_last_synced_v1',
   customMuscles: 'foundry_custom_muscles_v1',
@@ -125,4 +134,27 @@ export function loadCustomExercises(): ExerciseDef[] {
 
 export function saveCustomExercises(exercises: ExerciseDef[]): void {
   writeJson(KEYS.customExercises, exercises);
+}
+
+export function loadStravaRuns(): StravaRunSummary[] {
+  return readJson<StravaRunSummary[]>(KEYS.stravaRuns, []);
+}
+
+export function saveStravaRuns(runs: StravaRunSummary[]): void {
+  writeJson(KEYS.stravaRuns, runs);
+}
+
+export function loadStravaStatus(): StravaStatus {
+  return readJson<StravaStatus>(KEYS.stravaStatus, {
+    configured: false,
+    connected: false,
+    athleteId: null,
+    athleteName: null,
+    scope: null,
+    connectedAt: null,
+  });
+}
+
+export function saveStravaStatus(status: StravaStatus): void {
+  writeJson(KEYS.stravaStatus, status);
 }
