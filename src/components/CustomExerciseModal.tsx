@@ -106,6 +106,7 @@ export function CustomExerciseModal({ initialExercise, onSave, onClose }: Props)
 
   return (
     <div
+      data-no-ptr="true"
       className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-xs"
       onClick={onClose}
     >

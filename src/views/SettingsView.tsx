@@ -20,6 +20,11 @@ import {
   SPLITS,
 } from '../data/splits';
 import { downloadFile, workoutsToCsv } from '../lib/format';
+import {
+  getNotificationPermission,
+  isNotificationSupported,
+  sendTestLockScreenNotification,
+} from '../lib/notifications';
 import { getSupabaseClient } from '../lib/supabase';
 import { isSupabaseConfigured } from '../lib/supabaseConfig';
 import type { SyncStatus } from '../lib/sync';
@@ -53,6 +58,7 @@ interface Props {
   onConnectStrava: () => Promise<void>;
   onDisconnectStrava: () => Promise<void>;
   onRefreshStravaRuns: () => Promise<void>;
+  onToggleLockScreenNotifications: () => Promise<void>;
 }
 
 const SPLIT_ORDER: SplitId[] = [
@@ -85,7 +91,9 @@ export function SettingsView({
   onConnectStrava,
   onDisconnectStrava,
   onRefreshStravaRuns,
+  onToggleLockScreenNotifications,
 }: Props) {
+  const notifPermission = getNotificationPermission();
   const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signin');
   const [email, setEmail] = useState('bgross19@gmail.com');
   const [password, setPassword] = useState('');
@@ -650,6 +658,36 @@ export function SettingsView({
               className="h-4 w-4 accent-[var(--accent)]"
             />
           </label>
+          <div className="space-y-1.5">
+            <label className="flex items-center justify-between cursor-pointer">
+              <div>
+                <div>Show timer & workout on lock screen</div>
+                <div className="text-[11px] text-[var(--text-muted)]">
+                  {!isNotificationSupported()
+                    ? 'Not supported on this browser'
+                    : notifPermission === 'denied'
+                    ? 'Blocked in browser site settings — allow Notifications to enable'
+                    : 'Persistent rest countdown (+30s / Skip) & rest-done alert'}
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                disabled={!isNotificationSupported()}
+                checked={settings.lockScreenNotifications && notifPermission === 'granted'}
+                onChange={() => onToggleLockScreenNotifications()}
+                className="h-4 w-4 accent-[var(--accent)]"
+              />
+            </label>
+            {settings.lockScreenNotifications && notifPermission === 'granted' && (
+              <button
+                type="button"
+                onClick={() => sendTestLockScreenNotification()}
+                className="px-2.5 py-1 rounded-lg bg-[var(--bg-surface)] text-[11px] font-semibold text-[var(--accent)]"
+              >
+                Send Test Lock-Screen Notification
+              </button>
+            )}
+          </div>
           <label className="flex items-center justify-between cursor-pointer">
             <span>Auto-generate warmup sets on compound opener</span>
             <input

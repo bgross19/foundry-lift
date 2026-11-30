@@ -392,6 +392,7 @@ export async function pullAndMergeCloud(userId: string): Promise<{
         autoWarmups: Boolean(remote.auto_warmups ?? DEFAULT_SETTINGS.autoWarmups),
         autoSupersets: Boolean(remote.auto_supersets ?? DEFAULT_SETTINGS.autoSupersets),
         soundEnabled: localSettings.soundEnabled,
+        lockScreenNotifications: localSettings.lockScreenNotifications,
         updatedAt: remote.updated_at,
       };
       saveSettings(mergedSettings);

@@ -4,6 +4,8 @@ import {
   ArrowLeftRight,
   ArrowUp,
   Award,
+  Bell,
+  BellOff,
   Check,
   ChevronDown,
   ChevronUp,
@@ -28,6 +30,14 @@ import { buildWorkoutExercise } from '../engine/generator';
 import { detectSetPR, formatWeightDisplay, getExerciseHistory } from '../engine/progression';
 import { playRestCompleteChime } from '../lib/audio';
 import { computeWorkoutVolume, formatDuration, formatRest } from '../lib/format';
+import {
+  buildWorkoutNotificationPayload,
+  clearWorkoutNotifications,
+  findNextPendingSet,
+  getNotificationPermission,
+  showActiveWorkoutNotification,
+  showRestCompleteNotification,
+} from '../lib/notifications';
 import { useWakeLock } from '../lib/wakeLock';
 import type {
   EffortRating,
@@ -53,6 +63,7 @@ interface Props {
   onUpdatePreference: (exerciseId: string, patch: Partial<ExercisePreference>) => void;
   onSaveCustomExercise: (exercise: ExerciseDef) => void;
   onToggleSound: () => void;
+  onToggleLockScreenNotifications: () => Promise<void>;
   onMinimize: () => void;
   onFinishWorkout: (finalWorkout: Workout) => void;
   onDiscardWorkout: () => void;
@@ -75,6 +86,7 @@ export function ActiveWorkout({
   onUpdatePreference,
   onSaveCustomExercise,
   onToggleSound,
+  onToggleLockScreenNotifications,
   onMinimize,
   onFinishWorkout,
   onDiscardWorkout,
@@ -116,6 +128,10 @@ export function ActiveWorkout({
       setNowMs(current);
       if (current >= restTimer.endsAtMs!) {
         playRestCompleteChime(settings.soundEnabled);
+        if (settings.lockScreenNotifications) {
+          const next = findNextPendingSet(workout, exerciseMap, settings.units);
+          showRestCompleteNotification(next?.exerciseName ?? null, next?.setSummary ?? null);
+        }
         setRestTimer(null);
       }
     };
@@ -129,7 +145,30 @@ export function ActiveWorkout({
       window.clearInterval(id);
       document.removeEventListener('visibilitychange', onVis);
     };
-  }, [restTimer?.endsAtMs, settings.soundEnabled]);
+  }, [
+    restTimer?.endsAtMs,
+    settings.soundEnabled,
+    settings.lockScreenNotifications,
+    settings.units,
+    workout,
+    exerciseMap,
+  ]);
+
+  // Listen to lock-screen notification action buttons (+30s / Skip Rest)
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
+    const onSwMessage = (event: MessageEvent) => {
+      const data = event.data;
+      if (!data || data.type !== 'FOUNDRY_TIMER_ACTION') return;
+      if (data.action === 'add_30s') {
+        adjustRest(30);
+      } else if (data.action === 'skip_rest') {
+        setRestTimer(null);
+      }
+    };
+    navigator.serviceWorker.addEventListener('message', onSwMessage);
+    return () => navigator.serviceWorker.removeEventListener('message', onSwMessage);
+  }, []);
 
   useEffect(() => {
     if (!prBanner) return;
@@ -162,6 +201,55 @@ export function ActiveWorkout({
       totalVolume: computeWorkoutVolume(workout),
     };
   }, [workout]);
+
+  const lockScreenActive =
+    settings.lockScreenNotifications && getNotificationPermission() === 'granted';
+
+  // Keep lock-screen notification synced with active workout & rest timer
+  useEffect(() => {
+    if (!lockScreenActive) return;
+
+    const pushNotif = () => {
+      const currentNow = Date.now();
+      const rem = restTimer
+        ? restTimer.endsAtMs !== null
+          ? Math.max(0, Math.ceil((restTimer.endsAtMs - currentNow) / 1000))
+          : restTimer.pausedRemainingSec
+        : null;
+      const elapsed = Math.max(
+        0,
+        Math.floor((currentNow - new Date(workout.startedAt).getTime()) / 1000)
+      );
+
+      const payload = buildWorkoutNotificationPayload({
+        workout,
+        exerciseMap,
+        units: settings.units,
+        elapsedSec: elapsed,
+        completedSets: stats.completedSets,
+        totalWorkingSets: stats.totalWorkingSets,
+        restRemainingSec: rem,
+        restEndsAtMs: restTimer?.endsAtMs ?? null,
+        restExerciseName: restTimer?.exerciseName ?? null,
+      });
+      showActiveWorkoutNotification(payload);
+    };
+
+    pushNotif();
+    const intervalMs = restTimer ? 10000 : 60000;
+    const id = window.setInterval(pushNotif, intervalMs);
+    return () => window.clearInterval(id);
+  }, [
+    lockScreenActive,
+    workout,
+    exerciseMap,
+    settings.units,
+    stats.completedSets,
+    stats.totalWorkingSets,
+    restTimer?.endsAtMs,
+    restTimer?.pausedRemainingSec,
+    restTimer?.exerciseName,
+  ]);
 
   const pacePct = Math.min(100, Math.round((elapsedSec / (60 * 60)) * 100));
   const paceColor =
@@ -462,12 +550,38 @@ export function ActiveWorkout({
             </div>
           </div>
 
-          <button
-            onClick={() => setShowFinishModal(true)}
-            className="h-10 px-4 rounded-xl bg-[var(--emerald)] text-white font-semibold text-sm active:scale-95 transition shrink-0"
-          >
-            Finish
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              onClick={onToggleLockScreenNotifications}
+              className={`h-10 w-10 rounded-xl flex items-center justify-center border transition ${
+                lockScreenActive
+                  ? 'bg-[var(--accent-soft)] border-[var(--accent)]/40 text-[var(--accent)]'
+                  : 'bg-[var(--bg-surface)] border-transparent text-[var(--text-secondary)]'
+              }`}
+              aria-label={
+                lockScreenActive
+                  ? 'Disable lock-screen notifications'
+                  : 'Show workout & timer on lock screen'
+              }
+              title={
+                lockScreenActive
+                  ? 'Lock-screen timer notifications ON'
+                  : 'Show timer on lock screen'
+              }
+            >
+              {lockScreenActive ? (
+                <Bell className="h-4 w-4" />
+              ) : (
+                <BellOff className="h-4 w-4" />
+              )}
+            </button>
+            <button
+              onClick={() => setShowFinishModal(true)}
+              className="h-10 px-4 rounded-xl bg-[var(--emerald)] text-white font-semibold text-sm active:scale-95 transition shrink-0"
+            >
+              Finish
+            </button>
+          </div>
         </div>
 
         <div className="max-w-xl mx-auto px-4 pb-2">
@@ -862,7 +976,10 @@ export function ActiveWorkout({
                   Cancel
                 </button>
                 <button
-                  onClick={onDiscardWorkout}
+                  onClick={() => {
+                    clearWorkoutNotifications();
+                    onDiscardWorkout();
+                  }}
                   className="px-3 py-1.5 rounded-lg bg-red-500 text-white font-semibold"
                 >
                   Discard
@@ -1038,6 +1155,7 @@ export function ActiveWorkout({
           soundEnabled={settings.soundEnabled}
           onCancel={() => setShowFinishModal(false)}
           onConfirmSave={(notes, cooldownCompleted) => {
+            clearWorkoutNotifications();
             const now = new Date().toISOString();
             onFinishWorkout({
               ...workout,

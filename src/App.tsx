@@ -9,8 +9,13 @@ import {
   Settings as SettingsIcon,
 } from 'lucide-react';
 import { ActiveWorkout } from './components/ActiveWorkout';
+import { PullToRefresh } from './components/PullToRefresh';
 import { buildExerciseMap } from './data/exercises';
 import { GYM_PROFILE_PRESETS } from './data/splits';
+import {
+  clearWorkoutNotifications,
+  requestNotificationPermission,
+} from './lib/notifications';
 import {
   loadActiveDraft,
   loadCustomExercises,
@@ -378,6 +383,37 @@ export function App() {
     setStravaMessage(`Synced ${runs.length} Strava run${runs.length === 1 ? '' : 's'} (7d).`);
   };
 
+  const handleToggleLockScreenNotifications = async () => {
+    if (settings.lockScreenNotifications) {
+      handleUpdateSettings({ lockScreenNotifications: false });
+      await clearWorkoutNotifications();
+      return;
+    }
+    const perm = await requestNotificationPermission();
+    if (perm === 'granted') {
+      handleUpdateSettings({ lockScreenNotifications: true });
+    } else {
+      handleUpdateSettings({ lockScreenNotifications: false });
+      setStravaMessage(
+        perm === 'denied'
+          ? 'Notifications are blocked in Chrome site settings — allow notifications for Foundry to show lock-screen timers.'
+          : 'Notification permission was not granted.'
+      );
+    }
+  };
+
+  const handlePullToRefresh = async () => {
+    if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+      navigator.serviceWorker
+        .getRegistration()
+        .then((reg) => reg?.update())
+        .catch(() => {});
+    }
+    if (userId) {
+      await runSync(userId, true);
+    }
+  };
+
   const handleChangeDraft = (next: Workout | null) => {
     setActiveDraft(next);
     saveActiveDraft(next);
@@ -437,9 +473,14 @@ export function App() {
         onUpdatePreference={handleUpdatePreference}
         onSaveCustomExercise={handleSaveCustomExercise}
         onToggleSound={() => handleUpdateSettings({ soundEnabled: !settings.soundEnabled })}
+        onToggleLockScreenNotifications={handleToggleLockScreenNotifications}
         onMinimize={() => setIsWorkoutFullscreen(false)}
-        onFinishWorkout={handleFinishWorkout}
+        onFinishWorkout={(final) => {
+          clearWorkoutNotifications();
+          handleFinishWorkout(final);
+        }}
         onDiscardWorkout={() => {
+          clearWorkoutNotifications();
           handleChangeDraft(null);
           setIsWorkoutFullscreen(false);
         }}
@@ -499,71 +540,74 @@ export function App() {
       )}
 
       <main className="flex-1 max-w-xl w-full mx-auto px-4 pt-4">
-        {tab === 'train' && (
-          <TrainView
-            settings={settings}
-            completedWorkouts={workouts}
-            preferences={preferences}
-            customExercises={customExercises}
-            stravaRuns={stravaRuns}
-            customMuscles={customMuscles}
-            onChangeCustomMuscles={(m) => {
-              setCustomMuscles(m);
-              saveCustomMuscles(m);
-            }}
-            onQuickSwitchGym={handleSelectGymPreset}
-            onChangeModifier={(trainingModifier) =>
-              handleUpdateSettings({ trainingModifier })
-            }
-            onUpdatePreference={handleUpdatePreference}
-            onSaveCustomExercise={handleSaveCustomExercise}
-            onStartWorkout={handleStartWorkout}
-          />
-        )}
+        <PullToRefresh onRefresh={handlePullToRefresh}>
+          {tab === 'train' && (
+            <TrainView
+              settings={settings}
+              completedWorkouts={workouts}
+              preferences={preferences}
+              customExercises={customExercises}
+              stravaRuns={stravaRuns}
+              customMuscles={customMuscles}
+              onChangeCustomMuscles={(m) => {
+                setCustomMuscles(m);
+                saveCustomMuscles(m);
+              }}
+              onQuickSwitchGym={handleSelectGymPreset}
+              onChangeModifier={(trainingModifier) =>
+                handleUpdateSettings({ trainingModifier })
+              }
+              onUpdatePreference={handleUpdatePreference}
+              onSaveCustomExercise={handleSaveCustomExercise}
+              onStartWorkout={handleStartWorkout}
+            />
+          )}
 
-        {tab === 'history' && (
-          <HistoryView
-            workouts={workouts}
-            units={settings.units}
-            customExercises={customExercises}
-            stravaConnected={stravaStatus.connected}
-            onPostToStrava={handlePostToStrava}
-            onUpdateWorkout={handleUpdateWorkout}
-            onDeleteWorkout={handleDeleteWorkout}
-          />
-        )}
+          {tab === 'history' && (
+            <HistoryView
+              workouts={workouts}
+              units={settings.units}
+              customExercises={customExercises}
+              stravaConnected={stravaStatus.connected}
+              onPostToStrava={handlePostToStrava}
+              onUpdateWorkout={handleUpdateWorkout}
+              onDeleteWorkout={handleDeleteWorkout}
+            />
+          )}
 
-        {tab === 'progress' && (
-          <ProgressView
-            workouts={workouts}
-            units={settings.units}
-            customExercises={customExercises}
-            stravaRuns={stravaRuns}
-          />
-        )}
+          {tab === 'progress' && (
+            <ProgressView
+              workouts={workouts}
+              units={settings.units}
+              customExercises={customExercises}
+              stravaRuns={stravaRuns}
+            />
+          )}
 
-        {tab === 'settings' && (
-          <SettingsView
-            settings={settings}
-            workouts={workouts}
-            customExercises={customExercises}
-            userEmail={userEmail}
-            syncStatus={syncStatus}
-            pendingSyncCount={pendingSyncCount}
-            lastSyncedAt={lastSyncedAt}
-            stravaStatus={stravaStatus}
-            stravaRunsCount={stravaRuns.length}
-            onUpdateSettings={handleUpdateSettings}
-            onSelectGymPreset={handleSelectGymPreset}
-            onToggleEquipment={handleToggleEquipment}
-            onSaveCustomExercise={handleSaveCustomExercise}
-            onDeleteCustomExercise={handleDeleteCustomExercise}
-            onTriggerSync={() => userId && runSync(userId, true)}
-            onConnectStrava={handleConnectStrava}
-            onDisconnectStrava={handleDisconnectStrava}
-            onRefreshStravaRuns={handleRefreshStravaRuns}
-          />
-        )}
+          {tab === 'settings' && (
+            <SettingsView
+              settings={settings}
+              workouts={workouts}
+              customExercises={customExercises}
+              userEmail={userEmail}
+              syncStatus={syncStatus}
+              pendingSyncCount={pendingSyncCount}
+              lastSyncedAt={lastSyncedAt}
+              stravaStatus={stravaStatus}
+              stravaRunsCount={stravaRuns.length}
+              onUpdateSettings={handleUpdateSettings}
+              onSelectGymPreset={handleSelectGymPreset}
+              onToggleEquipment={handleToggleEquipment}
+              onSaveCustomExercise={handleSaveCustomExercise}
+              onDeleteCustomExercise={handleDeleteCustomExercise}
+              onTriggerSync={() => userId && runSync(userId, true)}
+              onConnectStrava={handleConnectStrava}
+              onDisconnectStrava={handleDisconnectStrava}
+              onRefreshStravaRuns={handleRefreshStravaRuns}
+              onToggleLockScreenNotifications={handleToggleLockScreenNotifications}
+            />
+          )}
+        </PullToRefresh>
       </main>
 
       {activeDraft && !isWorkoutFullscreen && (

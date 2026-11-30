@@ -103,6 +103,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   autoWarmups: true,
   autoSupersets: true,
   soundEnabled: true,
+  lockScreenNotifications: false,
   updatedAt: new Date(0).toISOString(),
 };
 
