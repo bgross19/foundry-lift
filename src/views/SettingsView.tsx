@@ -49,12 +49,15 @@ interface Props {
   lastSyncedAt: string | null;
   stravaStatus: StravaStatus;
   stravaRunsCount: number;
+  passwordRecoveryMode: boolean;
+  onDismissPasswordRecovery: () => void;
   onUpdateSettings: (patch: Partial<UserSettings>) => void;
   onSelectGymPreset: (preset: Exclude<GymProfileId, 'custom'>) => void;
   onToggleEquipment: (key: EquipmentKey) => void;
   onSaveCustomExercise: (exercise: ExerciseDef) => void;
   onDeleteCustomExercise: (exerciseId: string) => void;
   onTriggerSync: () => void;
+  onSignOut: () => Promise<void>;
   onConnectStrava: () => Promise<void>;
   onDisconnectStrava: () => Promise<void>;
   onRefreshStravaRuns: () => Promise<void>;
@@ -82,21 +85,25 @@ export function SettingsView({
   lastSyncedAt,
   stravaStatus,
   stravaRunsCount,
+  passwordRecoveryMode,
+  onDismissPasswordRecovery,
   onUpdateSettings,
   onSelectGymPreset,
   onToggleEquipment,
   onSaveCustomExercise,
   onDeleteCustomExercise,
   onTriggerSync,
+  onSignOut,
   onConnectStrava,
   onDisconnectStrava,
   onRefreshStravaRuns,
   onToggleLockScreenNotifications,
 }: Props) {
   const notifPermission = getNotificationPermission();
-  const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signin');
-  const [email, setEmail] = useState('bgross19@gmail.com');
+  const [authMode, setAuthMode] = useState<'signin' | 'signup' | 'reset'>('signin');
+  const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
   const [authMessage, setAuthMessage] = useState<string | null>(null);
   const [authBusy, setAuthBusy] = useState(false);
   const [stravaBusy, setStravaBusy] = useState(false);
@@ -114,7 +121,12 @@ export function SettingsView({
     setAuthMessage(null);
 
     try {
-      if (authMode === 'signup') {
+      if (authMode === 'reset') {
+        const redirectTo = `${window.location.origin}${window.location.pathname}`;
+        const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo });
+        if (error) throw error;
+        setAuthMessage('Password reset email sent! Open the link on this device to set a new password.');
+      } else if (authMode === 'signup') {
         const { data, error } = await sb.auth.signUp({ email, password });
         if (error) throw error;
         if (data.session) {
@@ -135,10 +147,23 @@ export function SettingsView({
     }
   };
 
-  const handleSignOut = async () => {
+  const handlePasswordUpdate = async (e: React.FormEvent) => {
+    e.preventDefault();
     const sb = getSupabaseClient();
     if (!sb) return;
-    await sb.auth.signOut();
+    setAuthBusy(true);
+    setAuthMessage(null);
+    try {
+      const { error } = await sb.auth.updateUser({ password: newPassword });
+      if (error) throw error;
+      setNewPassword('');
+      setAuthMessage('Password updated!');
+      onDismissPasswordRecovery();
+    } catch (err) {
+      setAuthMessage(err instanceof Error ? err.message : 'Failed to update password');
+    } finally {
+      setAuthBusy(false);
+    }
   };
 
   return (
@@ -205,24 +230,63 @@ export function SettingsView({
                   Sync
                 </button>
                 <button
-                  onClick={handleSignOut}
+                  onClick={onSignOut}
                   className="h-9 w-9 rounded-xl bg-[var(--bg-card)] border border-[var(--border-subtle)] flex items-center justify-center text-[var(--text-secondary)]"
                   aria-label="Sign out"
+                  title="Sign out and clear local cache"
                 >
                   <LogOut className="h-3.5 w-3.5" />
                 </button>
               </div>
             </div>
+
+            {passwordRecoveryMode && (
+              <form
+                onSubmit={handlePasswordUpdate}
+                className="rounded-xl border border-[var(--accent)]/40 bg-[var(--accent-soft)] p-3 space-y-2"
+              >
+                <div className="flex items-center justify-between text-xs font-semibold">
+                  <span>Set a new password</span>
+                  <button
+                    type="button"
+                    onClick={onDismissPasswordRecovery}
+                    className="text-[var(--text-muted)] underline"
+                  >
+                    Cancel
+                  </button>
+                </div>
+                <input
+                  type="password"
+                  required
+                  minLength={6}
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  placeholder="New password (6+ chars)"
+                  className="w-full h-9 px-3 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] text-xs"
+                />
+                <button
+                  type="submit"
+                  disabled={authBusy}
+                  className="w-full h-9 rounded-lg bg-[var(--accent)] text-white text-xs font-bold"
+                >
+                  Update Password
+                </button>
+              </form>
+            )}
+            {authMessage && <p className="text-xs text-[var(--emerald)]">{authMessage}</p>}
           </div>
         ) : (
           <form onSubmit={handleAuthSubmit} className="space-y-2.5">
             <p className="text-xs text-[var(--text-secondary)]">
-              Sign in once per device to back up & sync workouts across your Pixel 10 and Mac.
+              Sign in once per device to back up & sync workouts across your phone and computer.
             </p>
             <div className="flex rounded-xl bg-[var(--bg-surface)] p-1 text-xs font-semibold">
               <button
                 type="button"
-                onClick={() => setAuthMode('signin')}
+                onClick={() => {
+                  setAuthMode('signin');
+                  setAuthMessage(null);
+                }}
                 className={`flex-1 py-1.5 rounded-lg ${
                   authMode === 'signin' ? 'bg-[var(--bg-card)] shadow-xs' : 'text-[var(--text-secondary)]'
                 }`}
@@ -231,7 +295,10 @@ export function SettingsView({
               </button>
               <button
                 type="button"
-                onClick={() => setAuthMode('signup')}
+                onClick={() => {
+                  setAuthMode('signup');
+                  setAuthMessage(null);
+                }}
                 className={`flex-1 py-1.5 rounded-lg ${
                   authMode === 'signup' ? 'bg-[var(--bg-card)] shadow-xs' : 'text-[var(--text-secondary)]'
                 }`}
@@ -244,18 +311,20 @@ export function SettingsView({
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              placeholder="Email"
+              placeholder="you@example.com"
               className="w-full h-10 px-3 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)] text-sm"
             />
-            <input
-              type="password"
-              required
-              minLength={6}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="Password (6+ chars)"
-              className="w-full h-10 px-3 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)] text-sm"
-            />
+            {authMode !== 'reset' && (
+              <input
+                type="password"
+                required
+                minLength={6}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Password (6+ chars)"
+                className="w-full h-10 px-3 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)] text-sm"
+              />
+            )}
             {authMessage && <p className="text-xs text-[var(--amber)]">{authMessage}</p>}
             <button
               type="submit"
@@ -264,10 +333,37 @@ export function SettingsView({
             >
               {authBusy
                 ? 'Working...'
+                : authMode === 'reset'
+                ? 'Send Password Reset Email'
                 : authMode === 'signup'
                 ? 'Create Sync Account'
                 : 'Sign In & Sync'}
             </button>
+            <div className="text-center">
+              {authMode === 'reset' ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuthMode('signin');
+                    setAuthMessage(null);
+                  }}
+                  className="text-[11px] text-[var(--text-secondary)] underline"
+                >
+                  Back to Sign In
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuthMode('reset');
+                    setAuthMessage(null);
+                  }}
+                  className="text-[11px] text-[var(--text-secondary)] underline"
+                >
+                  Forgot password?
+                </button>
+              )}
+            </div>
           </form>
         )}
       </section>
@@ -425,10 +521,10 @@ export function SettingsView({
 
       {/* Gym Profile & Equipment Toggles */}
       <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 space-y-3">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-sm font-bold">Gym Equipment</h3>
-          <div className="flex gap-1.5">
-            {(['school', 'commercial'] as const).map((preset) => (
+          <div className="flex flex-wrap gap-1.5">
+            {(['school', 'commercial', 'home'] as const).map((preset) => (
               <button
                 key={preset}
                 onClick={() => onSelectGymPreset(preset)}

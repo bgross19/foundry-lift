@@ -9,32 +9,39 @@ import {
   Settings as SettingsIcon,
 } from 'lucide-react';
 import { ActiveWorkout } from './components/ActiveWorkout';
+import { OnboardingModal } from './components/OnboardingModal';
 import { PullToRefresh } from './components/PullToRefresh';
 import { buildExerciseMap } from './data/exercises';
-import { GYM_PROFILE_PRESETS } from './data/splits';
+import { DEFAULT_SETTINGS, GYM_PROFILE_PRESETS, SPLITS } from './data/splits';
 import {
   clearWorkoutNotifications,
   requestNotificationPermission,
 } from './lib/notifications';
 import {
+  clearLocalUserData,
+  isOnboarded,
   loadActiveDraft,
   loadCustomExercises,
   loadCustomMuscles,
   loadLastSyncedAt,
+  loadOwnerUserId,
   loadPreferences,
   loadSettings,
   loadStravaRuns,
   loadStravaStatus,
   loadSyncQueue,
   loadWorkouts,
+  markOnboarded,
   saveActiveDraft,
   saveCustomExercises,
   saveCustomMuscles,
+  saveOwnerUserId,
   savePreferences,
   saveSettings,
   saveStravaRuns,
   saveStravaStatus,
   saveWorkouts,
+  shouldResetLocalCacheForUser,
 } from './lib/storage';
 import {
   disconnectStrava,
@@ -57,6 +64,7 @@ import type {
   ExercisePreference,
   GymProfileId,
   MuscleGroup,
+  SplitId,
   StravaRunSummary,
   StravaStatus,
   UserSettings,
@@ -100,6 +108,37 @@ export function App() {
     () => loadSyncQueue().length
   );
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(() => loadLastSyncedAt());
+  const [passwordRecoveryMode, setPasswordRecoveryMode] = useState(false);
+  const [showOnboarding, setShowOnboarding] = useState<boolean>(() => {
+    const initialSettings = loadSettings();
+    const initialWorkouts = loadWorkouts();
+    return (
+      !isOnboarded() &&
+      initialWorkouts.length === 0 &&
+      new Date(initialSettings.updatedAt).getTime() === 0
+    );
+  });
+
+  const resetLocalReactState = useCallback(() => {
+    setSettings({ ...DEFAULT_SETTINGS, equipment: { ...DEFAULT_SETTINGS.equipment } });
+    setWorkouts([]);
+    setPreferences({});
+    setCustomExercises([]);
+    setCustomMuscles(['chest', 'back', 'quads', 'core']);
+    setActiveDraft(null);
+    setIsWorkoutFullscreen(false);
+    setStravaStatus({
+      configured: false,
+      connected: false,
+      athleteId: null,
+      athleteName: null,
+      scope: null,
+      connectedAt: null,
+    });
+    setStravaRuns([]);
+    setPendingSyncCount(0);
+    setLastSyncedAt(null);
+  }, []);
 
   const exerciseMap = useMemo(
     () => buildExerciseMap(customExercises),
@@ -179,28 +218,43 @@ export function App() {
     const sb = getSupabaseClient();
     if (!sb) return;
 
+    const handleAuthenticatedUser = (uid: string) => {
+      if (shouldResetLocalCacheForUser(loadOwnerUserId(), uid)) {
+        clearLocalUserData();
+        resetLocalReactState();
+      }
+      saveOwnerUserId(uid);
+      markOnboarded();
+      setShowOnboarding(false);
+      runSync(uid, true);
+    };
+
     sb.auth.getSession().then(({ data }) => {
       const u = data.session?.user ?? null;
       setUserId(u?.id ?? null);
       setUserEmail(u?.email ?? null);
       if (u?.id) {
-        runSync(u.id, true);
+        handleAuthenticatedUser(u.id);
       }
     });
 
-    const { data: sub } = sb.auth.onAuthStateChange((_event, session) => {
+    const { data: sub } = sb.auth.onAuthStateChange((event, session) => {
       const u = session?.user ?? null;
       setUserId(u?.id ?? null);
       setUserEmail(u?.email ?? null);
+      if (event === 'PASSWORD_RECOVERY') {
+        setPasswordRecoveryMode(true);
+        setTab('settings');
+      }
       if (u?.id) {
-        runSync(u.id, true);
+        handleAuthenticatedUser(u.id);
       } else {
         setSyncStatus(navigator.onLine ? 'signed_out' : 'offline');
       }
     });
 
     return () => sub.subscription.unsubscribe();
-  }, [runSync]);
+  }, [runSync, resetLocalReactState]);
 
   // Handle Strava OAuth callback (?code=...&state=foundry_strava) once signed in
   useEffect(() => {
@@ -414,6 +468,35 @@ export function App() {
     }
   };
 
+  const handleSignOut = async () => {
+    const sb = getSupabaseClient();
+    if (sb) {
+      await sb.auth.signOut();
+    }
+    await clearWorkoutNotifications();
+    clearLocalUserData();
+    resetLocalReactState();
+    setPasswordRecoveryMode(false);
+    setSyncStatus(
+      typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'signed_out'
+    );
+  };
+
+  const handleCompleteOnboarding = (
+    gymProfile: Exclude<GymProfileId, 'custom'>,
+    splitId: SplitId
+  ) => {
+    markOnboarded();
+    setShowOnboarding(false);
+    commitSettings({
+      ...settings,
+      activeGymProfile: gymProfile,
+      equipment: { ...GYM_PROFILE_PRESETS[gymProfile].equipment },
+      activeSplit: splitId,
+      liftsPerWorkout: SPLITS[splitId].defaultLifts,
+    });
+  };
+
   const handleChangeDraft = (next: Workout | null) => {
     setActiveDraft(next);
     saveActiveDraft(next);
@@ -595,12 +678,15 @@ export function App() {
               lastSyncedAt={lastSyncedAt}
               stravaStatus={stravaStatus}
               stravaRunsCount={stravaRuns.length}
+              passwordRecoveryMode={passwordRecoveryMode}
+              onDismissPasswordRecovery={() => setPasswordRecoveryMode(false)}
               onUpdateSettings={handleUpdateSettings}
               onSelectGymPreset={handleSelectGymPreset}
               onToggleEquipment={handleToggleEquipment}
               onSaveCustomExercise={handleSaveCustomExercise}
               onDeleteCustomExercise={handleDeleteCustomExercise}
               onTriggerSync={() => userId && runSync(userId, true)}
+              onSignOut={handleSignOut}
               onConnectStrava={handleConnectStrava}
               onDisconnectStrava={handleDisconnectStrava}
               onRefreshStravaRuns={handleRefreshStravaRuns}
@@ -609,6 +695,17 @@ export function App() {
           )}
         </PullToRefresh>
       </main>
+
+      {showOnboarding && !userId && (
+        <OnboardingModal
+          onComplete={handleCompleteOnboarding}
+          onGoToSignIn={() => {
+            markOnboarded();
+            setShowOnboarding(false);
+            setTab('settings');
+          }}
+        />
+      )}
 
       {activeDraft && !isWorkoutFullscreen && (
         <div className="fixed bottom-20 left-1/2 -translate-x-1/2 z-40 w-[calc(100%-2rem)] max-w-md">
