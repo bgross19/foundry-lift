@@ -24,6 +24,7 @@ import {
   Trash2,
   Volume2,
   VolumeX,
+  X,
 } from 'lucide-react';
 import { buildExerciseMap } from '../data/exercises';
 import { buildWorkoutExercise } from '../engine/generator';
@@ -552,6 +553,14 @@ export function ActiveWorkout({
 
           <div className="flex items-center gap-1.5 shrink-0">
             <button
+              onClick={() => setConfirmDiscard((prev) => !prev)}
+              className="h-10 w-10 rounded-xl bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-red-400 flex items-center justify-center transition"
+              aria-label="Cancel workout"
+              title="Cancel & discard workout"
+            >
+              <X className="h-4 w-4" />
+            </button>
+            <button
               onClick={onToggleLockScreenNotifications}
               className={`h-10 w-10 rounded-xl flex items-center justify-center border transition ${
                 lockScreenActive
@@ -583,6 +592,33 @@ export function ActiveWorkout({
             </button>
           </div>
         </div>
+
+        {confirmDiscard && (
+          <div className="max-w-xl mx-auto px-4 pb-2.5">
+            <div className="rounded-xl bg-red-500/15 border border-red-500/40 px-3 py-2 flex items-center justify-between gap-2 text-xs">
+              <span className="text-red-300 font-medium">
+                Cancel & discard this workout? Nothing will be saved.
+              </span>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  onClick={() => setConfirmDiscard(false)}
+                  className="px-2.5 py-1 rounded-lg bg-[var(--bg-surface)] font-medium"
+                >
+                  Keep Going
+                </button>
+                <button
+                  onClick={() => {
+                    clearWorkoutNotifications();
+                    onDiscardWorkout();
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-red-500 text-white font-semibold"
+                >
+                  Cancel Workout
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
         <div className="max-w-xl mx-auto px-4 pb-2">
           <div className="h-1 w-full rounded-full bg-[var(--bg-surface)] overflow-hidden">
@@ -1154,6 +1190,10 @@ export function ActiveWorkout({
           initialNotes={workout.notes}
           soundEnabled={settings.soundEnabled}
           onCancel={() => setShowFinishModal(false)}
+          onDiscardWorkout={() => {
+            clearWorkoutNotifications();
+            onDiscardWorkout();
+          }}
           onConfirmSave={(notes, cooldownCompleted) => {
             clearWorkoutNotifications();
             const now = new Date().toISOString();

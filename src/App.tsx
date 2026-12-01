@@ -7,6 +7,7 @@ import {
   History,
   Play,
   Settings as SettingsIcon,
+  X,
 } from 'lucide-react';
 import { ActiveWorkout } from './components/ActiveWorkout';
 import { OnboardingModal } from './components/OnboardingModal';
@@ -109,6 +110,7 @@ export function App() {
   );
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(() => loadLastSyncedAt());
   const [passwordRecoveryMode, setPasswordRecoveryMode] = useState(false);
+  const [confirmMinimizedCancel, setConfirmMinimizedCancel] = useState(false);
   const [showOnboarding, setShowOnboarding] = useState<boolean>(() => {
     const initialSettings = loadSettings();
     const initialWorkouts = loadWorkouts();
@@ -709,16 +711,52 @@ export function App() {
 
       {activeDraft && !isWorkoutFullscreen && (
         <div className="fixed bottom-20 left-1/2 -translate-x-1/2 z-40 w-[calc(100%-2rem)] max-w-md">
-          <button
-            onClick={() => setIsWorkoutFullscreen(true)}
-            className="w-full h-12 rounded-2xl bg-[var(--accent)] text-white font-bold text-sm px-4 shadow-xl flex items-center justify-between"
-          >
-            <span className="truncate">In Progress: {activeDraft.title}</span>
-            <span className="flex items-center gap-1 shrink-0">
-              <Play className="h-4 w-4 fill-current" />
-              Resume
-            </span>
-          </button>
+          {!confirmMinimizedCancel ? (
+            <div className="w-full h-12 rounded-2xl bg-[var(--accent)] text-white font-bold text-sm pl-4 pr-2 shadow-xl flex items-center justify-between gap-2">
+              <button
+                onClick={() => setIsWorkoutFullscreen(true)}
+                className="flex-1 flex items-center justify-between gap-2 min-w-0 h-full"
+              >
+                <span className="truncate">In Progress: {activeDraft.title}</span>
+                <span className="flex items-center gap-1 shrink-0">
+                  <Play className="h-4 w-4 fill-current" />
+                  Resume
+                </span>
+              </button>
+              <button
+                onClick={() => setConfirmMinimizedCancel(true)}
+                className="h-8 w-8 rounded-xl bg-black/20 hover:bg-black/30 flex items-center justify-center shrink-0"
+                aria-label="Cancel active workout"
+                title="Cancel workout"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          ) : (
+            <div className="w-full h-12 rounded-2xl bg-[var(--bg-card)] border border-red-500/40 px-3 shadow-xl flex items-center justify-between gap-2 text-xs">
+              <span className="font-semibold text-red-300 truncate">
+                Cancel active workout?
+              </span>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  onClick={() => setConfirmMinimizedCancel(false)}
+                  className="px-2.5 py-1.5 rounded-lg bg-[var(--bg-surface)] font-medium"
+                >
+                  Keep
+                </button>
+                <button
+                  onClick={() => {
+                    clearWorkoutNotifications();
+                    handleChangeDraft(null);
+                    setConfirmMinimizedCancel(false);
+                  }}
+                  className="px-2.5 py-1.5 rounded-lg bg-red-500 text-white font-semibold"
+                >
+                  Discard
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       )}
 

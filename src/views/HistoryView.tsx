@@ -33,6 +33,7 @@ export function HistoryView({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [editing, setEditing] = useState<Workout | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [cardConfirmDeleteId, setCardConfirmDeleteId] = useState<string | null>(null);
   const [postingStrava, setPostingStrava] = useState(false);
   const [stravaError, setStravaError] = useState<string | null>(null);
 
@@ -112,11 +113,18 @@ export function HistoryView({
                 0
               );
 
+              const isCardDeleting = cardConfirmDeleteId === w.id;
+
               return (
-                <button
+                <div
                   key={w.id}
+                  role="button"
+                  tabIndex={0}
                   onClick={() => openDetail(w)}
-                  className="w-full text-left rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 hover:border-[var(--accent)]/50 transition"
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') openDetail(w);
+                  }}
+                  className="w-full text-left rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 hover:border-[var(--accent)]/50 transition cursor-pointer"
                 >
                   <div className="flex items-start justify-between gap-2 mb-2">
                     <div>
@@ -138,8 +146,48 @@ export function HistoryView({
                           {prCount} PR{prCount > 1 ? 's' : ''}
                         </span>
                       )}
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setCardConfirmDeleteId(isCardDeleting ? null : w.id);
+                        }}
+                        className="h-8 w-8 rounded-lg bg-[var(--bg-surface)] text-[var(--text-muted)] hover:text-red-400 flex items-center justify-center"
+                        aria-label="Delete workout"
+                        title="Delete workout"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
                     </div>
                   </div>
+
+                  {isCardDeleting && (
+                    <div
+                      onClick={(e) => e.stopPropagation()}
+                      className="mb-2.5 rounded-xl bg-red-500/10 border border-red-500/30 p-2.5 flex items-center justify-between text-xs"
+                    >
+                      <span className="text-red-300 font-medium">Delete this workout?</span>
+                      <div className="flex gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setCardConfirmDeleteId(null)}
+                          className="px-2.5 py-1 rounded-lg bg-[var(--bg-surface)]"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onDeleteWorkout(w.id);
+                            setCardConfirmDeleteId(null);
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-red-500 text-white font-semibold"
+                        >
+                          Delete
+                        </button>
+                      </div>
+                    </div>
+                  )}
 
                   <div className="flex flex-wrap items-center gap-3 text-xs text-[var(--text-secondary)] tabular-nums mb-2">
                     <span className="inline-flex items-center gap-1">
@@ -160,7 +208,7 @@ export function HistoryView({
                       .map((e) => exerciseMap[e.exerciseId]?.name ?? e.exerciseId)
                       .join(' · ')}
                   </div>
-                </button>
+                </div>
               );
             })}
           </div>
@@ -190,6 +238,14 @@ export function HistoryView({
               </div>
               <div className="flex items-center gap-2">
                 <button
+                  onClick={() => setConfirmDelete((prev) => !prev)}
+                  className="h-9 w-9 rounded-xl bg-[var(--bg-surface)] text-[var(--text-muted)] hover:text-red-400 flex items-center justify-center"
+                  aria-label="Delete workout"
+                  title="Delete workout"
+                >
+                  <Trash2 className="h-4 w-4" />
+                </button>
+                <button
                   onClick={handleSaveEdit}
                   className="h-9 px-3 rounded-xl bg-[var(--emerald)] text-white text-xs font-semibold flex items-center gap-1"
                 >
@@ -207,6 +263,32 @@ export function HistoryView({
                 </button>
               </div>
             </div>
+
+            {confirmDelete && (
+              <div className="px-4 pt-3">
+                <div className="rounded-xl bg-red-500/15 border border-red-500/40 p-3 flex items-center justify-between text-xs">
+                  <span className="text-red-300 font-medium">Permanently delete this workout?</span>
+                  <div className="flex gap-2">
+                    <button
+                      onClick={() => setConfirmDelete(false)}
+                      className="px-3 py-1.5 rounded-lg bg-[var(--bg-surface)]"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      onClick={() => {
+                        onDeleteWorkout(editing.id);
+                        setSelectedId(null);
+                        setEditing(null);
+                      }}
+                      className="px-3 py-1.5 rounded-lg bg-red-500 text-white font-semibold"
+                    >
+                      Delete
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
 
             <div className="flex-1 overflow-y-auto p-4 space-y-4 safe-bottom">
               {/* Strava Status / Post Action */}
