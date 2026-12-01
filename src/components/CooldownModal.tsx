@@ -14,6 +14,7 @@ interface Props {
   initialNotes: string;
   soundEnabled: boolean;
   onConfirmSave: (notes: string, cooldownCompleted: boolean) => void;
+  onDiscardWorkout?: () => void;
   onCancel: () => void;
 }
 
@@ -44,12 +45,14 @@ export function CooldownModal({
   initialNotes,
   soundEnabled,
   onConfirmSave,
+  onDiscardWorkout,
   onCancel,
 }: Props) {
   const [notes, setNotes] = useState(initialNotes);
   const [step, setStep] = useState<'summary' | 'cooldown'>('summary');
   const [remaining, setRemaining] = useState(COOLDOWN_TOTAL_SEC);
   const [cooldownDone, setCooldownDone] = useState(false);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
 
   useEffect(() => {
     if (step !== 'cooldown') return;
@@ -149,6 +152,33 @@ export function CooldownModal({
               >
                 Save Workout
               </button>
+              {onDiscardWorkout &&
+                (!confirmDiscard ? (
+                  <button
+                    onClick={() => setConfirmDiscard(true)}
+                    className="w-full py-2 text-xs font-medium text-red-400 hover:text-red-300"
+                  >
+                    Cancel & Discard Workout (Don&apos;t Save)
+                  </button>
+                ) : (
+                  <div className="rounded-xl bg-red-500/15 border border-red-500/40 p-2.5 flex items-center justify-between text-xs">
+                    <span className="text-red-300 font-medium">Discard without saving?</span>
+                    <div className="flex gap-1.5">
+                      <button
+                        onClick={() => setConfirmDiscard(false)}
+                        className="px-2.5 py-1 rounded-lg bg-[var(--bg-surface)]"
+                      >
+                        Keep
+                      </button>
+                      <button
+                        onClick={onDiscardWorkout}
+                        className="px-2.5 py-1 rounded-lg bg-red-500 text-white font-semibold"
+                      >
+                        Discard
+                      </button>
+                    </div>
+                  </div>
+                ))}
             </div>
           </>
         ) : (
