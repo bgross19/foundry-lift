@@ -36,7 +36,7 @@ export type SplitId =
   | 'full_body'
   | 'custom';
 
-export type GymProfileId = 'school' | 'commercial' | 'custom';
+export type GymProfileId = 'school' | 'commercial' | 'home' | 'custom';
 
 export type MovementPattern =
   | 'squat'

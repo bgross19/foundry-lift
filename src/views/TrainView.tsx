@@ -14,7 +14,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { buildExerciseMap } from '../data/exercises';
-import { MUSCLE_LABELS, SPLITS } from '../data/splits';
+import { formatGymProfileLabel, MUSCLE_LABELS, SPLITS } from '../data/splits';
 import { calculateMuscleFreshness, recommendNextDay } from '../engine/freshness';
 import { buildWorkoutExercise, generateWorkout } from '../engine/generator';
 import { formatWeightDisplay } from '../engine/progression';
@@ -239,18 +239,18 @@ export function TrainView({
           <button
             onClick={() =>
               onQuickSwitchGym(
-                settings.activeGymProfile === 'school' ? 'commercial' : 'school'
+                settings.activeGymProfile === 'school'
+                  ? 'commercial'
+                  : settings.activeGymProfile === 'commercial'
+                  ? 'home'
+                  : 'school'
               )
             }
             className="px-2.5 py-1.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[11px] font-semibold flex items-center gap-1.5 shrink-0 active:scale-95 transition"
             title="Switch Gym Equipment Profile"
           >
             <Building2 className="h-3.5 w-3.5 text-[var(--accent)]" />
-            {settings.activeGymProfile === 'commercial'
-              ? 'Commercial'
-              : settings.activeGymProfile === 'custom'
-              ? 'Custom Gym'
-              : 'School Gym'}
+            {formatGymProfileLabel(settings.activeGymProfile)}
           </button>
         </div>
 

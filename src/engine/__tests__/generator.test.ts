@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { EXERCISE_MAP } from '../../data/exercises';
-import { COMMERCIAL_GYM_EQUIPMENT, DEFAULT_SETTINGS } from '../../data/splits';
+import {
+  COMMERCIAL_GYM_EQUIPMENT,
+  DEFAULT_SETTINGS,
+  HOME_GYM_EQUIPMENT,
+} from '../../data/splits';
 import type { ExerciseDef, SplitId, UserSettings } from '../../types/workout';
 import { generateWorkout, getSwapCandidates } from '../generator';
 
@@ -144,5 +148,29 @@ describe('workout generator', () => {
       [customLift]
     );
     expect(swapsWithCustom.some((s) => s.id === 'custom_zercher_squat')).toBe(true);
+  });
+
+  it('excludes barbell, rack, cable, and machine lifts in Home Gym preset', () => {
+    const homeSettings: UserSettings = {
+      ...DEFAULT_SETTINGS,
+      activeGymProfile: 'home',
+      equipment: { ...HOME_GYM_EQUIPMENT },
+    };
+    const splits: SplitId[] = ['ppl', 'runner', 'upper_lower', 'full_body'];
+    for (const splitId of splits) {
+      const w = generateWorkout({
+        splitId,
+        settings: homeSettings,
+        completedWorkouts: [],
+        preferences: {},
+      });
+      expect(w.exercises.length).toBeGreaterThanOrEqual(4);
+      for (const ex of w.exercises) {
+        const def = EXERCISE_MAP[ex.exerciseId];
+        expect(def.requiredEquipment).not.toContain('barbell');
+        expect(def.requiredEquipment).not.toContain('machine');
+        expect(def.requiredEquipment).not.toContain('cable');
+      }
+    }
   });
 });

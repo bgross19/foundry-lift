@@ -70,6 +70,22 @@ export const COMMERCIAL_GYM_EQUIPMENT: EquipmentMap = {
   machine: true,
 };
 
+export const HOME_GYM_EQUIPMENT: EquipmentMap = {
+  barbell: false,
+  rack: false,
+  dumbbell: true,
+  bench: true,
+  kettlebell: true,
+  bodyweight: true,
+  pullup_bar: true,
+  dip_bar: false,
+  landmine: false,
+  trap_bar: false,
+  band: true,
+  cable: false,
+  machine: false,
+};
+
 export const GYM_PROFILE_PRESETS: Record<Exclude<GymProfileId, 'custom'>, { label: string; equipment: EquipmentMap }> = {
   school: {
     label: 'School Gym',
@@ -79,7 +95,18 @@ export const GYM_PROFILE_PRESETS: Record<Exclude<GymProfileId, 'custom'>, { labe
     label: 'Commercial Gym',
     equipment: COMMERCIAL_GYM_EQUIPMENT,
   },
+  home: {
+    label: 'Home Gym',
+    equipment: HOME_GYM_EQUIPMENT,
+  },
 };
+
+export function formatGymProfileLabel(profile: GymProfileId): string {
+  if (profile === 'commercial') return 'Commercial Gym';
+  if (profile === 'home') return 'Home Gym';
+  if (profile === 'custom') return 'Custom Gym';
+  return 'School Gym';
+}
 
 export const DEFAULT_SETTINGS: UserSettings = {
   activeSplit: 'ppl',

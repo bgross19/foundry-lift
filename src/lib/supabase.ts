@@ -10,11 +10,15 @@ let client: SupabaseClient | null = null;
 export function getSupabaseClient(): SupabaseClient | null {
   if (!isSupabaseConfigured) return null;
   if (!client) {
+    const isStravaCallback =
+      typeof window !== 'undefined' &&
+      new URLSearchParams(window.location.search).get('state') === 'foundry_strava';
+
     client = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
       auth: {
         persistSession: true,
         autoRefreshToken: true,
-        detectSessionInUrl: false,
+        detectSessionInUrl: !isStravaCallback,
       },
     });
   }

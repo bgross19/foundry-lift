@@ -19,6 +19,8 @@ const KEYS = {
   queue: 'foundry_sync_queue_v1',
   lastSynced: 'foundry_last_synced_v1',
   customMuscles: 'foundry_custom_muscles_v1',
+  ownerUserId: 'foundry_owner_uid_v1',
+  onboarded: 'foundry_onboarded_v1',
 } as const;
 
 export type SyncOp =
@@ -157,4 +159,73 @@ export function loadStravaStatus(): StravaStatus {
 
 export function saveStravaStatus(status: StravaStatus): void {
   writeJson(KEYS.stravaStatus, status);
+}
+
+export function loadOwnerUserId(): string | null {
+  try {
+    return localStorage.getItem(KEYS.ownerUserId);
+  } catch {
+    return null;
+  }
+}
+
+export function saveOwnerUserId(uid: string | null): void {
+  try {
+    if (!uid) localStorage.removeItem(KEYS.ownerUserId);
+    else localStorage.setItem(KEYS.ownerUserId, uid);
+  } catch {
+    // Ignore
+  }
+}
+
+export function isOnboarded(): boolean {
+  try {
+    return localStorage.getItem(KEYS.onboarded) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+export function markOnboarded(): void {
+  try {
+    localStorage.setItem(KEYS.onboarded, 'true');
+  } catch {
+    // Ignore
+  }
+}
+
+/**
+ * Returns true if the local cache already belongs to a different signed-in user.
+ */
+export function shouldResetLocalCacheForUser(
+  existingOwnerId: string | null,
+  nextUserId: string
+): boolean {
+  return Boolean(existingOwnerId && existingOwnerId !== nextUserId);
+}
+
+/**
+ * Clears all account-scoped localStorage data on sign-out or account switch.
+ */
+export function clearLocalUserData(): void {
+  const keysToClear = [
+    KEYS.settings,
+    KEYS.workouts,
+    KEYS.draft,
+    KEYS.preferences,
+    KEYS.customExercises,
+    KEYS.stravaRuns,
+    KEYS.stravaStatus,
+    KEYS.queue,
+    KEYS.lastSynced,
+    KEYS.customMuscles,
+    KEYS.ownerUserId,
+  ];
+  for (const key of keysToClear) {
+    try {
+      localStorage.removeItem(key);
+    } catch {
+      // Ignore
+    }
+  }
 }

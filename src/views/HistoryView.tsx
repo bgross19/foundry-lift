@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Award, Calendar, Check, Clock, ExternalLink, Flame, Pencil, Plus, Share2, Trash2, X } from 'lucide-react';
 import { buildExerciseMap } from '../data/exercises';
+import { formatGymProfileLabel } from '../data/splits';
 import {
   computeWorkoutVolume,
   formatDateShort,
@@ -121,7 +122,7 @@ export function HistoryView({
                     <div>
                       <div className="text-xs text-[var(--text-secondary)]">
                         {formatDateShort(w.completedAt ?? w.startedAt)} ·{' '}
-                        {w.gymProfile === 'commercial' ? 'Commercial Gym' : 'School Gym'}
+                        {formatGymProfileLabel(w.gymProfile)}
                       </div>
                       <div className="text-base font-bold mt-0.5">{w.title}</div>
                     </div>
