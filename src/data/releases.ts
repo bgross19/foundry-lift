@@ -1,0 +1,50 @@
+export interface ReleaseNote {
+  version: string;
+  date: string;
+  title: string;
+  highlights: string[];
+}
+
+/**
+ * Ordered newest-first. Every user-facing Foundry PR must prepend a new entry here.
+ */
+export const RELEASES: ReleaseNote[] = [
+  {
+    version: '2.4.0',
+    date: '2026-12-02',
+    title: 'Structured Strava Exports & Gym Polish',
+    highlights: [
+      'Strava uploads now send structured Garmin .fit strength workouts so exercises, sets, reps, weights, and Strava’s muscle map populate automatically — plus 1-tap .fit download from History for Garmin Connect & Runalyze.',
+      'Rest timers now survive accidental refreshes and lock-screen reloads, paired with stronger vibration haptics when rest ends.',
+      'Inline hold stopwatch on timed movements (planks & loaded carries) that chimes when you hit target seconds and auto-logs the set.',
+      '1-tap Repeat Workout on any History session to relaunch the same lift lineup with fresh double-progression targets.',
+      'Quick "Copy weight to remaining sets" button and tap-to-match previous set hints inside Active Workout.',
+      'Instant "New update ready" refresh banner and automatic post-update summary popup.',
+    ],
+  },
+  {
+    version: '2.3.0',
+    date: '2026-12-01',
+    title: 'Anatomical Muscle Map & Multi-User Polish',
+    highlights: [
+      'Upgraded the Muscle Freshness diagram to a balanced anatomical front & back body map.',
+      'Added quick Cancel Workout and 2-tap Delete Workout controls in Active Workout and History.',
+      'Added first-run onboarding, password recovery, and clean local cache isolation across accounts.',
+    ],
+  },
+];
+
+export const LATEST_RELEASE = RELEASES[0];
+
+/**
+ * Shows What's New to returning users whenever the app version advances,
+ * while skipping first-run onboarding so brand-new users only see onboarding.
+ */
+export function shouldShowWhatsNew(
+  lastSeenVersion: string | null,
+  latestVersion: string,
+  isFirstRunOnboarding: boolean
+): boolean {
+  if (isFirstRunOnboarding) return false;
+  return lastSeenVersion !== latestVersion;
+}

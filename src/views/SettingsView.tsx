@@ -10,9 +10,11 @@ import {
   Pencil,
   Plus,
   RefreshCw,
+  Sparkles,
   Sun,
   Trash2,
 } from 'lucide-react';
+import { LATEST_RELEASE } from '../data/releases';
 import {
   EQUIPMENT_LABELS,
   GYM_PROFILE_PRESETS,
@@ -62,6 +64,7 @@ interface Props {
   onDisconnectStrava: () => Promise<void>;
   onRefreshStravaRuns: () => Promise<void>;
   onToggleLockScreenNotifications: () => Promise<void>;
+  onOpenWhatsNew: () => void;
 }
 
 const SPLIT_ORDER: SplitId[] = [
@@ -98,6 +101,7 @@ export function SettingsView({
   onDisconnectStrava,
   onRefreshStravaRuns,
   onToggleLockScreenNotifications,
+  onOpenWhatsNew,
 }: Props) {
   const notifPermission = getNotificationPermission();
   const [authMode, setAuthMode] = useState<'signin' | 'signup' | 'reset'>('signin');
@@ -880,6 +884,14 @@ export function SettingsView({
             Export CSV
           </button>
         </div>
+
+        <button
+          onClick={onOpenWhatsNew}
+          className="w-full h-10 rounded-xl bg-[var(--bg-surface)] text-xs font-semibold flex items-center justify-center gap-1.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+        >
+          <Sparkles className="h-3.5 w-3.5 text-[var(--accent)]" />
+          What&apos;s New (v{LATEST_RELEASE.version})
+        </button>
       </section>
 
       {editingCustomEx && (

@@ -2,7 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { EXERCISE_MAP } from '../../data/exercises';
 import type { StravaRunSummary, Workout } from '../../types/workout';
 import { calculateMuscleFreshness } from '../freshness';
-import { computeRunningLegFatigue, formatWorkoutForStrava } from '../strava';
+import {
+  computeRunningLegFatigue,
+  formatLocalIsoDateTime,
+  formatWorkoutForStrava,
+} from '../strava';
 
 describe('Strava integration engine', () => {
   it('formats completed lifts with BW+, PR badges, volume, and notes for Strava', () => {
@@ -109,5 +113,18 @@ describe('Strava integration engine', () => {
     expect(freshness.calves.freshnessPct).toBeLessThan(75);
     expect(freshness.quads.freshnessPct).toBeLessThan(80);
     expect(freshness.chest.freshnessPct).toBe(100);
+  });
+
+  it('formats Strava fallback start_date_local using local wall-clock getters without Z suffix', () => {
+    const sampleIso = '2026-12-01T22:15:09.000Z';
+    const d = new Date(sampleIso);
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const expected = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(
+      d.getHours()
+    )}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+
+    const actual = formatLocalIsoDateTime(sampleIso);
+    expect(actual).toBe(expected);
+    expect(actual.endsWith('Z')).toBe(false);
   });
 });

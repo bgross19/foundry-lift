@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Award, Calendar, Check, Clock, ExternalLink, Flame, Pencil, Plus, Share2, Trash2, X } from 'lucide-react';
+import { Award, Calendar, Check, Clock, Download, ExternalLink, Flame, Pencil, Plus, RotateCcw, Share2, Trash2, X } from 'lucide-react';
 import { buildExerciseMap } from '../data/exercises';
 import { formatGymProfileLabel } from '../data/splits';
 import {
@@ -16,7 +16,9 @@ interface Props {
   units: Units;
   customExercises: ExerciseDef[];
   stravaConnected: boolean;
+  hasActiveDraft: boolean;
   onPostToStrava: (workout: Workout) => Promise<void>;
+  onRepeatWorkout: (source: Workout) => void;
   onUpdateWorkout: (updated: Workout) => void;
   onDeleteWorkout: (workoutId: string) => void;
 }
@@ -26,16 +28,20 @@ export function HistoryView({
   units,
   customExercises,
   stravaConnected,
+  hasActiveDraft,
   onPostToStrava,
+  onRepeatWorkout,
   onUpdateWorkout,
   onDeleteWorkout,
 }: Props) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [editing, setEditing] = useState<Workout | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [confirmRepeat, setConfirmRepeat] = useState(false);
   const [cardConfirmDeleteId, setCardConfirmDeleteId] = useState<string | null>(null);
   const [postingStrava, setPostingStrava] = useState(false);
   const [stravaError, setStravaError] = useState<string | null>(null);
+  const [fitDownloadStatus, setFitDownloadStatus] = useState<string | null>(null);
 
   const exerciseMap = useMemo(
     () => buildExerciseMap(customExercises),
@@ -63,6 +69,41 @@ export function HistoryView({
     setSelectedId(w.id);
     setEditing(structuredClone(w));
     setConfirmDelete(false);
+    setConfirmRepeat(false);
+    setStravaError(null);
+    setFitDownloadStatus(null);
+  };
+
+  const handleDownloadFit = async (workout: Workout) => {
+    try {
+      setFitDownloadStatus(null);
+      const { encodeWorkoutToFitBytes } = await import('../engine/stravaFit');
+      const bytes = encodeWorkoutToFitBytes(workout, exerciseMap, units);
+      if (!bytes) {
+        setFitDownloadStatus('No completed working sets to export.');
+        return;
+      }
+      const copy = new Uint8Array(bytes.byteLength);
+      copy.set(bytes);
+      const blob = new Blob([copy.buffer], { type: 'application/octet-stream' });
+      const url = URL.createObjectURL(blob);
+      const dateSlug = (workout.completedAt ?? workout.startedAt).slice(0, 10);
+      const titleSlug =
+        workout.title
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/(^-|-$)/g, '') || 'workout';
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `foundry-${dateSlug}-${titleSlug}.fit`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      setFitDownloadStatus('Saved .fit file for Garmin / Runalyze.');
+    } catch {
+      setFitDownloadStatus('Could not build .fit file.');
+    }
   };
 
   const handleSaveEdit = () => {
@@ -329,6 +370,65 @@ export function HistoryView({
                   </div>
                 )
               )}
+
+              {/* Repeat Workout & .fit Export Actions */}
+              <div className="space-y-2">
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    onClick={() => {
+                      if (hasActiveDraft) {
+                        setConfirmRepeat((prev) => !prev);
+                        return;
+                      }
+                      onRepeatWorkout(editing);
+                      setSelectedId(null);
+                      setEditing(null);
+                    }}
+                    className="h-10 rounded-xl bg-[var(--accent-soft)] border border-[var(--accent)]/30 text-[var(--accent)] text-xs font-bold flex items-center justify-center gap-1.5 active:scale-95"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    Repeat Workout
+                  </button>
+                  <button
+                    onClick={() => handleDownloadFit(editing)}
+                    className="h-10 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)] text-xs font-semibold flex items-center justify-center gap-1.5 active:scale-95"
+                  >
+                    <Download className="h-3.5 w-3.5 text-[var(--emerald)]" />
+                    Download .fit
+                  </button>
+                </div>
+
+                {confirmRepeat && (
+                  <div className="rounded-xl bg-[var(--amber-soft)] border border-[var(--amber)]/35 p-2.5 flex items-center justify-between text-xs gap-2">
+                    <span className="text-[var(--amber)] font-medium">
+                      Replace active workout in progress?
+                    </span>
+                    <div className="flex gap-1.5 shrink-0">
+                      <button
+                        onClick={() => setConfirmRepeat(false)}
+                        className="px-2.5 py-1 rounded-lg bg-[var(--bg-surface)]"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        onClick={() => {
+                          onRepeatWorkout(editing);
+                          setConfirmRepeat(false);
+                          setSelectedId(null);
+                          setEditing(null);
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-[var(--accent)] text-white font-semibold"
+                      >
+                        Replace & Start
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {fitDownloadStatus && (
+                  <p className="text-xs text-[var(--emerald)] px-1">{fitDownloadStatus}</p>
+                )}
+              </div>
 
               <div className="rounded-xl bg-[var(--bg-surface)] p-3">
                 <label className="text-[11px] font-medium text-[var(--text-secondary)] flex items-center gap-1 mb-1">
