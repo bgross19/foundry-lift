@@ -49,19 +49,39 @@ export async function disconnectStrava(): Promise<StravaStatus> {
   return invokeBridge<StravaStatus>({ action: 'disconnect' });
 }
 
+export interface PostWorkoutToStravaResult {
+  stravaActivityId: number | null;
+  stravaUrl: string | null;
+  alreadyPosted: boolean;
+  structured?: boolean;
+  pending?: boolean;
+  uploadId?: number;
+}
+
 export async function postWorkoutToStrava(
   workout: Workout,
   exerciseMap: Record<string, ExerciseDef>,
   units: Units
-): Promise<{ stravaActivityId: number; stravaUrl: string; alreadyPosted: boolean }> {
+): Promise<PostWorkoutToStravaResult> {
   const formatted = formatWorkoutForStrava(workout, exerciseMap, units);
-  return invokeBridge({
+
+  let fitBase64: string | undefined;
+  try {
+    const { encodeWorkoutToFitBase64 } = await import('../engine/stravaFit');
+    const encoded = encodeWorkoutToFitBase64(workout, exerciseMap, units);
+    if (encoded) fitBase64 = encoded;
+  } catch {
+    // Non-fatal: fall back to text-only activity post on the Edge Function
+  }
+
+  return invokeBridge<PostWorkoutToStravaResult>({
     action: 'post_workout',
     workoutId: workout.id,
     name: formatted.name,
     startDateLocal: formatted.startDateLocal,
     elapsedTimeSec: formatted.elapsedTimeSec,
     description: formatted.description,
+    ...(fitBase64 ? { fitBase64 } : {}),
   });
 }
 

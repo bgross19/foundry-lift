@@ -14,6 +14,24 @@ function jsonResponse(body: unknown, status = 200): Response {
   });
 }
 
+function decodeBase64ToBytes(b64: string): Uint8Array {
+  const binary = atob(b64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function extractDuplicateActivityId(errText: string): number | null {
+  const match = errText.match(/duplicate of activity\s+(\d+)/i);
+  return match ? Number(match[1]) : null;
+}
+
 interface StravaConnectionRow {
   user_id: string;
   athlete_id: number;
@@ -257,6 +275,7 @@ Deno.serve(async (req: Request) => {
       const startDateLocal = String(payload?.startDateLocal ?? new Date().toISOString());
       const elapsedTimeSec = Math.max(60, Math.round(Number(payload?.elapsedTimeSec ?? 1800)));
       const description = String(payload?.description ?? "");
+      const fitBase64 = typeof payload?.fitBase64 === "string" ? payload.fitBase64 : "";
 
       if (workoutId) {
         const { data: existingW } = await supabase
@@ -272,6 +291,117 @@ Deno.serve(async (req: Request) => {
             stravaUrl: `https://www.strava.com/activities/${existingW.strava_activity_id}`,
             alreadyPosted: true,
           });
+        }
+      }
+
+      const persistStravaActivityId = async (activityId: number) => {
+        if (!workoutId) return;
+        await supabase
+          .from("workouts")
+          .update({
+            strava_activity_id: activityId,
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", workoutId)
+          .eq("user_id", user.id);
+      };
+
+      if (fitBase64.length > 0) {
+        try {
+          const fitBytes = decodeBase64ToBytes(fitBase64);
+          const formData = new FormData();
+          formData.append(
+            "file",
+            new Blob([fitBytes], { type: "application/octet-stream" }),
+            `foundry-${workoutId || Date.now()}.fit`
+          );
+          formData.append("data_type", "fit");
+          formData.append("name", name);
+          if (description) formData.append("description", description);
+          formData.append("external_id", `foundry-${workoutId || Date.now()}`);
+
+          const uploadRes = await fetch("https://www.strava.com/api/v3/uploads", {
+            method: "POST",
+            headers: { Authorization: `Bearer ${accessToken}` },
+            body: formData,
+          });
+
+          if (uploadRes.ok) {
+            let uploadState = await uploadRes.json();
+            const uploadId = Number(uploadState?.id ?? 0);
+
+            for (
+              let attempt = 0;
+              attempt < 12 &&
+              uploadId > 0 &&
+              !uploadState?.activity_id &&
+              !uploadState?.error;
+              attempt++
+            ) {
+              await sleep(1000);
+              const pollRes = await fetch(
+                `https://www.strava.com/api/v3/uploads/${uploadId}`,
+                {
+                  headers: { Authorization: `Bearer ${accessToken}` },
+                }
+              );
+              if (!pollRes.ok) break;
+              uploadState = await pollRes.json();
+            }
+
+            if (uploadState?.activity_id) {
+              const stravaActivityId = Number(uploadState.activity_id);
+              await persistStravaActivityId(stravaActivityId);
+              return jsonResponse({
+                stravaActivityId,
+                stravaUrl: `https://www.strava.com/activities/${stravaActivityId}`,
+                alreadyPosted: false,
+                structured: true,
+              });
+            }
+
+            if (uploadState?.error) {
+              const errMsg = String(uploadState.error);
+              const dupId = extractDuplicateActivityId(errMsg);
+              if (dupId) {
+                await persistStravaActivityId(dupId);
+                return jsonResponse({
+                  stravaActivityId: dupId,
+                  stravaUrl: `https://www.strava.com/activities/${dupId}`,
+                  alreadyPosted: true,
+                  structured: true,
+                });
+              }
+              console.warn("Strava FIT upload rejected, falling back to /activities:", errMsg);
+            } else {
+              return jsonResponse({
+                stravaActivityId: null,
+                stravaUrl: null,
+                alreadyPosted: false,
+                structured: true,
+                pending: true,
+                uploadId: uploadId || undefined,
+              });
+            }
+          } else {
+            const errText = await uploadRes.text();
+            const dupId = extractDuplicateActivityId(errText);
+            if (dupId) {
+              await persistStravaActivityId(dupId);
+              return jsonResponse({
+                stravaActivityId: dupId,
+                stravaUrl: `https://www.strava.com/activities/${dupId}`,
+                alreadyPosted: true,
+                structured: true,
+              });
+            }
+            console.warn(
+              `Strava /uploads HTTP ${uploadRes.status}, falling back to /activities:`,
+              errText
+            );
+          }
+        } catch (fitErr) {
+          console.warn("Strava FIT upload exception, falling back to /activities:", fitErr);
         }
       }
 
@@ -300,22 +430,13 @@ Deno.serve(async (req: Request) => {
 
       const created = await stravaRes.json();
       const stravaActivityId = Number(created.id);
-
-      if (workoutId) {
-        await supabase
-          .from("workouts")
-          .update({
-            strava_activity_id: stravaActivityId,
-            updated_at: new Date().toISOString(),
-          })
-          .eq("id", workoutId)
-          .eq("user_id", user.id);
-      }
+      await persistStravaActivityId(stravaActivityId);
 
       return jsonResponse({
         stravaActivityId,
         stravaUrl: `https://www.strava.com/activities/${stravaActivityId}`,
         alreadyPosted: false,
+        structured: false,
       });
     }
 

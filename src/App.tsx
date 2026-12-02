@@ -402,19 +402,27 @@ export function App() {
     // Ensure workout is synced first so the Edge Function can record strava_activity_id
     await runSync(userId, false);
     const res = await postWorkoutToStrava(workout, exerciseMap, settings.units);
-    const updated: Workout = {
-      ...workout,
-      stravaActivityId: res.stravaActivityId,
-      updatedAt: new Date().toISOString(),
-    };
-    setWorkouts((prev) => {
-      const next = prev.map((w) => (w.id === workout.id ? updated : w));
-      saveWorkouts(next);
-      return next;
-    });
-    setStravaMessage(
-      res.alreadyPosted ? 'Already posted on Strava!' : 'Workout posted to Strava!'
-    );
+    if (res.stravaActivityId != null) {
+      const updated: Workout = {
+        ...workout,
+        stravaActivityId: res.stravaActivityId,
+        updatedAt: new Date().toISOString(),
+      };
+      setWorkouts((prev) => {
+        const next = prev.map((w) => (w.id === workout.id ? updated : w));
+        saveWorkouts(next);
+        return next;
+      });
+    }
+    if (res.pending) {
+      setStravaMessage('Uploaded to Strava — processing exercises now.');
+    } else if (res.alreadyPosted) {
+      setStravaMessage('Already posted on Strava!');
+    } else if (res.structured) {
+      setStravaMessage('Posted structured workout to Strava!');
+    } else {
+      setStravaMessage('Workout posted to Strava!');
+    }
   };
 
   const handleConnectStrava = async () => {
