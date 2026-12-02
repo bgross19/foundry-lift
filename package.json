@@ -11,6 +11,7 @@
     "test:watch": "vitest"
   },
   "dependencies": {
+    "@garmin/fitsdk": "^21.223.0",
     "@supabase/supabase-js": "2.120.0",
     "lucide-react": "1.84.0",
     "react": "19.3.1",
