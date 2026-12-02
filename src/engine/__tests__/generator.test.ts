@@ -6,7 +6,12 @@ import {
   HOME_GYM_EQUIPMENT,
 } from '../../data/splits';
 import type { ExerciseDef, SplitId, UserSettings } from '../../types/workout';
-import { buildRepeatWorkout, generateWorkout, getSwapCandidates } from '../generator';
+import {
+  buildRepeatWorkout,
+  generateWorkout,
+  getSwapCandidates,
+  reorderWorkoutExercises,
+} from '../generator';
 
 describe('workout generator', () => {
   it('excludes machine and cable exercises in default School Gym profile', () => {
@@ -218,5 +223,32 @@ describe('workout generator', () => {
     const firstWorking = repeated.exercises[0].sets.find((s) => !s.isWarmup);
     expect(firstWorking?.weight).toBeGreaterThan(135);
     expect(firstWorking?.completed).toBe(false);
+  });
+
+  it('reorders exercises cleanly and normalizes orderIndex bounds-safely', () => {
+    const base = generateWorkout({
+      splitId: 'ppl',
+      dayKey: 'legs',
+      settings: DEFAULT_SETTINGS,
+      completedWorkouts: [],
+      preferences: {},
+    });
+    const ids = base.exercises.map((e) => e.id);
+    expect(ids.length).toBeGreaterThanOrEqual(4);
+
+    // Move index 0 -> index 2
+    const movedDown = reorderWorkoutExercises(base.exercises, 0, 2);
+    expect(movedDown.map((e) => e.id)).toEqual([ids[1], ids[2], ids[0], ...ids.slice(3)]);
+    expect(movedDown.map((e) => e.orderIndex)).toEqual(movedDown.map((_, i) => i));
+
+    // Move index 3 -> index 1
+    const movedUp = reorderWorkoutExercises(movedDown, 3, 1);
+    expect(movedUp.map((e) => e.orderIndex)).toEqual(movedUp.map((_, i) => i));
+    expect(movedUp[1].id).toBe(ids[3]);
+
+    // No-op & out-of-bounds return same array reference
+    expect(reorderWorkoutExercises(base.exercises, 1, 1)).toBe(base.exercises);
+    expect(reorderWorkoutExercises(base.exercises, -1, 2)).toBe(base.exercises);
+    expect(reorderWorkoutExercises(base.exercises, 0, base.exercises.length)).toBe(base.exercises);
   });
 });

@@ -351,6 +351,29 @@ export function getSwapCandidates(
 }
 
 /**
+ * Reorders an exercise array from fromIndex to toIndex and normalizes orderIndex.
+ */
+export function reorderWorkoutExercises(
+  exercises: WorkoutExercise[],
+  fromIndex: number,
+  toIndex: number
+): WorkoutExercise[] {
+  if (
+    fromIndex === toIndex ||
+    fromIndex < 0 ||
+    toIndex < 0 ||
+    fromIndex >= exercises.length ||
+    toIndex >= exercises.length
+  ) {
+    return exercises;
+  }
+  const copy = [...exercises];
+  const [moved] = copy.splice(fromIndex, 1);
+  copy.splice(toIndex, 0, moved);
+  return copy.map((ex, idx) => ({ ...ex, orderIndex: idx }));
+}
+
+/**
  * Rebuilds a past workout with its exact exercise lineup and superset pairings,
  * applying fresh double-progression weights/reps and current gym profile settings.
  */
