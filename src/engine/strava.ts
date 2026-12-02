@@ -20,6 +20,21 @@ export interface RunningLegFatigue {
 const METERS_PER_MILE = 1609.344;
 
 /**
+ * Formats an ISO timestamp into local wall-clock ISO-8601 without Z suffix
+ * as expected by Strava's start_date_local parameter.
+ */
+export function formatLocalIsoDateTime(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) {
+    return iso.replace(/\.\d{3}Z$/, '').replace(/Z$/, '');
+  }
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(
+    d.getHours()
+  )}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+}
+
+/**
  * Formats a completed Foundry workout into a clean Strava WeightTraining title & description.
  */
 export function formatWorkoutForStrava(
@@ -72,8 +87,7 @@ export function formatWorkoutForStrava(
   lines.push('');
   lines.push('Logged with Foundry');
 
-  // Strava start_date_local expects ISO-8601 without Z suffix or local timestamp
-  const startDateLocal = workout.startedAt.replace(/\.\d{3}Z$/, '').replace(/Z$/, '');
+  const startDateLocal = formatLocalIsoDateTime(workout.startedAt);
 
   return {
     name: `Foundry: ${workout.title}`,

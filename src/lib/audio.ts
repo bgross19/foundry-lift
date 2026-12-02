@@ -14,16 +14,30 @@ function getAudioContext(): AudioContext | null {
 }
 
 /**
- * Plays a clean 2-tone gym chime via Web Audio API + short vibration when rest ends.
+ * Safely triggers device vibration when supported by the browser (e.g. Android Chrome).
+ */
+export function triggerHaptic(pattern: number | number[]): void {
+  if (typeof navigator === 'undefined' || !('vibrate' in navigator)) return;
+  try {
+    navigator.vibrate(pattern);
+  } catch {
+    // Ignore vibration restrictions
+  }
+}
+
+export function triggerSetCheckHaptic(): void {
+  triggerHaptic(25);
+}
+
+export function triggerPrHaptic(): void {
+  triggerHaptic([80, 50, 80, 50, 180]);
+}
+
+/**
+ * Plays a clean 2-tone gym chime via Web Audio API + multi-pulse vibration when rest ends.
  */
 export function playRestCompleteChime(enabled = true): void {
-  if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
-    try {
-      navigator.vibrate([120, 80, 180]);
-    } catch {
-      // Ignore vibration restrictions
-    }
-  }
+  triggerHaptic([150, 80, 150, 80, 220]);
   if (!enabled) return;
 
   const ctx = getAudioContext();
@@ -46,6 +60,28 @@ export function playRestCompleteChime(enabled = true): void {
 
   playTone(660, 0, 0.18);
   playTone(880, 0.19, 0.28);
+}
+
+/**
+ * Plays a distinct target-reached haptic pulse + optional tone for timed isometric holds.
+ */
+export function playHoldTargetCue(enabled = true): void {
+  triggerHaptic([120, 70, 120]);
+  if (!enabled) return;
+  const ctx = getAudioContext();
+  if (!ctx) return;
+  const now = ctx.currentTime;
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  osc.type = 'triangle';
+  osc.frequency.setValueAtTime(784, now);
+  gain.gain.setValueAtTime(0.001, now);
+  gain.gain.exponentialRampToValueAtTime(0.16, now + 0.02);
+  gain.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
+  osc.connect(gain);
+  gain.connect(ctx.destination);
+  osc.start(now);
+  osc.stop(now + 0.32);
 }
 
 /**

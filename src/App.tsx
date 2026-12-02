@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   Cloud,
@@ -6,24 +6,31 @@ import {
   Dumbbell,
   History,
   Play,
+  RefreshCw,
   Settings as SettingsIcon,
+  Sparkles,
   X,
 } from 'lucide-react';
 import { ActiveWorkout } from './components/ActiveWorkout';
 import { OnboardingModal } from './components/OnboardingModal';
 import { PullToRefresh } from './components/PullToRefresh';
+import { WhatsNewModal } from './components/WhatsNewModal';
 import { buildExerciseMap } from './data/exercises';
+import { LATEST_RELEASE, shouldShowWhatsNew } from './data/releases';
 import { DEFAULT_SETTINGS, GYM_PROFILE_PRESETS, SPLITS } from './data/splits';
+import { buildRepeatWorkout } from './engine/generator';
 import {
   clearWorkoutNotifications,
   requestNotificationPermission,
 } from './lib/notifications';
+import { initPwaUpdater, type PwaUpdaterControls } from './lib/pwaUpdate';
 import {
   clearLocalUserData,
   isOnboarded,
   loadActiveDraft,
   loadCustomExercises,
   loadCustomMuscles,
+  loadLastSeenRelease,
   loadLastSyncedAt,
   loadOwnerUserId,
   loadPreferences,
@@ -36,6 +43,7 @@ import {
   saveActiveDraft,
   saveCustomExercises,
   saveCustomMuscles,
+  saveLastSeenRelease,
   saveOwnerUserId,
   savePreferences,
   saveSettings,
@@ -120,6 +128,22 @@ export function App() {
       new Date(initialSettings.updatedAt).getTime() === 0
     );
   });
+  const [showWhatsNew, setShowWhatsNew] = useState<boolean>(() => {
+    const initialSettings = loadSettings();
+    const initialWorkouts = loadWorkouts();
+    const isInitialOnboarding =
+      !isOnboarded() &&
+      initialWorkouts.length === 0 &&
+      new Date(initialSettings.updatedAt).getTime() === 0;
+    return shouldShowWhatsNew(
+      loadLastSeenRelease(),
+      LATEST_RELEASE.version,
+      isInitialOnboarding
+    );
+  });
+  const [updateAvailable, setUpdateAvailable] = useState(false);
+  const [updateDismissed, setUpdateDismissed] = useState(false);
+  const pwaUpdaterRef = useRef<PwaUpdaterControls | null>(null);
 
   const resetLocalReactState = useCallback(() => {
     setSettings({ ...DEFAULT_SETTINGS, equipment: { ...DEFAULT_SETTINGS.equipment } });
@@ -146,6 +170,13 @@ export function App() {
     () => buildExerciseMap(customExercises),
     [customExercises]
   );
+
+  useEffect(() => {
+    pwaUpdaterRef.current = initPwaUpdater(() => {
+      setUpdateAvailable(true);
+      setUpdateDismissed(false);
+    });
+  }, []);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', settings.theme);
@@ -467,7 +498,9 @@ export function App() {
   };
 
   const handlePullToRefresh = async () => {
-    if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+    if (pwaUpdaterRef.current) {
+      void pwaUpdaterRef.current.checkForUpdate();
+    } else if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
       navigator.serviceWorker
         .getRegistration()
         .then((reg) => reg?.update())
@@ -476,6 +509,11 @@ export function App() {
     if (userId) {
       await runSync(userId, true);
     }
+  };
+
+  const handleCloseWhatsNew = () => {
+    saveLastSeenRelease(LATEST_RELEASE.version);
+    setShowWhatsNew(false);
   };
 
   const handleSignOut = async () => {
@@ -497,6 +535,7 @@ export function App() {
     splitId: SplitId
   ) => {
     markOnboarded();
+    saveLastSeenRelease(LATEST_RELEASE.version);
     setShowOnboarding(false);
     commitSettings({
       ...settings,
@@ -515,6 +554,11 @@ export function App() {
   const handleStartWorkout = (workout: Workout) => {
     handleChangeDraft(workout);
     setIsWorkoutFullscreen(true);
+  };
+
+  const handleRepeatWorkout = (source: Workout) => {
+    const next = buildRepeatWorkout(source, workouts, settings, customExercises);
+    handleStartWorkout(next);
   };
 
   const handleFinishWorkout = (finalWorkout: Workout) => {
@@ -621,6 +665,33 @@ export function App() {
         </div>
       </header>
 
+      {updateAvailable && !updateDismissed && (
+        <div className="max-w-xl w-full mx-auto px-4 pt-3">
+          <div className="rounded-xl bg-[var(--accent-soft)] border border-[var(--accent)]/40 px-3 py-2 text-xs font-medium flex items-center justify-between gap-2">
+            <span className="flex items-center gap-1.5 text-[var(--text-primary)] truncate">
+              <Sparkles className="h-3.5 w-3.5 text-[var(--accent)] shrink-0" />
+              New Foundry update ready
+            </span>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                onClick={() => void pwaUpdaterRef.current?.applyUpdate()}
+                className="px-2.5 py-1 rounded-lg bg-[var(--accent)] text-white font-bold flex items-center gap-1 active:scale-95"
+              >
+                <RefreshCw className="h-3 w-3" />
+                Refresh
+              </button>
+              <button
+                onClick={() => setUpdateDismissed(true)}
+                className="h-6 w-6 rounded-md flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                aria-label="Dismiss update banner"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {stravaMessage && (
         <div className="max-w-xl w-full mx-auto px-4 pt-3">
           <div className="rounded-xl bg-[#FC4C02]/15 border border-[#FC4C02]/40 px-3 py-2 text-xs font-medium text-[#FC4C02] flex items-center justify-between">
@@ -662,7 +733,9 @@ export function App() {
               units={settings.units}
               customExercises={customExercises}
               stravaConnected={stravaStatus.connected}
+              hasActiveDraft={Boolean(activeDraft)}
               onPostToStrava={handlePostToStrava}
+              onRepeatWorkout={handleRepeatWorkout}
               onUpdateWorkout={handleUpdateWorkout}
               onDeleteWorkout={handleDeleteWorkout}
             />
@@ -701,6 +774,7 @@ export function App() {
               onDisconnectStrava={handleDisconnectStrava}
               onRefreshStravaRuns={handleRefreshStravaRuns}
               onToggleLockScreenNotifications={handleToggleLockScreenNotifications}
+              onOpenWhatsNew={() => setShowWhatsNew(true)}
             />
           )}
         </PullToRefresh>
@@ -711,10 +785,15 @@ export function App() {
           onComplete={handleCompleteOnboarding}
           onGoToSignIn={() => {
             markOnboarded();
+            saveLastSeenRelease(LATEST_RELEASE.version);
             setShowOnboarding(false);
             setTab('settings');
           }}
         />
+      )}
+
+      {showWhatsNew && (!showOnboarding || Boolean(userId)) && (
+        <WhatsNewModal onClose={handleCloseWhatsNew} />
       )}
 
       {activeDraft && !isWorkoutFullscreen && (

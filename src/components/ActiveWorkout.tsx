@@ -9,6 +9,7 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
+  Copy,
   Disc3,
   Link2,
   Minimize2,
@@ -18,6 +19,7 @@ import {
   Plus,
   RefreshCw,
   SkipForward,
+  Square,
   StickyNote,
   Sun,
   Timer,
@@ -29,7 +31,12 @@ import {
 import { buildExerciseMap } from '../data/exercises';
 import { buildWorkoutExercise } from '../engine/generator';
 import { detectSetPR, formatWeightDisplay, getExerciseHistory } from '../engine/progression';
-import { playRestCompleteChime } from '../lib/audio';
+import {
+  playHoldTargetCue,
+  playRestCompleteChime,
+  triggerPrHaptic,
+  triggerSetCheckHaptic,
+} from '../lib/audio';
 import { computeWorkoutVolume, formatDuration, formatRest } from '../lib/format';
 import {
   buildWorkoutNotificationPayload,
@@ -39,6 +46,7 @@ import {
   showActiveWorkoutNotification,
   showRestCompleteNotification,
 } from '../lib/notifications';
+import { loadRestTimer, saveRestTimer } from '../lib/storage';
 import { useWakeLock } from '../lib/wakeLock';
 import type {
   EffortRating,
@@ -77,6 +85,25 @@ interface RestTimerState {
   pausedRemainingSec: number;
 }
 
+interface HoldTimerState {
+  exRowId: string;
+  startedAtMs: number;
+  targetSec: number;
+  targetChimed: boolean;
+}
+
+const TIMED_EXERCISE_IDS = new Set([
+  'weighted_plank',
+  'trap_bar_farmers_carry',
+  'suitcase_carry',
+]);
+
+function isTimedExercise(def?: ExerciseDef): boolean {
+  if (!def) return false;
+  if (TIMED_EXERCISE_IDS.has(def.id)) return true;
+  return /\b(plank|hold|carry|farmer|wall sit|dead hang|l-sit)\b/i.test(def.name);
+}
+
 export function ActiveWorkout({
   workout,
   settings,
@@ -95,7 +122,17 @@ export function ActiveWorkout({
   const [elapsedSec, setElapsedSec] = useState(() =>
     Math.max(0, Math.floor((Date.now() - new Date(workout.startedAt).getTime()) / 1000))
   );
-  const [restTimer, setRestTimer] = useState<RestTimerState | null>(null);
+  const [restTimer, setRestTimer] = useState<RestTimerState | null>(() => {
+    const saved = loadRestTimer(workout.id);
+    if (!saved) return null;
+    return {
+      exerciseName: saved.exerciseName,
+      totalSec: saved.totalSec,
+      endsAtMs: saved.endsAtMs,
+      pausedRemainingSec: saved.pausedRemainingSec,
+    };
+  });
+  const [holdTimer, setHoldTimer] = useState<HoldTimerState | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [expandedCues, setExpandedCues] = useState<Record<string, boolean>>({});
   const [plateModal, setPlateModal] = useState<{ exId: string; weight: number } | null>(null);
@@ -120,6 +157,28 @@ export function ActiveWorkout({
     }, 1000);
     return () => window.clearInterval(id);
   }, [workout.startedAt]);
+
+  // Persist rest timer so accidental refreshes or lock-screen reloads preserve the countdown
+  useEffect(() => {
+    saveRestTimer(restTimer ? { workoutId: workout.id, ...restTimer } : null);
+  }, [workout.id, restTimer]);
+
+  // Inline stopwatch for timed holds (planks, carries)
+  useEffect(() => {
+    if (!holdTimer) return;
+    const tick = () => {
+      const current = Date.now();
+      setNowMs(current);
+      const elapsedHoldSec = Math.floor((current - holdTimer.startedAtMs) / 1000);
+      if (elapsedHoldSec >= holdTimer.targetSec && !holdTimer.targetChimed) {
+        playHoldTargetCue(settings.soundEnabled);
+        setHoldTimer((prev) => (prev ? { ...prev, targetChimed: true } : prev));
+      }
+    };
+    tick();
+    const id = window.setInterval(tick, 250);
+    return () => window.clearInterval(id);
+  }, [holdTimer, settings.soundEnabled]);
 
   // Wall-clock rest timer (survives screen lock / backgrounding on Pixel 10)
   useEffect(() => {
@@ -342,7 +401,12 @@ export function ActiveWorkout({
     });
 
     touchWorkout(nextExercises);
-    if (newPrLabel) setPrBanner(newPrLabel);
+    if (newPrLabel) {
+      setPrBanner(newPrLabel);
+      triggerPrHaptic();
+    } else if (patch.completed === true) {
+      triggerSetCheckHaptic();
+    }
     if (triggerRest) {
       const rest = triggerRest as { name: string; restSec: number };
       const currentNow = Date.now();
@@ -354,6 +418,57 @@ export function ActiveWorkout({
         pausedRemainingSec: rest.restSec,
       });
     }
+  };
+
+  const handleCopyWeightToRemaining = (exRowId: string, weight: number) => {
+    const now = new Date().toISOString();
+    triggerSetCheckHaptic();
+    touchWorkout(
+      workout.exercises.map((ex) =>
+        ex.id === exRowId
+          ? {
+              ...ex,
+              sets: ex.sets.map((s) =>
+                !s.isWarmup && !s.completed ? { ...s, weight, updatedAt: now } : s
+              ),
+              updatedAt: now,
+            }
+          : ex
+      )
+    );
+  };
+
+  const handleStartHoldTimer = (exRowId: string, targetSec: number) => {
+    const now = Date.now();
+    setNowMs(now);
+    triggerSetCheckHaptic();
+    setHoldTimer({
+      exRowId,
+      startedAtMs: now,
+      targetSec: Math.max(5, targetSec),
+      targetChimed: false,
+    });
+  };
+
+  const handleStopAndLogHoldTimer = () => {
+    if (!holdTimer) return;
+    const elapsedHoldSec = Math.max(
+      1,
+      Math.round((Date.now() - holdTimer.startedAtMs) / 1000)
+    );
+    const exRow = workout.exercises.find((e) => e.id === holdTimer.exRowId);
+    const working = exRow?.sets.filter((s) => !s.isWarmup) ?? [];
+    const targetSet =
+      working.find((s) => !s.completed) ?? working[working.length - 1];
+    if (exRow && targetSet) {
+      handleSetChange(
+        exRow.id,
+        targetSet.id,
+        { reps: elapsedHoldSec, completed: true },
+        true
+      );
+    }
+    setHoldTimer(null);
   };
 
   const handleSetEffort = (exRowId: string, effort: EffortRating) => {
@@ -662,6 +777,26 @@ export function ActiveWorkout({
           const workingSets = exRow.sets.filter((s) => !s.isWarmup);
           const firstWorkingWeight = workingSets[0]?.weight ?? settings.barbellWeight;
           const isBodyweightPlus = def.loadType === 'bodyweight_plus';
+          const isTimed = isTimedExercise(def);
+          const nextUncompletedSet = workingSets.find((s) => !s.completed);
+          const holdTargetSec = nextUncompletedSet?.reps || exRow.targetRepMin || 45;
+          const isHoldRunning = holdTimer?.exRowId === exRow.id;
+          const holdElapsedSec = isHoldRunning
+            ? Math.max(0, Math.floor((nowMs - holdTimer.startedAtMs) / 1000))
+            : 0;
+          const completedWorking = workingSets.filter((s) => s.completed);
+          const refWeightSet =
+            completedWorking[completedWorking.length - 1] ?? workingSets[0];
+          const refWeight = refWeightSet?.weight ?? 0;
+          const showCopyWeightBtn =
+            workingSets.length >= 2 &&
+            refWeightSet != null &&
+            workingSets.some(
+              (s) =>
+                !s.completed &&
+                s.id !== refWeightSet.id &&
+                s.weight !== refWeight
+            );
 
           let workingNumber = 0;
 
@@ -820,13 +955,68 @@ export function ActiveWorkout({
                 </div>
               )}
 
+              {isTimed && (
+                <div className="mb-3 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)] px-3 py-2 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs tabular-nums min-w-0">
+                    <Timer
+                      className={`h-3.5 w-3.5 shrink-0 ${
+                        isHoldRunning
+                          ? holdElapsedSec >= holdTimer.targetSec
+                            ? 'text-[var(--emerald)]'
+                            : 'text-[var(--accent)] animate-pulse'
+                          : 'text-[var(--text-muted)]'
+                      }`}
+                    />
+                    {isHoldRunning ? (
+                      <span className="font-bold">
+                        {formatRest(holdElapsedSec)}{' '}
+                        <span className="text-[var(--text-muted)] font-normal">
+                          / {holdTimer.targetSec}s target
+                        </span>
+                      </span>
+                    ) : (
+                      <span className="text-[var(--text-secondary)] truncate">
+                        Hold timer · target {holdTargetSec}s
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {isHoldRunning ? (
+                      <>
+                        <button
+                          onClick={handleStopAndLogHoldTimer}
+                          className="h-7 px-2.5 rounded-lg bg-[var(--emerald)] text-white text-[11px] font-bold flex items-center gap-1 active:scale-95"
+                        >
+                          <Square className="h-2.5 w-2.5 fill-current" />
+                          Log {Math.max(1, holdElapsedSec)}s
+                        </button>
+                        <button
+                          onClick={() => setHoldTimer(null)}
+                          className="h-7 px-2 rounded-lg bg-[var(--bg-surface)] text-[11px] text-[var(--text-secondary)]"
+                        >
+                          Cancel
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        onClick={() => handleStartHoldTimer(exRow.id, holdTargetSec)}
+                        className="h-7 px-2.5 rounded-lg bg-[var(--accent)] text-white text-[11px] font-bold flex items-center gap-1 active:scale-95"
+                      >
+                        <Play className="h-2.5 w-2.5 fill-current" />
+                        Start Hold
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+
               <div className="grid grid-cols-[36px_1fr_82px_60px_48px] gap-2 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)] px-1 mb-1.5">
                 <div>Set</div>
                 <div>Previous</div>
                 <div className="text-center">
                   {isBodyweightPlus ? `+${settings.units}` : settings.units}
                 </div>
-                <div className="text-center">Reps</div>
+                <div className="text-center">{isTimed ? 'Sec' : 'Reps'}</div>
                 <div className="text-center">Done</div>
               </div>
 
@@ -866,13 +1056,36 @@ export function ActiveWorkout({
                         {set.isWarmup ? (
                           <span className="text-[var(--amber)]">Warmup</span>
                         ) : prevSet ? (
-                          `${
-                            isBodyweightPlus
-                              ? prevSet.weight > 0
-                                ? `BW+${prevSet.weight}`
-                                : 'BW'
-                              : prevSet.weight
-                          } × ${prevSet.reps}`
+                          set.completed ? (
+                            <span>
+                              {isBodyweightPlus
+                                ? prevSet.weight > 0
+                                  ? `BW+${prevSet.weight}`
+                                  : 'BW'
+                                : prevSet.weight}{' '}
+                              × {prevSet.reps}
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                triggerSetCheckHaptic();
+                                handleSetChange(exRow.id, set.id, {
+                                  weight: prevSet.weight,
+                                  reps: prevSet.reps,
+                                });
+                              }}
+                              title="Tap to match previous set"
+                              className="text-left hover:text-[var(--accent)] active:scale-95 transition underline decoration-dotted underline-offset-2"
+                            >
+                              {isBodyweightPlus
+                                ? prevSet.weight > 0
+                                  ? `BW+${prevSet.weight}`
+                                  : 'BW'
+                                : prevSet.weight}{' '}
+                              × {prevSet.reps}
+                            </button>
+                          )
                         ) : (
                           '—'
                         )}
@@ -943,13 +1156,24 @@ export function ActiveWorkout({
               </div>
 
               <div className="mt-3 pt-3 border-t border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2">
-                <button
-                  onClick={() => handleAddSet(exRow.id)}
-                  className="h-8 px-2.5 rounded-lg bg-[var(--bg-surface)] text-xs font-medium text-[var(--text-secondary)] flex items-center gap-1 active:scale-95"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  Add Set
-                </button>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    onClick={() => handleAddSet(exRow.id)}
+                    className="h-8 px-2.5 rounded-lg bg-[var(--bg-surface)] text-xs font-medium text-[var(--text-secondary)] flex items-center gap-1 active:scale-95"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    Add Set
+                  </button>
+                  {showCopyWeightBtn && (
+                    <button
+                      onClick={() => handleCopyWeightToRemaining(exRow.id, refWeight)}
+                      className="h-8 px-2.5 rounded-lg bg-[var(--accent-soft)] text-xs font-semibold text-[var(--accent)] flex items-center gap-1 active:scale-95 tabular-nums"
+                    >
+                      <Copy className="h-3 w-3" />
+                      {formatWeightDisplay(refWeight, def.loadType, settings.units)} → rest
+                    </button>
+                  )}
+                </div>
 
                 <div className="flex items-center gap-1">
                   <span className="text-[10px] text-[var(--text-muted)] mr-1">Effort:</span>

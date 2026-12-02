@@ -12,6 +12,7 @@ const KEYS = {
   settings: 'foundry_settings_v1',
   workouts: 'foundry_workouts_v1',
   draft: 'foundry_active_draft_v1',
+  restTimer: 'foundry_rest_timer_v1',
   preferences: 'foundry_exercise_prefs_v1',
   customExercises: 'foundry_custom_exercises_v1',
   stravaRuns: 'foundry_strava_runs_v1',
@@ -21,7 +22,16 @@ const KEYS = {
   customMuscles: 'foundry_custom_muscles_v1',
   ownerUserId: 'foundry_owner_uid_v1',
   onboarded: 'foundry_onboarded_v1',
+  lastSeenRelease: 'foundry_last_seen_release_v1',
 } as const;
+
+export interface PersistedRestTimer {
+  workoutId: string;
+  exerciseName: string;
+  totalSec: number;
+  endsAtMs: number | null;
+  pausedRemainingSec: number;
+}
 
 export type SyncOp =
   | { id: string; type: 'upsert_settings'; payload: UserSettings; enqueuedAt: string }
@@ -85,9 +95,35 @@ export function saveActiveDraft(workout: Workout | null): void {
     } catch {
       // Ignore
     }
+    saveRestTimer(null);
     return;
   }
   writeJson(KEYS.draft, workout);
+}
+
+export function loadRestTimer(
+  workoutId: string,
+  nowMs: number = Date.now()
+): PersistedRestTimer | null {
+  const stored = readJson<PersistedRestTimer | null>(KEYS.restTimer, null);
+  if (!stored || stored.workoutId !== workoutId) return null;
+  if (stored.endsAtMs !== null && stored.endsAtMs <= nowMs) {
+    saveRestTimer(null);
+    return null;
+  }
+  return stored;
+}
+
+export function saveRestTimer(timer: PersistedRestTimer | null): void {
+  if (!timer) {
+    try {
+      localStorage.removeItem(KEYS.restTimer);
+    } catch {
+      // Ignore
+    }
+    return;
+  }
+  writeJson(KEYS.restTimer, timer);
 }
 
 export function loadPreferences(): Record<string, ExercisePreference> {
@@ -194,6 +230,22 @@ export function markOnboarded(): void {
   }
 }
 
+export function loadLastSeenRelease(): string | null {
+  try {
+    return localStorage.getItem(KEYS.lastSeenRelease);
+  } catch {
+    return null;
+  }
+}
+
+export function saveLastSeenRelease(version: string): void {
+  try {
+    localStorage.setItem(KEYS.lastSeenRelease, version);
+  } catch {
+    // Ignore
+  }
+}
+
 /**
  * Returns true if the local cache already belongs to a different signed-in user.
  */
@@ -212,6 +264,7 @@ export function clearLocalUserData(): void {
     KEYS.settings,
     KEYS.workouts,
     KEYS.draft,
+    KEYS.restTimer,
     KEYS.preferences,
     KEYS.customExercises,
     KEYS.stravaRuns,

@@ -6,7 +6,7 @@ import {
   HOME_GYM_EQUIPMENT,
 } from '../../data/splits';
 import type { ExerciseDef, SplitId, UserSettings } from '../../types/workout';
-import { generateWorkout, getSwapCandidates } from '../generator';
+import { buildRepeatWorkout, generateWorkout, getSwapCandidates } from '../generator';
 
 describe('workout generator', () => {
   it('excludes machine and cable exercises in default School Gym profile', () => {
@@ -172,5 +172,51 @@ describe('workout generator', () => {
         expect(def.requiredEquipment).not.toContain('cable');
       }
     }
+  });
+
+  it('repeats a past workout preserving exercise order, supersets, and double-progression targets', () => {
+    const base = generateWorkout({
+      splitId: 'ppl',
+      dayKey: 'push',
+      settings: DEFAULT_SETTINGS,
+      completedWorkouts: [],
+      preferences: {},
+    });
+
+    base.exercises[0].supersetGroup = null;
+    if (base.exercises[1]) base.exercises[1].supersetGroup = 'A';
+    if (base.exercises[2]) base.exercises[2].supersetGroup = 'A';
+
+    const completed = {
+      ...base,
+      completedAt: '2026-12-01T18:00:00.000Z',
+      durationSec: 2700,
+      exercises: base.exercises.map((ex) => ({
+        ...ex,
+        effortRating: 'easy' as const,
+        sets: ex.sets.map((s) => ({
+          ...s,
+          weight: s.isWarmup ? 95 : 135,
+          reps: ex.targetRepMax,
+          completed: true,
+        })),
+      })),
+    };
+
+    const repeated = buildRepeatWorkout(completed, [completed], DEFAULT_SETTINGS);
+    expect(repeated.id).not.toBe(completed.id);
+    expect(repeated.completedAt).toBeNull();
+    expect(repeated.title).toBe(completed.title);
+    expect(repeated.splitId).toBe(completed.splitId);
+    expect(repeated.exercises.map((e) => e.exerciseId)).toEqual(
+      completed.exercises.map((e) => e.exerciseId)
+    );
+    expect(repeated.exercises[1]?.supersetGroup).toBe('A');
+    expect(repeated.exercises[2]?.supersetGroup).toBe('A');
+
+    // After hitting top reps with Easy effort, opener should progress up in weight
+    const firstWorking = repeated.exercises[0].sets.find((s) => !s.isWarmup);
+    expect(firstWorking?.weight).toBeGreaterThan(135);
+    expect(firstWorking?.completed).toBe(false);
   });
 });

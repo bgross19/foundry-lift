@@ -349,3 +349,53 @@ export function getSwapCandidates(
       return score(b) - score(a);
     });
 }
+
+/**
+ * Rebuilds a past workout with its exact exercise lineup and superset pairings,
+ * applying fresh double-progression weights/reps and current gym profile settings.
+ */
+export function buildRepeatWorkout(
+  source: Workout,
+  completedWorkouts: Workout[],
+  settings: UserSettings,
+  customExercises: ExerciseDef[] = []
+): Workout {
+  const now = new Date().toISOString();
+  const exerciseMap = buildExerciseMap(customExercises);
+
+  const orderedSource = [...source.exercises].sort(
+    (a, b) => a.orderIndex - b.orderIndex
+  );
+
+  const exercises: WorkoutExercise[] = [];
+  for (const prevEx of orderedSource) {
+    const def = exerciseMap[prevEx.exerciseId];
+    if (!def) continue;
+    const idx = exercises.length;
+    const rebuilt = buildWorkoutExercise(
+      def,
+      idx,
+      completedWorkouts,
+      settings,
+      idx === 0
+    );
+    rebuilt.supersetGroup = prevEx.supersetGroup;
+    exercises.push(rebuilt);
+  }
+
+  return {
+    id: createId(),
+    splitId: source.splitId,
+    dayKey: source.dayKey,
+    title: source.title,
+    gymProfile: settings.activeGymProfile,
+    startedAt: now,
+    completedAt: null,
+    durationSec: 0,
+    totalVolume: 0,
+    notes: '',
+    cooldownCompleted: false,
+    exercises,
+    updatedAt: now,
+  };
+}
