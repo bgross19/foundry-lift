@@ -1,10 +1,18 @@
-import { useMemo, useState } from 'react';
 import {
-  ArrowDown,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
+} from 'react';
+import {
   ArrowLeftRight,
-  ArrowUp,
   Building2,
   Dumbbell,
+  GripVertical,
   Link2,
   Pin,
   Play,
@@ -16,9 +24,14 @@ import {
 import { buildExerciseMap } from '../data/exercises';
 import { formatGymProfileLabel, MUSCLE_LABELS, SPLITS } from '../data/splits';
 import { calculateMuscleFreshness, recommendNextDay } from '../engine/freshness';
-import { buildWorkoutExercise, generateWorkout } from '../engine/generator';
+import {
+  buildWorkoutExercise,
+  generateWorkout,
+  reorderWorkoutExercises,
+} from '../engine/generator';
 import { formatWeightDisplay } from '../engine/progression';
 import { computeRunningLegFatigue } from '../engine/strava';
+import { triggerHaptic } from '../lib/audio';
 import { formatRest } from '../lib/format';
 import type {
   ExerciseDef,
@@ -110,6 +123,38 @@ export function TrainView({
   );
   const [showCustomModal, setShowCustomModal] = useState(false);
 
+  const [dragId, setDragId] = useState<string | null>(null);
+  const [dragOffsetY, setDragOffsetY] = useState(0);
+  const renderedOffsetYRef = useRef(0);
+  renderedOffsetYRef.current = dragId ? dragOffsetY : 0;
+
+  const itemRefs = useRef<Map<string, HTMLDivElement>>(new Map());
+  const previewWorkoutRef = useRef<Workout>(null as unknown as Workout);
+
+  const gestureRef = useRef<{
+    holdTimer: number | null;
+    pendingId: string | null;
+    pointerId: number | null;
+    startX: number;
+    startY: number;
+    lastClientY: number;
+    activeId: string | null;
+    grabOffsetY: number;
+    cardHeight: number;
+    lastSwapAt: number;
+  }>({
+    holdTimer: null,
+    pendingId: null,
+    pointerId: null,
+    startX: 0,
+    startY: 0,
+    lastClientY: 0,
+    activeId: null,
+    grabOffsetY: 0,
+    cardHeight: 72,
+    lastSwapAt: 0,
+  });
+
   const activeDay =
     split.days.find((d) => d.key === selectedDayKey) ?? recommendedDay;
 
@@ -140,6 +185,7 @@ export function TrainView({
   ]);
 
   const previewWorkout = editedPreview ?? generatedWorkout;
+  previewWorkoutRef.current = previewWorkout;
 
   const handleRegenerate = () => {
     setEditedPreview(null);
@@ -161,16 +207,185 @@ export function TrainView({
     }
   };
 
-  const handleMovePreview = (index: number, direction: -1 | 1) => {
-    const targetIdx = index + direction;
-    if (targetIdx < 0 || targetIdx >= previewWorkout.exercises.length) return;
-    const copy = [...previewWorkout.exercises];
-    const [moved] = copy.splice(index, 1);
-    copy.splice(targetIdx, 0, moved);
+  const reorderByIndex = useCallback((fromIndex: number, toIndex: number) => {
+    const base = previewWorkoutRef.current;
+    const nextExercises = reorderWorkoutExercises(base.exercises, fromIndex, toIndex);
+    if (nextExercises === base.exercises) return false;
     setEditedPreview({
-      ...previewWorkout,
-      exercises: copy.map((e, i) => ({ ...e, orderIndex: i })),
+      ...base,
+      exercises: nextExercises,
     });
+    return true;
+  }, []);
+
+  const syncDraggedOffset = useCallback((id: string, clientY: number) => {
+    const el = itemRefs.current.get(id);
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const untransformedTop = rect.top - renderedOffsetYRef.current;
+    const nextOffset = clientY - gestureRef.current.grabOffsetY - untransformedTop;
+    renderedOffsetYRef.current = nextOffset;
+    setDragOffsetY(nextOffset);
+  }, []);
+
+  const endDrag = useCallback(() => {
+    const g = gestureRef.current;
+    if (g.holdTimer !== null) {
+      window.clearTimeout(g.holdTimer);
+      g.holdTimer = null;
+    }
+    g.pendingId = null;
+    g.pointerId = null;
+    if (g.activeId) {
+      g.activeId = null;
+      renderedOffsetYRef.current = 0;
+      setDragId(null);
+      setDragOffsetY(0);
+    }
+  }, []);
+
+  const activateDrag = useCallback((id: string, clientY: number) => {
+    const el = itemRefs.current.get(id);
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const g = gestureRef.current;
+    g.holdTimer = null;
+    g.pendingId = null;
+    g.activeId = id;
+    g.grabOffsetY = clientY - rect.top;
+    g.cardHeight = rect.height;
+    g.lastClientY = clientY;
+    renderedOffsetYRef.current = 0;
+    triggerHaptic(30);
+    setDragId(id);
+    setDragOffsetY(0);
+  }, []);
+
+  // Keep dragged card glued under the pointer right after DOM swaps
+  useLayoutEffect(() => {
+    if (!dragId) return;
+    syncDraggedOffset(dragId, gestureRef.current.lastClientY);
+  }, [dragId, previewWorkout.exercises, syncDraggedOffset]);
+
+  // Global pointer & touch-scroll lock listeners during hold/drag
+  useEffect(() => {
+    const onPointerMove = (e: PointerEvent) => {
+      const g = gestureRef.current;
+      if (g.pointerId !== null && e.pointerId !== g.pointerId) return;
+
+      if (g.pendingId && !g.activeId) {
+        const dx = Math.abs(e.clientX - g.startX);
+        const dy = Math.abs(e.clientY - g.startY);
+        if (dx > 10 || dy > 10) {
+          endDrag();
+        }
+        return;
+      }
+
+      if (!g.activeId) return;
+      g.lastClientY = e.clientY;
+      syncDraggedOffset(g.activeId, e.clientY);
+
+      if (e.clientY < 90) {
+        window.scrollBy(0, -10);
+      } else if (e.clientY > window.innerHeight - 110) {
+        window.scrollBy(0, 10);
+      }
+
+      const now = Date.now();
+      if (now - g.lastSwapAt < 70) return;
+
+      const exercises = previewWorkoutRef.current.exercises;
+      const activeIdx = exercises.findIndex((ex) => ex.id === g.activeId);
+      if (activeIdx === -1) return;
+
+      const dragCenterY = e.clientY - g.grabOffsetY + g.cardHeight / 2;
+
+      if (activeIdx > 0) {
+        const prevEl = itemRefs.current.get(exercises[activeIdx - 1].id);
+        if (prevEl) {
+          const prevRect = prevEl.getBoundingClientRect();
+          if (dragCenterY < prevRect.top + prevRect.height * 0.52) {
+            if (reorderByIndex(activeIdx, activeIdx - 1)) {
+              g.lastSwapAt = now;
+              triggerHaptic(12);
+              return;
+            }
+          }
+        }
+      }
+
+      if (activeIdx < exercises.length - 1) {
+        const nextEl = itemRefs.current.get(exercises[activeIdx + 1].id);
+        if (nextEl) {
+          const nextRect = nextEl.getBoundingClientRect();
+          if (dragCenterY > nextRect.top + nextRect.height * 0.48) {
+            if (reorderByIndex(activeIdx, activeIdx + 1)) {
+              g.lastSwapAt = now;
+              triggerHaptic(12);
+            }
+          }
+        }
+      }
+    };
+
+    const onPointerUpOrCancel = () => {
+      endDrag();
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      if (gestureRef.current.activeId && e.cancelable) {
+        e.preventDefault();
+      }
+    };
+
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', onPointerUpOrCancel);
+    window.addEventListener('pointercancel', onPointerUpOrCancel);
+    window.addEventListener('touchmove', onTouchMove, { passive: false });
+    return () => {
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerUpOrCancel);
+      window.removeEventListener('pointercancel', onPointerUpOrCancel);
+      window.removeEventListener('touchmove', onTouchMove);
+    };
+  }, [endDrag, reorderByIndex, syncDraggedOffset]);
+
+  const startCardHold = (exId: string, e: ReactPointerEvent, immediate: boolean) => {
+    if (previewWorkout.exercises.length <= 1) return;
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    if (!immediate && (e.target as HTMLElement | null)?.closest('button')) return;
+
+    const g = gestureRef.current;
+    endDrag();
+    g.pointerId = e.pointerId;
+    g.startX = e.clientX;
+    g.startY = e.clientY;
+    g.lastClientY = e.clientY;
+
+    if (immediate) {
+      e.stopPropagation();
+      activateDrag(exId, e.clientY);
+      return;
+    }
+
+    g.pendingId = exId;
+    g.holdTimer = window.setTimeout(() => {
+      activateDrag(exId, g.lastClientY);
+    }, 260);
+  };
+
+  const handleGripKeyDown = (idx: number, e: ReactKeyboardEvent) => {
+    if (e.key === 'ArrowUp' && idx > 0) {
+      e.preventDefault();
+      reorderByIndex(idx, idx - 1);
+    } else if (
+      e.key === 'ArrowDown' &&
+      idx < previewWorkout.exercises.length - 1
+    ) {
+      e.preventDefault();
+      reorderByIndex(idx, idx + 1);
+    }
   };
 
   const handleSwapOrAdd = (selected: ExerciseDef) => {
@@ -463,15 +678,25 @@ export function TrainView({
       </div>
 
       {/* Generated Workout List */}
-      <div className="space-y-2.5">
+      <div
+        data-no-ptr={dragId ? 'true' : undefined}
+        className={`space-y-2.5 ${dragId ? 'select-none' : ''}`}
+      >
         <div className="flex items-center justify-between px-1">
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)] flex items-center gap-1.5">
-            <Sparkles className="h-3.5 w-3.5 text-[var(--accent)]" />
-            Today’s Lineup (Compounds → Isolations)
-          </h3>
+          <div>
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)] flex items-center gap-1.5">
+              <Sparkles className="h-3.5 w-3.5 text-[var(--accent)]" />
+              Today’s Lineup (Compounds → Isolations)
+            </h3>
+            {previewWorkout.exercises.length > 1 && (
+              <p className="text-[10px] text-[var(--text-muted)] mt-0.5 pl-5">
+                Hold &amp; drag any lift (or grip handle) to reorder
+              </p>
+            )}
+          </div>
           <button
             onClick={() => setSwapModal({ mode: 'add' })}
-            className="text-xs font-semibold text-[var(--accent)] flex items-center gap-1"
+            className="text-xs font-semibold text-[var(--accent)] flex items-center gap-1 shrink-0"
           >
             <Plus className="h-3.5 w-3.5" />
             Add Lift
@@ -484,73 +709,95 @@ export function TrainView({
           const workingSets = exRow.sets.filter((s) => !s.isWarmup);
           const firstWorking = workingSets[0];
           const isPinned = Boolean(preferences[exRow.exerciseId]?.pinned);
+          const isDragging = dragId === exRow.id;
 
           return (
             <div
               key={exRow.id}
-              className={`rounded-2xl border bg-[var(--bg-card)] p-3.5 flex items-center justify-between gap-2 ${
+              ref={(el) => {
+                if (el) itemRefs.current.set(exRow.id, el);
+                else itemRefs.current.delete(exRow.id);
+              }}
+              onPointerDown={(e) => startCardHold(exRow.id, e, false)}
+              onContextMenu={(e) => {
+                if (gestureRef.current.pendingId || gestureRef.current.activeId) {
+                  e.preventDefault();
+                }
+              }}
+              style={
+                isDragging
+                  ? { transform: `translate3d(0, ${dragOffsetY}px, 0) scale(1.02)` }
+                  : undefined
+              }
+              className={`rounded-2xl border bg-[var(--bg-card)] p-3.5 flex items-center justify-between gap-2 transition-shadow select-none ${
                 exRow.supersetGroup
                   ? 'border-l-4 border-l-[var(--blue)] border-[var(--border-subtle)]'
                   : 'border-[var(--border-subtle)]'
+              } ${
+                isDragging
+                  ? 'relative z-20 shadow-2xl border-[var(--accent)] ring-2 ring-[var(--accent)]/35 cursor-grabbing'
+                  : ''
               }`}
             >
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-1.5 mb-1">
-                  {exRow.supersetGroup && (
-                    <span className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-[var(--blue-soft)] text-[var(--blue)] flex items-center gap-1">
-                      <Link2 className="h-2.5 w-2.5" />
-                      SS {exRow.supersetGroup}
-                    </span>
-                  )}
-                  <span
-                    className={`text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded ${
-                      def.category === 'compound'
-                        ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
-                        : 'bg-[var(--bg-surface)] text-[var(--text-secondary)]'
+              <div className="flex items-center gap-2 min-w-0">
+                {previewWorkout.exercises.length > 1 && (
+                  <button
+                    type="button"
+                    data-no-ptr="true"
+                    onPointerDown={(e) => startCardHold(exRow.id, e, true)}
+                    onKeyDown={(e) => handleGripKeyDown(idx, e)}
+                    className={`h-10 w-6 -ml-1 rounded-lg flex items-center justify-center shrink-0 touch-none ${
+                      isDragging
+                        ? 'text-[var(--accent)] cursor-grabbing'
+                        : 'text-[var(--text-muted)] hover:text-[var(--text-secondary)] cursor-grab'
                     }`}
+                    aria-label={`Reorder ${def.name}`}
+                    title="Hold & drag (or use Arrow Up/Down keys)"
                   >
-                    {def.category}
-                  </span>
-                  <span className="text-[11px] text-[var(--text-muted)] tabular-nums">
-                    {workingSets.length} × {exRow.targetRepMin}–{exRow.targetRepMax} ·{' '}
-                    {formatRest(exRow.restSec)}
-                  </span>
-                </div>
+                    <GripVertical className="h-4 w-4" />
+                  </button>
+                )}
 
-                <div className="font-semibold text-sm truncate">{def.name}</div>
-                <div className="text-xs text-[var(--text-secondary)] tabular-nums mt-0.5 flex items-center gap-2">
-                  <span className="inline-flex items-center gap-1">
-                    <Dumbbell className="h-3 w-3 text-[var(--text-muted)]" />
-                    Target:{' '}
-                    {formatWeightDisplay(
-                      firstWorking?.weight ?? 0,
-                      def.loadType,
-                      settings.units
-                    )}{' '}
-                    × {firstWorking?.reps ?? exRow.targetRepMin}
-                  </span>
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-1.5 mb-1">
+                    {exRow.supersetGroup && (
+                      <span className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-[var(--blue-soft)] text-[var(--blue)] flex items-center gap-1">
+                        <Link2 className="h-2.5 w-2.5" />
+                        SS {exRow.supersetGroup}
+                      </span>
+                    )}
+                    <span
+                      className={`text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded ${
+                        def.category === 'compound'
+                          ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                          : 'bg-[var(--bg-surface)] text-[var(--text-secondary)]'
+                      }`}
+                    >
+                      {def.category}
+                    </span>
+                    <span className="text-[11px] text-[var(--text-muted)] tabular-nums">
+                      {workingSets.length} × {exRow.targetRepMin}–{exRow.targetRepMax} ·{' '}
+                      {formatRest(exRow.restSec)}
+                    </span>
+                  </div>
+
+                  <div className="font-semibold text-sm truncate">{def.name}</div>
+                  <div className="text-xs text-[var(--text-secondary)] tabular-nums mt-0.5 flex items-center gap-2">
+                    <span className="inline-flex items-center gap-1">
+                      <Dumbbell className="h-3 w-3 text-[var(--text-muted)]" />
+                      Target:{' '}
+                      {formatWeightDisplay(
+                        firstWorking?.weight ?? 0,
+                        def.loadType,
+                        settings.units
+                      )}{' '}
+                      × {firstWorking?.reps ?? exRow.targetRepMin}
+                    </span>
+                  </div>
                 </div>
               </div>
 
               <div className="flex items-center gap-1 shrink-0">
-                <div className="flex flex-col gap-0.5 mr-0.5">
-                  <button
-                    onClick={() => handleMovePreview(idx, -1)}
-                    disabled={idx === 0}
-                    className="h-4.5 w-6 rounded bg-[var(--bg-surface)] text-[var(--text-secondary)] flex items-center justify-center disabled:opacity-25"
-                    aria-label="Move up"
-                  >
-                    <ArrowUp className="h-3 w-3" />
-                  </button>
-                  <button
-                    onClick={() => handleMovePreview(idx, 1)}
-                    disabled={idx === previewWorkout.exercises.length - 1}
-                    className="h-4.5 w-6 rounded bg-[var(--bg-surface)] text-[var(--text-secondary)] flex items-center justify-center disabled:opacity-25"
-                    aria-label="Move down"
-                  >
-                    <ArrowDown className="h-3 w-3" />
-                  </button>
-                </div>
                 <button
                   onClick={() =>
                     onUpdatePreference(exRow.exerciseId, { pinned: !isPinned })

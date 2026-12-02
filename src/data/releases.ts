@@ -10,6 +10,15 @@ export interface ReleaseNote {
  */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '2.4.1',
+    date: '2026-12-02',
+    title: 'Hold-and-Drag Lineup Reordering',
+    highlights: [
+      'Hold and drag any lift card (or grab its left grip handle) on Today’s Lineup to reorder exercises smoothly with haptic feedback.',
+      'Removed the cramped up/down arrow buttons for cleaner spacing around exercise names and target weights.',
+    ],
+  },
+  {
     version: '2.4.0',
     date: '2026-12-02',
     title: 'Structured Strava Exports & Gym Polish',
