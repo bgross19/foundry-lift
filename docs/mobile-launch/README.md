@@ -20,24 +20,16 @@ The following App Store & Play Store requirements are already implemented in Fou
 
 ---
 
-## Phase 2: Wrap Foundry with Capacitor
-Run from `/Users/bgross/Projects/foundry-lift`:
+## Phase 2: Wrap Foundry with Capacitor (JS/Config Already Wired)
+`capacitor.config.ts`, `@capacitor/core`, `@capacitor/cli`, `CAPACITOR_BUILD=true` support in `vite.config.ts`, `npm run build:mobile`, and `npm run cap:sync` are already configured in the repo.
+
+Once **Xcode** and/or **Android Studio** are installed on your Mac, add the native project folders and sync:
 
 ```bash
-npm install @capacitor/core @capacitor/cli @capacitor/ios @capacitor/android
-npx cap init Foundry com.foundrylift.app --web-dir dist
+npm install @capacitor/ios @capacitor/android
 npx cap add ios
 npx cap add android
-```
-
-### Build Configuration (`vite.config.ts`)
-Keep `base: '/foundry-lift/'` for GitHub Pages PWA builds, and switch to `base: './'` when building native Capacitor bundles (e.g. via `CAPACITOR_BUILD=true`):
-```ts
-base: process.env.CAPACITOR_BUILD ? './' : '/foundry-lift/',
-```
-Sync native builds anytime with:
-```bash
-CAPACITOR_BUILD=true npm run build && npx cap sync
+npm run cap:sync
 ```
 
 ### Native Icons & Splash Screens
@@ -49,16 +41,16 @@ npx capacitor-assets generate --iconBackgroundColor '#F4F6FA' --splashBackground
 
 ---
 
-## Phase 3: Native Capacitor Plugins (Drop-In Replacements)
-Each web API below already lives behind a clean module boundary so adding Capacitor native calls takes minimal changes while preserving web PWA fallbacks:
+## Phase 3: Native Capacitor Plugins (Wired in Source Code)
+Each module below is already implemented with automatic native Capacitor detection and clean web PWA fallbacks:
 
-| Capability | Existing File | Capacitor Plugin | Notes |
+| Capability | Existing File | Capacitor Plugin | Status |
 |---|---|---|---|
-| **Lock-Screen Rest Timers** | `src/lib/notifications.ts` | `@capacitor/local-notifications` | Enables reliable iOS & Android scheduled notifications at `endsAtMs` even when backgrounded |
-| **Tactile Haptics** | `src/lib/audio.ts` | `@capacitor/haptics` | Uses iPhone Taptic Engine cleanly where `navigator.vibrate` is unavailable |
-| **Keep Screen Awake** | `src/lib/wakeLock.ts` | `@capacitor-community/keep-awake` | Prevents screen dim reliably inside iOS/Android WebViews |
-| **Share `.fit` / CSV / JSON** | `src/views/HistoryView.tsx`, `src/lib/format.ts` | `@capacitor/filesystem` + `@capacitor/share` | Writes temporary export file and opens native OS Share Sheet |
-| **Strava OAuth & Password Reset** | `src/App.tsx`, `src/lib/stravaClient.ts` | `@capacitor/browser` + `@capacitor/app` | Opens Strava OAuth in `ASWebAuthenticationSession` / Chrome Custom Tab and handles `foundrylift://auth-callback` deep links |
+| **Lock-Screen Rest Timers** | `src/lib/notifications.ts` | `@capacitor/local-notifications` | Wired |
+| **Tactile Haptics** | `src/lib/audio.ts` | `@capacitor/haptics` | Wired |
+| **Keep Screen Awake** | `src/lib/wakeLock.ts` | Web Screen Wake Lock (or `@capacitor-community/keep-awake`) | Web fallback active |
+| **Share `.fit` / CSV / JSON** | `src/lib/format.ts` | `@capacitor/filesystem` + `@capacitor/share` | Wired |
+| **Strava OAuth Deep Links** | `src/App.tsx`, `src/lib/nativePlatform.ts` | `@capacitor/browser` + `@capacitor/app` | Wired |
 
 ---
 

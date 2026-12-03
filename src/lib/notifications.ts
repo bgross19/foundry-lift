@@ -1,9 +1,13 @@
 import { formatWeightDisplay } from '../engine/progression';
 import type { ExerciseDef, Units, Workout } from '../types/workout';
 import { formatDuration, formatRest } from './format';
+import { isNativePlatform } from './nativePlatform';
 
 export const ACTIVE_WORKOUT_TAG = 'foundry-active-workout';
 export const REST_COMPLETE_TAG = 'foundry-rest-done';
+const NATIVE_ACTIVE_ID = 4101;
+const NATIVE_REST_DONE_ID = 4102;
+let nativeNotifPermission: NotificationPermission = 'granted';
 
 export interface NotificationActionItem {
   action: string;
@@ -21,15 +25,27 @@ export interface WorkoutNotificationPayload {
 }
 
 export function isNotificationSupported(): boolean {
+  if (isNativePlatform()) return true;
   return typeof window !== 'undefined' && 'Notification' in window;
 }
 
 export function getNotificationPermission(): NotificationPermission | 'unsupported' {
+  if (isNativePlatform()) return nativeNotifPermission;
   if (!isNotificationSupported()) return 'unsupported';
   return Notification.permission;
 }
 
 export async function requestNotificationPermission(): Promise<NotificationPermission | 'unsupported'> {
+  if (isNativePlatform()) {
+    try {
+      const { LocalNotifications } = await import('@capacitor/local-notifications');
+      const res = await LocalNotifications.requestPermissions();
+      nativeNotifPermission = res.display === 'granted' ? 'granted' : 'denied';
+      return nativeNotifPermission;
+    } catch {
+      return 'denied';
+    }
+  }
   if (!isNotificationSupported()) return 'unsupported';
   if (Notification.permission === 'granted') return 'granted';
   try {
@@ -140,6 +156,26 @@ async function getSwRegistration(): Promise<ServiceWorkerRegistration | null> {
 export async function showActiveWorkoutNotification(
   payload: WorkoutNotificationPayload
 ): Promise<void> {
+  if (isNativePlatform()) {
+    if (nativeNotifPermission !== 'granted') return;
+    try {
+      const { LocalNotifications } = await import('@capacitor/local-notifications');
+      await LocalNotifications.schedule({
+        notifications: [
+          {
+            id: NATIVE_ACTIVE_ID,
+            title: payload.title,
+            body: payload.body,
+            ongoing: true,
+          },
+        ],
+      });
+    } catch {
+      // Ignore native schedule errors
+    }
+    return;
+  }
+
   if (getNotificationPermission() !== 'granted') return;
   const reg = await getSwRegistration();
   if (!reg) return;
@@ -163,13 +199,32 @@ export async function showRestCompleteNotification(
   nextExerciseName: string | null,
   nextSetSummary: string | null
 ): Promise<void> {
-  if (getNotificationPermission() !== 'granted') return;
-  const reg = await getSwRegistration();
-  if (!reg) return;
-
   const body = nextExerciseName
     ? `Up next: ${nextExerciseName}${nextSetSummary ? ` (${nextSetSummary})` : ''}`
     : 'Rest complete — time for your next set';
+
+  if (isNativePlatform()) {
+    if (nativeNotifPermission !== 'granted') return;
+    try {
+      const { LocalNotifications } = await import('@capacitor/local-notifications');
+      await LocalNotifications.schedule({
+        notifications: [
+          {
+            id: NATIVE_REST_DONE_ID,
+            title: 'Rest Complete — Lift!',
+            body,
+          },
+        ],
+      });
+    } catch {
+      // Ignore native schedule errors
+    }
+    return;
+  }
+
+  if (getNotificationPermission() !== 'granted') return;
+  const reg = await getSwRegistration();
+  if (!reg) return;
 
   const options = {
     body,
@@ -187,6 +242,18 @@ export async function showRestCompleteNotification(
 }
 
 export async function clearWorkoutNotifications(): Promise<void> {
+  if (isNativePlatform()) {
+    try {
+      const { LocalNotifications } = await import('@capacitor/local-notifications');
+      await LocalNotifications.cancel({
+        notifications: [{ id: NATIVE_ACTIVE_ID }, { id: NATIVE_REST_DONE_ID }],
+      });
+    } catch {
+      // Ignore native cancel errors
+    }
+    return;
+  }
+
   const reg = await getSwRegistration();
   if (!reg) return;
   try {
@@ -202,6 +269,24 @@ export async function clearWorkoutNotifications(): Promise<void> {
 }
 
 export async function sendTestLockScreenNotification(): Promise<void> {
+  if (isNativePlatform()) {
+    try {
+      const { LocalNotifications } = await import('@capacitor/local-notifications');
+      await LocalNotifications.schedule({
+        notifications: [
+          {
+            id: NATIVE_ACTIVE_ID,
+            title: 'Foundry Lock-Screen Ready',
+            body: 'Rest timers and next-set targets will appear during workouts.',
+          },
+        ],
+      });
+    } catch {
+      // Ignore native schedule errors
+    }
+    return;
+  }
+
   if (getNotificationPermission() !== 'granted') return;
   const reg = await getSwRegistration();
   if (!reg) return;

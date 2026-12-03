@@ -234,6 +234,7 @@ async function applyOpToCloud(userId: string, op: SyncOp): Promise<void> {
       strength_day_key: pw.strengthDayKey ?? null,
       completed_workout_id: pw.completedWorkoutId ?? null,
       completed_strava_activity_id: pw.completedStravaActivityId ?? null,
+      intervals_event_id: pw.intervalsEventId ?? null,
       coach_id: pw.coachId ?? null,
       group_id: pw.groupId ?? null,
       coach_comment: pw.coachComment ?? '',
@@ -649,6 +650,8 @@ export async function pullAndMergeCloud(userId: string): Promise<{
         row.completed_strava_activity_id != null
           ? Number(row.completed_strava_activity_id)
           : null,
+      intervalsEventId:
+        row.intervals_event_id != null ? Number(row.intervals_event_id) : null,
       coachId: row.coach_id ?? null,
       groupId: row.group_id ?? null,
       coachComment: row.coach_comment ?? '',

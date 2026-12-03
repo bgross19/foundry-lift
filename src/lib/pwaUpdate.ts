@@ -1,4 +1,5 @@
 import { registerSW } from 'virtual:pwa-register';
+import { isNativePlatform } from './nativePlatform';
 
 export interface PwaUpdaterControls {
   checkForUpdate: () => Promise<void>;
@@ -10,6 +11,12 @@ export interface PwaUpdaterControls {
  * refresh banner whenever a new deploy lands on GitHub Pages.
  */
 export function initPwaUpdater(onUpdateAvailable: () => void): PwaUpdaterControls {
+  if (isNativePlatform()) {
+    return {
+      checkForUpdate: async () => {},
+      applyUpdate: async () => {},
+    };
+  }
   let registrationRef: ServiceWorkerRegistration | undefined;
   let lastCheckedMs = 0;
 

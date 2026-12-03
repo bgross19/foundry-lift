@@ -1,5 +1,5 @@
 import { DEFAULT_SETTINGS, normalizeSplitId } from '../data/splits';
-import type { PlannedWorkout } from '../types/running';
+import type { IntervalsStatus, PlannedWorkout } from '../types/running';
 import type {
   ExerciseDef,
   ExercisePreference,
@@ -18,6 +18,7 @@ const KEYS = {
   customExercises: 'foundry_custom_exercises_v1',
   stravaRuns: 'foundry_strava_runs_v1',
   stravaStatus: 'foundry_strava_status_v1',
+  intervalsStatus: 'foundry_intervals_status_v1',
   queue: 'foundry_sync_queue_v1',
   lastSynced: 'foundry_last_synced_v1',
   customMuscles: 'foundry_custom_muscles_v1',
@@ -208,6 +209,21 @@ export function saveStravaStatus(status: StravaStatus): void {
   writeJson(KEYS.stravaStatus, status);
 }
 
+export function loadIntervalsStatus(): IntervalsStatus {
+  return readJson<IntervalsStatus>(KEYS.intervalsStatus, {
+    connected: false,
+    athleteId: null,
+    athleteName: null,
+    authMode: null,
+    oauthConfigured: false,
+    connectedAt: null,
+  });
+}
+
+export function saveIntervalsStatus(status: IntervalsStatus): void {
+  writeJson(KEYS.intervalsStatus, status);
+}
+
 export function loadPlannedWorkouts(): PlannedWorkout[] {
   return readJson<PlannedWorkout[]>(KEYS.plannedWorkouts, []);
 }
@@ -288,6 +304,7 @@ export function clearLocalUserData(): void {
     KEYS.customExercises,
     KEYS.stravaRuns,
     KEYS.stravaStatus,
+    KEYS.intervalsStatus,
     KEYS.queue,
     KEYS.lastSynced,
     KEYS.customMuscles,

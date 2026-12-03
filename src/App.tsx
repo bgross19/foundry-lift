@@ -24,6 +24,18 @@ import { buildRepeatWorkout } from './engine/generator';
 import { deleteCurrentAccount } from './lib/accountClient';
 import { fetchCoachLinks } from './lib/coachClient';
 import {
+  connectIntervalsApiKey,
+  disconnectIntervals,
+  fetchIntervalsStatus,
+  pushPlannedRunToIntervals,
+} from './lib/intervalsClient';
+import {
+  closeExternalAuthBrowser,
+  isNativePlatform,
+  openExternalAuthUrl,
+  registerNativeDeepLinkHandler,
+} from './lib/nativePlatform';
+import {
   clearWorkoutNotifications,
   requestNotificationPermission,
 } from './lib/notifications';
@@ -34,6 +46,7 @@ import {
   loadActiveDraft,
   loadCustomExercises,
   loadCustomMuscles,
+  loadIntervalsStatus,
   loadLastSeenRelease,
   loadLastSyncedAt,
   loadOwnerUserId,
@@ -48,6 +61,7 @@ import {
   saveActiveDraft,
   saveCustomExercises,
   saveCustomMuscles,
+  saveIntervalsStatus,
   saveLastSeenRelease,
   saveOwnerUserId,
   savePlannedWorkouts,
@@ -75,6 +89,7 @@ import {
 } from './lib/sync';
 import type { CoachAthleteLink } from './types/coach';
 import type {
+  IntervalsStatus,
   PlannedWorkout,
   RunDistanceUnit,
   RunningPaceProfile,
@@ -122,6 +137,9 @@ export function App() {
   const [requestedTrainDayKey, setRequestedTrainDayKey] = useState<string | null>(null);
   const [stravaStatus, setStravaStatus] = useState<StravaStatus>(() => loadStravaStatus());
   const [stravaRuns, setStravaRuns] = useState<StravaRunSummary[]>(() => loadStravaRuns());
+  const [intervalsStatus, setIntervalsStatus] = useState<IntervalsStatus>(() =>
+    loadIntervalsStatus()
+  );
   const [stravaMessage, setStravaMessage] = useState<string | null>(null);
 
   const [activeDraft, setActiveDraft] = useState<Workout | null>(() => loadActiveDraft());
@@ -185,6 +203,14 @@ export function App() {
       connectedAt: null,
     });
     setStravaRuns([]);
+    setIntervalsStatus({
+      connected: false,
+      athleteId: null,
+      athleteName: null,
+      authMode: null,
+      oauthConfigured: false,
+      connectedAt: null,
+    });
     setPendingSyncCount(0);
     setLastSyncedAt(null);
   }, []);
@@ -222,6 +248,17 @@ export function App() {
       setAthleteCoachLinks(res.asAthlete);
     } catch {
       // Non-fatal offline/no-coach state
+    }
+  }, []);
+
+  const refreshIntervalsData = useCallback(async (uid: string | null) => {
+    if (!uid || (typeof navigator !== 'undefined' && !navigator.onLine)) return;
+    try {
+      const st = await fetchIntervalsStatus();
+      setIntervalsStatus(st);
+      saveIntervalsStatus(st);
+    } catch {
+      // Non-fatal offline / unconfigured state
     }
   }, []);
 
@@ -266,6 +303,9 @@ export function App() {
           setPlannedWorkouts(merged.plannedWorkouts);
           refreshStravaData(uid, merged.settings.runnerFeaturesEnabled);
           void loadAthleteCoachLinks(uid);
+          if (merged.settings.runnerFeaturesEnabled) {
+            void refreshIntervalsData(uid);
+          }
         } else {
           const res = await flushSyncQueue(uid);
           if (res.error) throw new Error(res.error);
@@ -278,7 +318,7 @@ export function App() {
         setSyncStatus('error');
       }
     },
-    [refreshStravaData, loadAthleteCoachLinks]
+    [refreshStravaData, loadAthleteCoachLinks, refreshIntervalsData]
   );
 
   // Supabase Auth listener
@@ -324,24 +364,28 @@ export function App() {
     return () => sub.subscription.unsubscribe();
   }, [runSync, resetLocalReactState]);
 
-  // Handle Strava OAuth callback (?code=...&state=foundry_strava) once signed in
-  useEffect(() => {
-    if (!userId) return;
-    const params = new URLSearchParams(window.location.search);
+  // Handle Strava OAuth callback (?code=...&state=foundry_strava) via web URL or native deep link
+  const processStravaOAuthParams = useCallback((params: URLSearchParams, cleanBrowserHistory: boolean) => {
     const code = params.get('code');
     const state = params.get('state');
     const scope = params.get('scope') ?? undefined;
     const oauthErr = params.get('error');
 
     if (oauthErr && state === 'foundry_strava') {
-      window.history.replaceState({}, '', window.location.pathname);
+      if (cleanBrowserHistory) {
+        window.history.replaceState({}, '', window.location.pathname);
+      }
+      void closeExternalAuthBrowser();
       setStravaMessage(`Strava authorization canceled (${oauthErr}).`);
       setTab('settings');
       return;
     }
 
     if (code && state === 'foundry_strava') {
-      window.history.replaceState({}, '', window.location.pathname);
+      if (cleanBrowserHistory) {
+        window.history.replaceState({}, '', window.location.pathname);
+      }
+      void closeExternalAuthBrowser();
       setTab('settings');
       exchangeStravaCode(code, scope)
         .then(async (status) => {
@@ -360,7 +404,20 @@ export function App() {
           );
         });
     }
-  }, [userId]);
+  }, []);
+
+  useEffect(() => {
+    if (!userId) return;
+    processStravaOAuthParams(new URLSearchParams(window.location.search), true);
+    return registerNativeDeepLinkHandler((incomingUrl) => {
+      try {
+        const parsed = new URL(incomingUrl);
+        processStravaOAuthParams(parsed.searchParams, false);
+      } catch {
+        // Ignore malformed deep links
+      }
+    });
+  }, [userId, processStravaOAuthParams]);
 
   useEffect(() => {
     const onOnline = () => runSync(userId, false);
@@ -494,9 +551,11 @@ export function App() {
   };
 
   const handleConnectStrava = async () => {
-    const redirectUri = `${window.location.origin}${window.location.pathname}`;
+    const redirectUri = isNativePlatform()
+      ? 'foundrylift://auth-callback'
+      : `${window.location.origin}${window.location.pathname}`;
     const url = await getStravaAuthorizeUrl(redirectUri);
-    window.location.assign(url);
+    await openExternalAuthUrl(url);
   };
 
   const handleDisconnectStrava = async () => {
@@ -513,6 +572,38 @@ export function App() {
     setStravaRuns(runs);
     saveStravaRuns(runs);
     setStravaMessage(`Synced ${runs.length} Strava run${runs.length === 1 ? '' : 's'} (7d).`);
+  };
+
+  const handleConnectIntervals = async (apiKey: string, athleteId = '0') => {
+    const status = await connectIntervalsApiKey(apiKey, athleteId);
+    setIntervalsStatus(status);
+    saveIntervalsStatus(status);
+    setStravaMessage(`Connected Watch Sync (${status.athleteName ?? 'Intervals.icu'})!`);
+  };
+
+  const handleDisconnectIntervals = async () => {
+    const status = await disconnectIntervals();
+    setIntervalsStatus(status);
+    saveIntervalsStatus(status);
+    setStravaMessage('Disconnected Watch Sync.');
+  };
+
+  const handlePushRunToIntervals = async (workout: PlannedWorkout) => {
+    const effectiveUnit =
+      settings.runDistanceUnit ?? (settings.units === 'kg' ? 'km' : 'mi');
+    const res = await pushPlannedRunToIntervals(
+      workout,
+      effectiveUnit,
+      settings.runningPaceProfile ?? null
+    );
+    if (res.intervalsEventId != null) {
+      const updated: PlannedWorkout = {
+        ...workout,
+        intervalsEventId: res.intervalsEventId,
+        updatedAt: new Date().toISOString(),
+      };
+      handleSavePlannedWorkout(updated);
+    }
   };
 
   const handleToggleLockScreenNotifications = async () => {
@@ -890,6 +981,7 @@ export function App() {
               plannedWorkouts={plannedWorkouts}
               completedWorkouts={workouts}
               activeCoaches={athleteCoachLinks}
+              intervalsConnected={intervalsStatus.connected}
               onSavePlannedWorkout={handleSavePlannedWorkout}
               onDeletePlannedWorkout={handleDeletePlannedWorkout}
               onSavePaceZones={handleSavePaceZones}
@@ -897,6 +989,7 @@ export function App() {
                 if (dayKey) setRequestedTrainDayKey(dayKey);
                 setTab('train');
               }}
+              onPushRunToIntervals={handlePushRunToIntervals}
             />
           )}
 
@@ -944,6 +1037,7 @@ export function App() {
               lastSyncedAt={lastSyncedAt}
               stravaStatus={stravaStatus}
               stravaRunsCount={stravaRuns.length}
+              intervalsStatus={intervalsStatus}
               athleteCoachLinks={athleteCoachLinks}
               passwordRecoveryMode={passwordRecoveryMode}
               onDismissPasswordRecovery={() => setPasswordRecoveryMode(false)}
@@ -960,6 +1054,8 @@ export function App() {
               onConnectStrava={handleConnectStrava}
               onDisconnectStrava={handleDisconnectStrava}
               onRefreshStravaRuns={handleRefreshStravaRuns}
+              onConnectIntervals={handleConnectIntervals}
+              onDisconnectIntervals={handleDisconnectIntervals}
               onToggleLockScreenNotifications={handleToggleLockScreenNotifications}
               onOpenWhatsNew={() => setShowWhatsNew(true)}
               onApplyStartingWeights={handleApplyStartingWeights}

@@ -31,7 +31,7 @@ Foundry closes that loop using two-way signals:
 - **Client-Side Garmin/Watch `.fit` Workout Export**: Encodes canonical run workouts directly into standard FIT Workout files (`FILE_ID` + `WORKOUT` + `WORKOUT_STEP`) via `@garmin/fitsdk` for USB/watch transfer or compatible training tools.
 - **Proactive Strength Adaptation**: 48h Long Run / Key workout suggestion + automatic Race Week Deload in `TrainView`.
 
-### Phase 1B — Cloud Watch Sync via Intervals.icu Bridge
+### Phase 1B — Cloud Watch Sync via Intervals.icu Bridge (Implemented · `006_intervals_integration.sql`)
 - **`intervals-bridge` Supabase Edge Function**: OAuth 2.0 (+ optional personal API key for quick beta onboarding) connecting Foundry to Intervals.icu.
 - **1-Tap Watch Calendar Sync**: Converts Foundry's canonical `RunWorkoutNode[]` JSON into Intervals.icu structured workout syntax and syncs scheduled dates directly to connected Garmin, COROS, Wahoo, and Suunto watches without waiting on hardware vendor enterprise queues.
 - **Two-Way Activity Completion**: Optionally matches completed run activities back to `planned_workouts` (`status = 'completed'`).

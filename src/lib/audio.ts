@@ -1,3 +1,5 @@
+import { isNativePlatform } from './nativePlatform';
+
 let audioCtx: AudioContext | null = null;
 
 function getAudioContext(): AudioContext | null {
@@ -14,9 +16,23 @@ function getAudioContext(): AudioContext | null {
 }
 
 /**
- * Safely triggers device vibration when supported by the browser (e.g. Android Chrome).
+ * Triggers native Capacitor Taptic/Haptics when wrapped for iOS/Android,
+ * or navigator.vibrate on mobile web browsers.
  */
 export function triggerHaptic(pattern: number | number[]): void {
+  if (isNativePlatform()) {
+    import('@capacitor/haptics')
+      .then(async ({ Haptics, ImpactStyle, NotificationType }) => {
+        if (Array.isArray(pattern) && pattern.length >= 3) {
+          await Haptics.notification({ type: NotificationType.Success });
+        } else {
+          await Haptics.impact({ style: ImpactStyle.Medium });
+        }
+      })
+      .catch(() => {});
+    return;
+  }
+
   if (typeof navigator === 'undefined' || !('vibrate' in navigator)) return;
   try {
     navigator.vibrate(pattern);
