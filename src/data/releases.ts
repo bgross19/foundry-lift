@@ -10,6 +10,16 @@ export interface ReleaseNote {
  */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '2.7.0',
+    date: '2026-12-03',
+    title: 'Account Controls, Privacy Policy & Clean Branding',
+    highlights: [
+      'Added permanent Delete Account & All Data controls directly inside Settings for full cloud account cleanup.',
+      'Added public Privacy Policy and Help & Support pages linked inside Settings, plus updated Strava attribution.',
+      'Renamed training split labels cleanly (Torso / Limbs Classic) and removed third-party references across the app.',
+    ],
+  },
+  {
     version: '2.6.0',
     date: '2026-12-03',
     title: 'Starting Weight Estimator (Privacy-First)',
@@ -42,7 +52,7 @@ export const RELEASES: ReleaseNote[] = [
     date: '2026-12-02',
     title: 'Structured Strava Exports & Gym Polish',
     highlights: [
-      'Strava uploads now send structured Garmin .fit strength workouts so exercises, sets, reps, weights, and Strava’s muscle map populate automatically — plus 1-tap .fit download from History for Garmin Connect & Runalyze.',
+      'Strava uploads now send structured .fit strength workouts so exercises, sets, reps, weights, and Strava’s muscle map populate automatically — plus 1-tap .fit download from History for compatible fitness platforms.',
       'Rest timers now survive accidental refreshes and lock-screen reloads, paired with stronger vibration haptics when rest ends.',
       'Inline hold stopwatch on timed movements (planks & loaded carries) that chimes when you hit target seconds and auto-logs the set.',
       '1-tap Repeat Workout on any History session to relaunch the same lift lineup with fresh double-progression targets.',

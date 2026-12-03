@@ -131,7 +131,7 @@ function buildCustomSlots(customMuscles: MuscleGroup[], count: number): SplitSlo
 }
 
 /**
- * Generates a Fitbod-style Huberman lifting session for the active split, day, and gym equipment.
+ * Generates a structured lifting or mobility session for the active split, day, and gym equipment.
  */
 export function generateWorkout(params: {
   splitId: SplitId;

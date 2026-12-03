@@ -1,4 +1,4 @@
-import { DEFAULT_SETTINGS } from '../data/splits';
+import { DEFAULT_SETTINGS, normalizeSplitId } from '../data/splits';
 import type {
   ExerciseDef,
   ExercisePreference,
@@ -65,6 +65,7 @@ export function loadSettings(): UserSettings {
   return {
     ...DEFAULT_SETTINGS,
     ...stored,
+    activeSplit: normalizeSplitId(stored.activeSplit),
     equipment: {
       ...DEFAULT_SETTINGS.equipment,
       ...(stored.equipment ?? {}),

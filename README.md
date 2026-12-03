@@ -1,10 +1,10 @@
 # Foundry (`foundry-lift`)
 
-Personal, offline-first strength & hypertrophy gym workout tracker PWA built around the Huberman Foundational Fitness lifting principles.
+Personal, offline-first strength & hypertrophy gym workout tracker PWA built around structured double-progression and recovery principles.
 
 ## Features
 
-- **6 Training Splits**: Legs / Push / Pull (default), Marathon / Runner Strength (low-DOMS single-leg, posterior chain, calves & posture), Huberman Classic 3-Day (Legs / Torso / Arms+Calves+Core), Upper / Lower, Full Body, and Custom Muscle Picker.
+- **6 Training Splits**: Legs / Push / Pull (default), Marathon / Runner Strength (low-DOMS single-leg, posterior chain, calves & posture), Torso / Limbs Classic (Legs / Torso / Arms+Calves+Core), Upper / Lower, Full Body, and Custom Muscle Picker, plus an optional **Stretching & Mobility** routine.
 - **School Gym & Commercial Gym Profiles**: Defaults to School Gym (barbells, squat rack, dumbbells, adjustable bench, kettlebells, bodyweight, pull-up/dip bars, landmine, bands — zero machines/cables) with 1-tap switching and per-equipment toggles in Settings.
 - **Compound vs. Isolation Protocol**: Compounds default to **5–8 reps** with **2:30** rest; Isolations default to **8–12 reps** with **1:15** rest.
 - **Smart Double Progression & 80/20 Effort**: Auto-suggests next-session weight/reps based on logged sets and `Easy` / `1–2 RIR` / `Hard` effort ratings.

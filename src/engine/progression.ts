@@ -205,8 +205,8 @@ export function getExerciseHistory(
 }
 
 /**
- * Computes Huberman Compound (5-8) vs Isolation (8-12) double-progression targets,
- * respecting School Gym dumbbell caps, BW+ progression, and Marathon/Deload modifiers.
+ * Computes Compound (5-8) vs Isolation (8-12) double-progression targets,
+ * respecting dumbbell rack caps, BW+ progression, and Marathon/Deload modifiers.
  */
 export function suggestExerciseTargets(
   exercise: ExerciseDef,

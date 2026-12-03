@@ -186,7 +186,7 @@ export function ActiveWorkout({
     return () => window.clearInterval(id);
   }, [holdTimer, settings.soundEnabled]);
 
-  // Wall-clock rest timer (survives screen lock / backgrounding on Pixel 10)
+  // Wall-clock rest timer (survives screen lock / backgrounding)
   useEffect(() => {
     if (!restTimer || restTimer.endsAtMs === null) return;
     const tick = () => {
