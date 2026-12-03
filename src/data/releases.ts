@@ -10,6 +10,15 @@ export interface ReleaseNote {
  */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '2.6.0',
+    date: '2026-12-03',
+    title: 'Starting Weight Estimator (Privacy-First)',
+    highlights: [
+      'Added an optional setup step (and Settings tool) that uses gender, height, weight, and weightlifting experience once in memory to estimate safe starting weights across barbells, dumbbells, and machines.',
+      'Your personal info is never saved locally or sent anywhere — you can skip anytime, and only the estimated gym starting loads are remembered.',
+    ],
+  },
+  {
     version: '2.5.0',
     date: '2026-12-03',
     title: 'Light Mode Default, Mobility Flow & Dumbbell Clarity',

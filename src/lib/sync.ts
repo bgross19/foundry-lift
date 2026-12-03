@@ -393,6 +393,7 @@ export async function pullAndMergeCloud(userId: string): Promise<{
         autoSupersets: Boolean(remote.auto_supersets ?? DEFAULT_SETTINGS.autoSupersets),
         soundEnabled: localSettings.soundEnabled,
         lockScreenNotifications: localSettings.lockScreenNotifications,
+        startingWeights: localSettings.startingWeights ?? null,
         updatedAt: remote.updated_at,
       };
       saveSettings(mergedSettings);

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import {
   Activity,
+  Calculator,
   CheckCircle2,
   Cloud,
   CloudOff,
@@ -35,11 +36,14 @@ import type {
   ExerciseDef,
   GymProfileId,
   SplitId,
+  StartingWeightBaselines,
   StravaStatus,
+  Units,
   UserSettings,
   Workout,
 } from '../types/workout';
 import { CustomExerciseModal } from '../components/CustomExerciseModal';
+import { StartingWeightEstimatorForm } from '../components/StartingWeightEstimatorForm';
 
 interface Props {
   settings: UserSettings;
@@ -65,6 +69,7 @@ interface Props {
   onRefreshStravaRuns: () => Promise<void>;
   onToggleLockScreenNotifications: () => Promise<void>;
   onOpenWhatsNew: () => void;
+  onApplyStartingWeights: (baselines: StartingWeightBaselines | null, units?: Units) => void;
 }
 
 const SPLIT_ORDER: SplitId[] = [
@@ -102,6 +107,7 @@ export function SettingsView({
   onRefreshStravaRuns,
   onToggleLockScreenNotifications,
   onOpenWhatsNew,
+  onApplyStartingWeights,
 }: Props) {
   const notifPermission = getNotificationPermission();
   const [authMode, setAuthMode] = useState<'signin' | 'signup' | 'reset'>('signin');
@@ -113,6 +119,7 @@ export function SettingsView({
   const [stravaBusy, setStravaBusy] = useState(false);
   const [stravaErr, setStravaErr] = useState<string | null>(null);
   const [editingCustomEx, setEditingCustomEx] = useState<ExerciseDef | null | 'new'>(null);
+  const [showEstimator, setShowEstimator] = useState(false);
 
   const handleAuthSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -888,6 +895,19 @@ export function SettingsView({
         </div>
 
         <button
+          onClick={() => setShowEstimator(true)}
+          className="w-full h-10 rounded-xl bg-[var(--bg-surface)] text-xs font-semibold flex items-center justify-between px-3 text-[var(--text-primary)]"
+        >
+          <span className="flex items-center gap-2">
+            <Calculator className="h-3.5 w-3.5 text-[var(--accent)]" />
+            Estimate Starting Weights
+          </span>
+          <span className="text-[11px] font-medium text-[var(--emerald)]">
+            {settings.startingWeights ? 'Custom estimates active' : 'Default'}
+          </span>
+        </button>
+
+        <button
           onClick={onOpenWhatsNew}
           className="w-full h-10 rounded-xl bg-[var(--bg-surface)] text-xs font-semibold flex items-center justify-center gap-1.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
         >
@@ -895,6 +915,33 @@ export function SettingsView({
           What&apos;s New (v{LATEST_RELEASE.version})
         </button>
       </section>
+
+      {showEstimator && (
+        <div
+          data-no-ptr="true"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-xs p-0 sm:p-4"
+          onClick={() => setShowEstimator(false)}
+        >
+          <div
+            className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-t-3xl sm:rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-5 safe-bottom shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <StartingWeightEstimatorForm
+              initialUnits={settings.units}
+              hasExistingEstimates={Boolean(settings.startingWeights)}
+              onApply={({ baselines, units }) => {
+                onApplyStartingWeights(baselines, units);
+                setShowEstimator(false);
+              }}
+              onSkip={() => setShowEstimator(false)}
+              onResetDefaults={() => {
+                onApplyStartingWeights(null);
+                setShowEstimator(false);
+              }}
+            />
+          </div>
+        </div>
+      )}
 
       {editingCustomEx && (
         <CustomExerciseModal

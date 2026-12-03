@@ -9,6 +9,7 @@ import type {
   Workout,
   WorkoutSet,
 } from '../types/workout';
+import { getEstimatedStartingWeightForExercise } from './startingWeights';
 
 export interface TargetSuggestion {
   suggestedWeight: number;
@@ -90,6 +91,13 @@ function getWeightIncrement(exercise: ExerciseDef, units: Units): number {
 }
 
 function defaultStartingWeight(exercise: ExerciseDef, settings: UserSettings): number {
+  if (settings.startingWeights) {
+    return getEstimatedStartingWeightForExercise(
+      exercise,
+      settings.startingWeights,
+      settings
+    );
+  }
   const isKg = settings.units === 'kg';
   if (exercise.loadType === 'bodyweight_plus' || exercise.loadType === 'band') return 0;
   if (exercise.loadType === 'barbell') {
