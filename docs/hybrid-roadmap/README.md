@@ -53,3 +53,8 @@ Foundry closes that loop using two-way signals:
   - Deploy `garmin-bridge` Supabase Edge Function using OAuth 2.0 + **Garmin Training API** (direct structured workout push onto user Garmin Connect calendars) + **Activity API** webhooks.
 - **COROS API & Native Apple Watch (`WorkoutKit`)**:
   - Add direct Capacitor Swift bridge calling Apple `WorkoutKit` on iOS to schedule structured running intervals natively to Apple Watch with zero third-party approval queue.
+
+---
+
+## Commercial & Pricing Strategy
+See [`docs/mobile-launch/business-and-pricing.md`](../mobile-launch/business-and-pricing.md) for operating cost estimates, Foundry Pro / Coach tier pricing, and Stripe + RevenueCat billing architecture.

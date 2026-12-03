@@ -70,3 +70,4 @@ Each web API below already lives behind a clean module boundary so adding Capaci
    - Run `npx cap open android`, generate a release keystore (back up safely outside git), build signed `.aab`, and upload to **Closed Testing**.
    - Invite 12+ testers to opt in for 14 continuous days, then apply for Production access.
 3. **Final Pre-Submit**: Complete `docs/mobile-launch/store-compliance-checklist.md`.
+4. **Operating Costs, Pricing & Monetization**: See `docs/mobile-launch/business-and-pricing.md` for fixed/variable cost math, Foundry Pro / Coach pricing tiers, and Stripe + RevenueCat billing architecture.
