@@ -241,15 +241,15 @@ export const SPLITS: Record<SplitId, SplitDef> = {
     ],
   },
 
-  huberman: {
-    id: 'huberman',
-    name: 'Huberman Classic Split',
-    shortName: 'Huberman Classic',
+  torso_limbs: {
+    id: 'torso_limbs',
+    name: 'Torso / Limbs Classic',
+    shortName: 'Torso / Limbs',
     tagline: 'Day 1 Legs · Day 2 Torso (Chest/Back/Delts) · Day 3 Arms, Calves & Core/Neck',
     defaultLifts: 7,
     days: [
       {
-        key: 'hub_legs',
+        key: 'tl_legs',
         label: 'Legs',
         shortLabel: 'Legs',
         description: 'Quads, hamstrings & glutes',
@@ -266,7 +266,7 @@ export const SPLITS: Record<SplitId, SplitDef> = {
         ],
       },
       {
-        key: 'hub_torso',
+        key: 'tl_torso',
         label: 'Torso (Chest / Back / Shoulders)',
         shortLabel: 'Torso',
         description: 'Antagonist push/pull upper torso pairing',
@@ -283,7 +283,7 @@ export const SPLITS: Record<SplitId, SplitDef> = {
         ],
       },
       {
-        key: 'hub_arms_core',
+        key: 'tl_arms_core',
         label: 'Arms, Calves & Core/Neck',
         shortLabel: 'Arms & Core',
         description: 'Direct biceps/triceps, calves, trunk stability & neck',
@@ -410,6 +410,13 @@ export const SPLITS: Record<SplitId, SplitDef> = {
 };
 
 export const MOBILITY_DAY_KEY = 'mobility';
+
+export function normalizeSplitId(raw: unknown): SplitId {
+  if (typeof raw === 'string' && raw in SPLITS) {
+    return raw as SplitId;
+  }
+  return 'ppl';
+}
 
 export const MOBILITY_DAY_DEF: SplitDayDef = {
   key: MOBILITY_DAY_KEY,

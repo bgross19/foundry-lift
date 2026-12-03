@@ -958,7 +958,7 @@ export const EXERCISES: ExerciseDef[] = [
   },
   {
     id: 'weighted_plank',
-    name: 'RKC / Weighted Forearm Plank',
+    name: 'Hardstyle / Weighted Forearm Plank',
     category: 'isolation',
     movementPattern: 'core',
     primaryMuscles: ['core'],

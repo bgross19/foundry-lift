@@ -101,7 +101,7 @@ export function HistoryView({
       a.click();
       a.remove();
       URL.revokeObjectURL(url);
-      setFitDownloadStatus('Saved .fit file for Garmin / Runalyze.');
+      setFitDownloadStatus('Saved .fit workout file.');
     } catch {
       setFitDownloadStatus('Could not build .fit file.');
     }

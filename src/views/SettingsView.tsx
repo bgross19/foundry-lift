@@ -6,11 +6,13 @@ import {
   Cloud,
   CloudOff,
   Download,
+  ExternalLink,
   LogOut,
   Moon,
   Pencil,
   Plus,
   RefreshCw,
+  ShieldCheck,
   Sparkles,
   Sun,
   Trash2,
@@ -64,6 +66,7 @@ interface Props {
   onDeleteCustomExercise: (exerciseId: string) => void;
   onTriggerSync: () => void;
   onSignOut: () => Promise<void>;
+  onDeleteAccount: () => Promise<void>;
   onConnectStrava: () => Promise<void>;
   onDisconnectStrava: () => Promise<void>;
   onRefreshStravaRuns: () => Promise<void>;
@@ -75,7 +78,7 @@ interface Props {
 const SPLIT_ORDER: SplitId[] = [
   'ppl',
   'runner',
-  'huberman',
+  'torso_limbs',
   'upper_lower',
   'full_body',
   'custom',
@@ -102,6 +105,7 @@ export function SettingsView({
   onDeleteCustomExercise,
   onTriggerSync,
   onSignOut,
+  onDeleteAccount,
   onConnectStrava,
   onDisconnectStrava,
   onRefreshStravaRuns,
@@ -120,6 +124,10 @@ export function SettingsView({
   const [stravaErr, setStravaErr] = useState<string | null>(null);
   const [editingCustomEx, setEditingCustomEx] = useState<ExerciseDef | null | 'new'>(null);
   const [showEstimator, setShowEstimator] = useState(false);
+  const [confirmDeleteAcct, setConfirmDeleteAcct] = useState(false);
+  const [deleteConfirmText, setDeleteConfirmText] = useState('');
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deleteErr, setDeleteErr] = useState<string | null>(null);
 
   const handleAuthSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -182,7 +190,7 @@ export function SettingsView({
       <div>
         <h2 className="text-xl font-bold">Settings & Protocol</h2>
         <p className="text-xs text-[var(--text-secondary)]">
-          Splits, gym equipment, custom lifts, Huberman defaults & cloud sync
+          Splits, gym equipment, custom lifts, training defaults & cloud sync
         </p>
       </div>
 
@@ -285,6 +293,77 @@ export function SettingsView({
               </form>
             )}
             {authMessage && <p className="text-xs text-[var(--emerald)]">{authMessage}</p>}
+
+            <div className="pt-2 border-t border-[var(--border-subtle)]">
+              {!confirmDeleteAcct ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setConfirmDeleteAcct(true);
+                    setDeleteConfirmText('');
+                    setDeleteErr(null);
+                  }}
+                  className="text-[11px] font-semibold text-red-500 hover:underline flex items-center gap-1"
+                >
+                  <Trash2 className="h-3 w-3" />
+                  Delete Account & All Data
+                </button>
+              ) : (
+                <div className="rounded-xl border border-red-500/35 bg-red-500/10 p-3 space-y-2 text-xs">
+                  <div className="font-bold text-red-500">
+                    Permanently delete your account?
+                  </div>
+                  <p className="text-[11px] text-[var(--text-secondary)]">
+                    This permanently deletes your cloud backups, workouts, settings, and Strava
+                    link. Type <span className="font-bold">DELETE</span> to confirm.
+                  </p>
+                  <input
+                    type="text"
+                    value={deleteConfirmText}
+                    onChange={(e) => setDeleteConfirmText(e.target.value)}
+                    placeholder="Type DELETE"
+                    className="w-full h-9 px-3 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] text-xs font-semibold"
+                  />
+                  {deleteErr && <p className="text-[11px] text-red-500">{deleteErr}</p>}
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      disabled={deleteBusy}
+                      onClick={() => {
+                        setConfirmDeleteAcct(false);
+                        setDeleteConfirmText('');
+                        setDeleteErr(null);
+                      }}
+                      className="flex-1 h-9 rounded-lg bg-[var(--bg-surface)] font-semibold"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      disabled={deleteBusy || deleteConfirmText.trim() !== 'DELETE'}
+                      onClick={async () => {
+                        setDeleteBusy(true);
+                        setDeleteErr(null);
+                        try {
+                          await onDeleteAccount();
+                          setConfirmDeleteAcct(false);
+                          setDeleteConfirmText('');
+                        } catch (err) {
+                          setDeleteErr(
+                            err instanceof Error ? err.message : 'Account deletion failed'
+                          );
+                        } finally {
+                          setDeleteBusy(false);
+                        }
+                      }}
+                      className="flex-1 h-9 rounded-lg bg-red-600 text-white font-bold disabled:opacity-45"
+                    >
+                      {deleteBusy ? 'Deleting...' : 'Permanently Delete'}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
         ) : (
           <form onSubmit={handleAuthSubmit} className="space-y-2.5">
@@ -455,7 +534,7 @@ export function SettingsView({
               <div>
                 <div className="font-medium">Auto-post finished lifts to Strava</div>
                 <div className="text-[11px] text-[var(--text-muted)]">
-                  Leave off if your Garmin watch already uploads strength sessions
+                  Leave off if your GPS watch already uploads strength sessions
                 </div>
               </div>
               <input
@@ -483,12 +562,19 @@ export function SettingsView({
                   setStravaBusy(false);
                 }
               }}
-              className="w-full h-10 rounded-xl bg-[#FC4C02] text-white text-xs font-bold disabled:opacity-60"
+              className="w-full h-10 rounded-xl bg-[#FC4C02] text-white text-xs font-bold flex items-center justify-center gap-2 disabled:opacity-60"
             >
-              {stravaBusy ? 'Connecting...' : 'Connect with Strava'}
+              <svg viewBox="0 0 24 24" className="h-3.5 w-3.5 fill-current" aria-hidden="true">
+                <path d="M15.387 17.944l-2.089-4.116h-3.065L15.387 24l5.15-10.172h-3.066m-7.008-5.599l2.836 5.598h4.172L10.463 0l-7 13.828h4.169" />
+              </svg>
+              <span>{stravaBusy ? 'Connecting...' : 'Connect with Strava'}</span>
             </button>
           </div>
         )}
+
+        <div className="pt-1 flex items-center justify-end text-[10px] font-semibold tracking-wide text-[#FC4C02]">
+          Powered by Strava
+        </div>
 
         {stravaErr && <p className="text-xs text-[var(--amber)]">{stravaErr}</p>}
       </section>
@@ -654,7 +740,7 @@ export function SettingsView({
 
       {/* Protocol Parameters */}
       <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 space-y-3">
-        <h3 className="text-sm font-bold">Huberman Protocol Targets</h3>
+        <h3 className="text-sm font-bold">Training Protocol Targets</h3>
 
         <div className="grid grid-cols-2 gap-3 text-xs">
           <label className="space-y-1">
@@ -914,6 +1000,27 @@ export function SettingsView({
           <Sparkles className="h-3.5 w-3.5 text-[var(--accent)]" />
           What&apos;s New (v{LATEST_RELEASE.version})
         </button>
+
+        <div className="grid grid-cols-2 gap-2.5">
+          <a
+            href="./privacy.html"
+            target="_blank"
+            rel="noreferrer"
+            className="h-9 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center justify-center gap-1.5"
+          >
+            <ShieldCheck className="h-3.5 w-3.5 text-[var(--emerald)]" />
+            Privacy Policy
+          </a>
+          <a
+            href="./support.html"
+            target="_blank"
+            rel="noreferrer"
+            className="h-9 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center justify-center gap-1.5"
+          >
+            <ExternalLink className="h-3.5 w-3.5 text-[var(--accent)]" />
+            Help &amp; Support
+          </a>
+        </div>
       </section>
 
       {showEstimator && (

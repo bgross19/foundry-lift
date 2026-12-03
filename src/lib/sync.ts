@@ -1,4 +1,4 @@
-import { DEFAULT_SETTINGS } from '../data/splits';
+import { DEFAULT_SETTINGS, normalizeSplitId } from '../data/splits';
 import type {
   EffortRating,
   EquipmentKey,
@@ -360,7 +360,7 @@ export async function pullAndMergeCloud(userId: string): Promise<{
     if (remoteTs >= localTs) {
       mergedSettings = {
         ...DEFAULT_SETTINGS,
-        activeSplit: (remote.active_split as SplitId) ?? DEFAULT_SETTINGS.activeSplit,
+        activeSplit: normalizeSplitId(remote.active_split),
         activeGymProfile:
           (remote.active_gym_profile as GymProfileId) ?? DEFAULT_SETTINGS.activeGymProfile,
         equipment: {

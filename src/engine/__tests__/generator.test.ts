@@ -16,7 +16,7 @@ import {
 
 describe('workout generator', () => {
   it('excludes machine and cable exercises in default School Gym profile', () => {
-    const splits: SplitId[] = ['ppl', 'runner', 'huberman', 'upper_lower', 'full_body', 'custom'];
+    const splits: SplitId[] = ['ppl', 'runner', 'torso_limbs', 'upper_lower', 'full_body', 'custom'];
 
     for (const splitId of splits) {
       const w = generateWorkout({

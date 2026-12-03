@@ -31,7 +31,7 @@ export type MuscleGroup =
 export type SplitId =
   | 'ppl'
   | 'runner'
-  | 'huberman'
+  | 'torso_limbs'
   | 'upper_lower'
   | 'full_body'
   | 'custom';

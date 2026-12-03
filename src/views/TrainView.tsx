@@ -516,7 +516,7 @@ export function TrainView({
         {runningLoad.summaryText && (
           <div className="mt-3 pt-3 border-t border-[var(--border-subtle)] flex items-center justify-between gap-2 text-[11px]">
             <div className="text-[var(--text-secondary)]">
-              <span className="font-semibold text-[#FC4C02]">Strava 7d:</span>{' '}
+              <span className="font-semibold text-[#FC4C02]">Powered by Strava · 7d:</span>{' '}
               {runningLoad.summaryText}
             </div>
             {runningLoad.suggestPreLongRun && settings.trainingModifier === 'normal' && (

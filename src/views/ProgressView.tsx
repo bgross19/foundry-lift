@@ -229,7 +229,7 @@ export function ProgressView({ workouts, units, customExercises, stravaRuns }: P
           </h3>
           <span className="text-[11px] text-[var(--text-muted)]">
             {runningLoad.weeklyMiles > 0
-              ? `Includes ${runningLoad.weeklyMiles} mi Strava`
+              ? `${runningLoad.weeklyMiles} mi · Powered by Strava`
               : 'Tap muscle to inspect'}
           </span>
         </div>

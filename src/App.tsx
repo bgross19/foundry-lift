@@ -19,6 +19,7 @@ import { buildExerciseMap } from './data/exercises';
 import { LATEST_RELEASE, shouldShowWhatsNew } from './data/releases';
 import { DEFAULT_SETTINGS, GYM_PROFILE_PRESETS, SPLITS } from './data/splits';
 import { buildRepeatWorkout } from './engine/generator';
+import { deleteCurrentAccount } from './lib/accountClient';
 import {
   clearWorkoutNotifications,
   requestNotificationPermission,
@@ -532,6 +533,22 @@ export function App() {
     );
   };
 
+  const handleDeleteAccount = async () => {
+    await deleteCurrentAccount();
+    const sb = getSupabaseClient();
+    if (sb) {
+      await sb.auth.signOut().catch(() => {});
+    }
+    await clearWorkoutNotifications();
+    clearLocalUserData();
+    resetLocalReactState();
+    setPasswordRecoveryMode(false);
+    setSyncStatus(
+      typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'signed_out'
+    );
+    setStravaMessage('Account and all cloud data permanently deleted.');
+  };
+
   const handleApplyStartingWeights = (
     baselines: StartingWeightBaselines | null,
     chosenUnits?: Units
@@ -810,6 +827,7 @@ export function App() {
               onDeleteCustomExercise={handleDeleteCustomExercise}
               onTriggerSync={() => userId && runSync(userId, true)}
               onSignOut={handleSignOut}
+              onDeleteAccount={handleDeleteAccount}
               onConnectStrava={handleConnectStrava}
               onDisconnectStrava={handleDisconnectStrava}
               onRefreshStravaRuns={handleRefreshStravaRuns}

@@ -77,7 +77,7 @@ export function CooldownModal({
   const elapsed = COOLDOWN_TOTAL_SEC - remaining;
   const breath = getBreathCue(elapsed);
   const durationMin = Math.round(durationSec / 60);
-  const inHubermanWindow = durationMin >= 35 && durationMin <= 65;
+  const inOptimalWindow = durationMin >= 35 && durationMin <= 65;
 
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/80 backdrop-blur-sm p-0 sm:p-4">
@@ -106,7 +106,7 @@ export function CooldownModal({
                 <Clock className="h-4 w-4 text-[var(--accent)] mx-auto mb-1" />
                 <div className="text-base font-bold tabular-nums">{formatDuration(durationSec)}</div>
                 <div className="text-[11px] text-[var(--text-secondary)]">
-                  {inHubermanWindow ? 'On 50–60m pace' : 'Duration'}
+                  {inOptimalWindow ? 'On 50–60m pace' : 'Duration'}
                 </div>
               </div>
               <div className="rounded-xl bg-[var(--bg-surface)] p-3 text-center">
@@ -185,7 +185,7 @@ export function CooldownModal({
           <div className="text-center py-2">
             <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--blue)] bg-[var(--blue-soft)] px-3 py-1 rounded-full mb-3">
               <Wind className="h-3.5 w-3.5" />
-              Huberman Post-Lift Shift to Recovery
+              Post-Lift Shift to Recovery
             </div>
             <h3 className="text-lg font-bold mb-1">Physiological Sighs</h3>
             <p className="text-xs text-[var(--text-secondary)] mb-6">

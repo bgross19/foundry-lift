@@ -46,7 +46,7 @@ const GYM_CHOICES: Array<{
   },
 ];
 
-const SPLIT_CHOICES: SplitId[] = ['ppl', 'runner', 'huberman', 'upper_lower', 'full_body'];
+const SPLIT_CHOICES: SplitId[] = ['ppl', 'runner', 'torso_limbs', 'upper_lower', 'full_body'];
 
 export function OnboardingModal({ initialUnits, onComplete, onGoToSignIn }: Props) {
   const [step, setStep] = useState<1 | 2>(1);
