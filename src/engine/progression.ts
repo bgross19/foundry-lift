@@ -1,4 +1,5 @@
 import type {
+  DumbbellMode,
   EffortRating,
   ExerciseDef,
   LoadType,
@@ -34,15 +35,30 @@ export interface ExerciseHistoryEntry {
 const LOWER_MUSCLES: MuscleGroup[] = ['quads', 'hamstrings', 'glutes', 'calves'];
 
 /**
- * Formats weight cleanly for standard lifts vs weighted bodyweight lifts (BW / BW + 25 lb).
+ * Returns 'each' or 'single' for dumbbell/kettlebell exercises, or null for non-dumbbell lifts.
+ */
+export function getDumbbellMode(def?: ExerciseDef): DumbbellMode | null {
+  if (!def || def.loadType !== 'dumbbell') return null;
+  return def.dumbbellMode ?? 'each';
+}
+
+/**
+ * Formats weight cleanly for standard lifts, dumbbells (per hand vs single bell),
+ * and weighted bodyweight lifts (BW / BW + 25 lb).
  */
 export function formatWeightDisplay(
   weight: number,
   loadType: LoadType | undefined,
-  units: Units
+  units: Units,
+  dumbbellMode?: DumbbellMode
 ): string {
   if (loadType === 'bodyweight_plus') {
     return weight > 0 ? `BW + ${weight} ${units}` : 'BW';
+  }
+  if (loadType === 'dumbbell') {
+    return dumbbellMode === 'single'
+      ? `${weight} ${units} (1 DB)`
+      : `${weight} ${units} ea`;
   }
   return `${weight} ${units}`;
 }
@@ -228,6 +244,8 @@ export function suggestExerciseTargets(
       ? last.topWeight > 0
         ? `BW+${last.topWeight}${unitShort}`
         : 'BW'
+      : exercise.loadType === 'dumbbell'
+      ? `${last.topWeight}${unitShort}${exercise.dumbbellMode === 'single' ? ' (1 DB)' : ' ea'}`
       : `${last.topWeight}${unitShort}`;
   const lastSummary = `${weightTag} × ${sets.map((s) => s.reps).join('/')}`;
 

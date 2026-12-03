@@ -3,6 +3,7 @@ import type {
   EquipmentMap,
   GymProfileId,
   MuscleGroup,
+  SplitDayDef,
   SplitDef,
   SplitId,
   UserSettings,
@@ -126,7 +127,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   trainingModifier: 'normal',
   stravaAutoPost: false,
   units: 'lbs',
-  theme: 'dark',
+  theme: 'light',
   autoWarmups: true,
   autoSupersets: true,
   soundEnabled: true,
@@ -406,4 +407,15 @@ export const SPLITS: Record<SplitId, SplitDef> = {
       },
     ],
   },
+};
+
+export const MOBILITY_DAY_KEY = 'mobility';
+
+export const MOBILITY_DAY_DEF: SplitDayDef = {
+  key: MOBILITY_DAY_KEY,
+  label: 'Stretching & Mobility',
+  shortLabel: 'Mobility',
+  description: 'Runner & lifter full-body mobility, hip openers, thoracic spine & recovery holds',
+  targetMuscles: ['quads', 'hamstrings', 'glutes', 'calves', 'back', 'shoulders'],
+  slots: [],
 };

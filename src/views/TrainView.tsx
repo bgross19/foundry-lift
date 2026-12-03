@@ -22,7 +22,13 @@ import {
   Trash2,
 } from 'lucide-react';
 import { buildExerciseMap } from '../data/exercises';
-import { formatGymProfileLabel, MUSCLE_LABELS, SPLITS } from '../data/splits';
+import {
+  formatGymProfileLabel,
+  MOBILITY_DAY_DEF,
+  MOBILITY_DAY_KEY,
+  MUSCLE_LABELS,
+  SPLITS,
+} from '../data/splits';
 import { calculateMuscleFreshness, recommendNextDay } from '../engine/freshness';
 import {
   buildWorkoutExercise,
@@ -156,7 +162,10 @@ export function TrainView({
   });
 
   const activeDay =
-    split.days.find((d) => d.key === selectedDayKey) ?? recommendedDay;
+    selectedDayKey === MOBILITY_DAY_KEY
+      ? MOBILITY_DAY_DEF
+      : split.days.find((d) => d.key === selectedDayKey) ?? recommendedDay;
+  const isMobilityDay = activeDay.key === MOBILITY_DAY_KEY;
 
   const freshness = useMemo(
     () => calculateMuscleFreshness(completedWorkouts, Date.now(), customExercises, stravaRuns),
@@ -469,31 +478,39 @@ export function TrainView({
           </button>
         </div>
 
-        {/* Day Selector Pills */}
-        {split.days.length > 1 && (
-          <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1">
-            {split.days.map((d) => {
-              const active = d.key === activeDay.key;
-              const isRec = d.key === recommendedDay.key;
-              return (
-                <button
-                  key={d.key}
-                  onClick={() => handleSelectDay(d.key)}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold shrink-0 border transition flex items-center gap-1.5 ${
-                    active
-                      ? 'bg-[var(--accent)] border-[var(--accent)] text-white'
-                      : 'bg-[var(--bg-surface)] border-transparent text-[var(--text-secondary)]'
-                  }`}
-                >
-                  {d.shortLabel}
-                  {isRec && !active && (
-                    <span className="h-1.5 w-1.5 rounded-full bg-[var(--emerald)]" />
-                  )}
-                </button>
-              );
-            })}
-          </div>
-        )}
+        {/* Day Selector Pills (Split Days + Optional Mobility Routine) */}
+        <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1">
+          {split.days.map((d) => {
+            const active = d.key === activeDay.key;
+            const isRec = d.key === recommendedDay.key;
+            return (
+              <button
+                key={d.key}
+                onClick={() => handleSelectDay(d.key)}
+                className={`px-3 py-1.5 rounded-xl text-xs font-semibold shrink-0 border transition flex items-center gap-1.5 ${
+                  active
+                    ? 'bg-[var(--accent)] border-[var(--accent)] text-white'
+                    : 'bg-[var(--bg-surface)] border-transparent text-[var(--text-secondary)]'
+                }`}
+              >
+                {d.shortLabel}
+                {isRec && !active && (
+                  <span className="h-1.5 w-1.5 rounded-full bg-[var(--emerald)]" />
+                )}
+              </button>
+            );
+          })}
+          <button
+            onClick={() => handleSelectDay(MOBILITY_DAY_KEY)}
+            className={`px-3 py-1.5 rounded-xl text-xs font-semibold shrink-0 border transition flex items-center gap-1.5 ${
+              isMobilityDay
+                ? 'bg-[var(--emerald)] border-[var(--emerald)] text-white'
+                : 'bg-[var(--bg-surface)] border-transparent text-[var(--text-secondary)]'
+            }`}
+          >
+            {MOBILITY_DAY_DEF.shortLabel}
+          </button>
+        </div>
 
         {/* Strava Running Load Banner */}
         {runningLoad.summaryText && (
@@ -517,43 +534,45 @@ export function TrainView({
         )}
 
         {/* Marathon / Recovery Training Modifier */}
-        <div className="mt-3 pt-3 border-t border-[var(--border-subtle)]">
-          <div className="flex items-center justify-between text-[11px] text-[var(--text-secondary)] mb-1.5">
-            <span>Session Mode</span>
-            {settings.trainingModifier !== 'normal' && (
-              <span className="text-[var(--amber)] font-semibold">Active</span>
+        {!isMobilityDay && (
+          <div className="mt-3 pt-3 border-t border-[var(--border-subtle)]">
+            <div className="flex items-center justify-between text-[11px] text-[var(--text-secondary)] mb-1.5">
+              <span>Session Mode</span>
+              {settings.trainingModifier !== 'normal' && (
+                <span className="text-[var(--amber)] font-semibold">Active</span>
+              )}
+            </div>
+            <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-[var(--bg-surface)] p-1">
+              {MODIFIERS.map((mod) => {
+                const active = settings.trainingModifier === mod.id;
+                return (
+                  <button
+                    key={mod.id}
+                    onClick={() => {
+                      setEditedPreview(null);
+                      onChangeModifier(mod.id);
+                    }}
+                    className={`py-1.5 rounded-lg text-[11px] font-semibold transition ${
+                      active
+                        ? mod.id === 'normal'
+                          ? 'bg-[var(--bg-card)] text-[var(--text-primary)] shadow-xs'
+                          : 'bg-[var(--amber)] text-slate-950 shadow-xs'
+                        : 'text-[var(--text-secondary)]'
+                    }`}
+                  >
+                    {mod.label}
+                  </button>
+                );
+              })}
+            </div>
+            {activeModifierMeta?.hint && (
+              <p className="text-[11px] text-[var(--amber)] mt-1.5">{activeModifierMeta.hint}</p>
             )}
           </div>
-          <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-[var(--bg-surface)] p-1">
-            {MODIFIERS.map((mod) => {
-              const active = settings.trainingModifier === mod.id;
-              return (
-                <button
-                  key={mod.id}
-                  onClick={() => {
-                    setEditedPreview(null);
-                    onChangeModifier(mod.id);
-                  }}
-                  className={`py-1.5 rounded-lg text-[11px] font-semibold transition ${
-                    active
-                      ? mod.id === 'normal'
-                        ? 'bg-[var(--bg-card)] text-[var(--text-primary)] shadow-xs'
-                        : 'bg-[var(--amber)] text-slate-950 shadow-xs'
-                      : 'text-[var(--text-secondary)]'
-                  }`}
-                >
-                  {mod.label}
-                </button>
-              );
-            })}
-          </div>
-          {activeModifierMeta?.hint && (
-            <p className="text-[11px] text-[var(--amber)] mt-1.5">{activeModifierMeta.hint}</p>
-          )}
-        </div>
+        )}
 
         {/* Custom Muscle Picker */}
-        {settings.activeSplit === 'custom' && (
+        {settings.activeSplit === 'custom' && !isMobilityDay && (
           <div className="mt-3 pt-3 border-t border-[var(--border-subtle)]">
             <div className="text-[11px] font-medium text-[var(--text-secondary)] mb-2">
               Tap muscles to train today:
@@ -686,7 +705,9 @@ export function TrainView({
           <div>
             <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)] flex items-center gap-1.5">
               <Sparkles className="h-3.5 w-3.5 text-[var(--accent)]" />
-              Today’s Lineup (Compounds → Isolations)
+              {isMobilityDay
+                ? 'Today’s Mobility Flow'
+                : 'Today’s Lineup (Compounds → Isolations)'}
             </h3>
             {previewWorkout.exercises.length > 1 && (
               <p className="text-[10px] text-[var(--text-muted)] mt-0.5 pl-5">
@@ -768,16 +789,23 @@ export function TrainView({
                     )}
                     <span
                       className={`text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded ${
-                        def.category === 'compound'
+                        def.movementPattern === 'mobility'
+                          ? 'bg-[var(--emerald-soft)] text-[var(--emerald)]'
+                          : def.category === 'compound'
                           ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
                           : 'bg-[var(--bg-surface)] text-[var(--text-secondary)]'
                       }`}
                     >
-                      {def.category}
+                      {def.movementPattern === 'mobility' ? 'mobility' : def.category}
                     </span>
                     <span className="text-[11px] text-[var(--text-muted)] tabular-nums">
-                      {workingSets.length} × {exRow.targetRepMin}–{exRow.targetRepMax} ·{' '}
-                      {formatRest(exRow.restSec)}
+                      {def.movementPattern === 'mobility'
+                        ? `${workingSets.length} × ${exRow.targetRepMin}–${exRow.targetRepMax}s · ${formatRest(
+                            exRow.restSec
+                          )}`
+                        : `${workingSets.length} × ${exRow.targetRepMin}–${exRow.targetRepMax} · ${formatRest(
+                            exRow.restSec
+                          )}`}
                     </span>
                   </div>
 
@@ -785,13 +813,20 @@ export function TrainView({
                   <div className="text-xs text-[var(--text-secondary)] tabular-nums mt-0.5 flex items-center gap-2">
                     <span className="inline-flex items-center gap-1">
                       <Dumbbell className="h-3 w-3 text-[var(--text-muted)]" />
-                      Target:{' '}
-                      {formatWeightDisplay(
-                        firstWorking?.weight ?? 0,
-                        def.loadType,
-                        settings.units
-                      )}{' '}
-                      × {firstWorking?.reps ?? exRow.targetRepMin}
+                      {def.movementPattern === 'mobility' ? (
+                        `Hold: ${firstWorking?.reps ?? exRow.targetRepMin}s per set`
+                      ) : (
+                        <>
+                          Target:{' '}
+                          {formatWeightDisplay(
+                            firstWorking?.weight ?? 0,
+                            def.loadType,
+                            settings.units,
+                            def.dumbbellMode
+                          )}{' '}
+                          × {firstWorking?.reps ?? exRow.targetRepMin}
+                        </>
+                      )}
                     </span>
                   </div>
                 </div>

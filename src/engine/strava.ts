@@ -63,7 +63,7 @@ export function formatWorkoutForStrava(
     if (workingSets.length === 0) return;
 
     const setStrings = workingSets.map((s) => {
-      const wLabel = formatWeightDisplay(s.weight, def?.loadType, units);
+      const wLabel = formatWeightDisplay(s.weight, def?.loadType, units, def?.dumbbellMode);
       return `${wLabel} × ${s.reps}${s.isPr ? ' 🏆' : ''}`;
     });
 

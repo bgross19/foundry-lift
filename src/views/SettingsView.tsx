@@ -546,9 +546,11 @@ export function SettingsView({
 
         <label className="flex items-center justify-between gap-3 rounded-xl bg-[var(--bg-surface)] p-3 text-xs">
           <div>
-            <div className="font-semibold">Max Dumbbell Weight ({settings.units})</div>
+            <div className="font-semibold">
+              Max Dumbbell Weight ({settings.units} per hand)
+            </div>
             <div className="text-[var(--text-muted)]">
-              Caps DB suggestions (set 0 for no cap)
+              Per-dumbbell rack cap (weight of one dumbbell, 0 = no cap)
             </div>
           </div>
           <input

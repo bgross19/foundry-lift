@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { MOBILITY_DAY_KEY } from '../../data/splits';
 import type { Workout } from '../../types/workout';
 import {
   calculateMuscleFreshness,
@@ -104,5 +105,64 @@ describe('freshness & split rotation', () => {
     expect(stats.totalWorkouts).toBe(3);
     expect(stats.currentWeeklyStreak).toBe(3);
     expect(stats.longestWeeklyStreak).toBe(3);
+  });
+
+  it('ignores completed mobility sessions for muscle fatigue and split rotation', () => {
+    const mobilityWorkout: Workout = {
+      id: 'w-mobility',
+      splitId: 'ppl',
+      dayKey: MOBILITY_DAY_KEY,
+      title: 'Stretching & Mobility',
+      gymProfile: 'school',
+      startedAt: new Date(now - 30 * 60 * 1000).toISOString(),
+      completedAt: new Date(now - 5 * 60 * 1000).toISOString(),
+      durationSec: 900,
+      totalVolume: 0,
+      notes: '',
+      cooldownCompleted: false,
+      updatedAt: new Date(now - 5 * 60 * 1000).toISOString(),
+      exercises: [
+        {
+          id: 'm1',
+          exerciseId: 'mob_couch_stretch',
+          orderIndex: 0,
+          supersetGroup: null,
+          targetRepMin: 45,
+          targetRepMax: 60,
+          restSec: 20,
+          effortRating: 'easy',
+          updatedAt: new Date(now).toISOString(),
+          sets: [
+            {
+              id: 'ms1',
+              setIndex: 0,
+              isWarmup: false,
+              weight: 0,
+              reps: 45,
+              completed: true,
+              isPr: false,
+              completedAt: new Date(now).toISOString(),
+              updatedAt: new Date(now).toISOString(),
+            },
+          ],
+        },
+      ],
+    };
+
+    const freshnessOnlyMobility = calculateMuscleFreshness([mobilityWorkout], now);
+    expect(freshnessOnlyMobility.quads.freshnessPct).toBe(100);
+    expect(freshnessOnlyMobility.quads.weeklyWorkingSets).toBe(0);
+
+    // Even right after Legs -> Mobility, next recommended day still advances to Push (never Mobility)
+    const nextAfterLegsThenMobility = recommendNextDay(
+      'ppl',
+      [recentLegsWorkout, mobilityWorkout],
+      now
+    );
+    expect(nextAfterLegsThenMobility.key).toBe('push');
+
+    // Fresh user with only a mobility session also never defaults to mobility
+    const freshNext = recommendNextDay('ppl', [mobilityWorkout], now);
+    expect(freshNext.key).not.toBe(MOBILITY_DAY_KEY);
   });
 });

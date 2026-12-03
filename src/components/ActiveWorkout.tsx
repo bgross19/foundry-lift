@@ -30,7 +30,12 @@ import {
 } from 'lucide-react';
 import { buildExerciseMap } from '../data/exercises';
 import { buildWorkoutExercise } from '../engine/generator';
-import { detectSetPR, formatWeightDisplay, getExerciseHistory } from '../engine/progression';
+import {
+  detectSetPR,
+  formatWeightDisplay,
+  getDumbbellMode,
+  getExerciseHistory,
+} from '../engine/progression';
 import {
   playHoldTargetCue,
   playRestCompleteChime,
@@ -100,6 +105,7 @@ const TIMED_EXERCISE_IDS = new Set([
 
 function isTimedExercise(def?: ExerciseDef): boolean {
   if (!def) return false;
+  if (def.movementPattern === 'mobility') return true;
   if (TIMED_EXERCISE_IDS.has(def.id)) return true;
   return /\b(plank|hold|carry|farmer|wall sit|dead hang|l-sit)\b/i.test(def.name);
 }
@@ -367,7 +373,8 @@ export function ActiveWorkout({
             newPrLabel = `${def.name}: ${formatWeightDisplay(
               merged.weight,
               def.loadType,
-              settings.units
+              settings.units,
+              def.dumbbellMode
             )} × ${merged.reps}`;
           }
 
@@ -777,6 +784,8 @@ export function ActiveWorkout({
           const workingSets = exRow.sets.filter((s) => !s.isWarmup);
           const firstWorkingWeight = workingSets[0]?.weight ?? settings.barbellWeight;
           const isBodyweightPlus = def.loadType === 'bodyweight_plus';
+          const isMobilityEx = def.movementPattern === 'mobility';
+          const dbMode = getDumbbellMode(def);
           const isTimed = isTimedExercise(def);
           const nextUncompletedSet = workingSets.find((s) => !s.completed);
           const holdTargetSec = nextUncompletedSet?.reps || exRow.targetRepMin || 45;
@@ -819,14 +828,26 @@ export function ActiveWorkout({
                     )}
                     <span
                       className={`text-[10px] font-semibold uppercase px-2 py-0.5 rounded ${
-                        def.category === 'compound'
+                        isMobilityEx
+                          ? 'bg-[var(--emerald-soft)] text-[var(--emerald)]'
+                          : def.category === 'compound'
                           ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
                           : 'bg-[var(--bg-surface)] text-[var(--text-secondary)]'
                       }`}
                     >
-                      {def.category} · {exRow.targetRepMin}–{exRow.targetRepMax} reps ·{' '}
-                      {formatRest(exRow.restSec)}
+                      {isMobilityEx
+                        ? `mobility · ${exRow.targetRepMin}–${exRow.targetRepMax}s · ${formatRest(
+                            exRow.restSec
+                          )}`
+                        : `${def.category} · ${exRow.targetRepMin}–${exRow.targetRepMax} reps · ${formatRest(
+                            exRow.restSec
+                          )}`}
                     </span>
+                    {dbMode && (
+                      <span className="text-[10px] font-semibold uppercase px-2 py-0.5 rounded bg-[var(--amber-soft)] text-[var(--amber)]">
+                        {dbMode === 'single' ? 'Single DB' : 'Each Hand'}
+                      </span>
+                    )}
                   </div>
                   <h3 className="text-base font-bold leading-snug">{def.name}</h3>
                   {exRow.progressionNote && (
@@ -1014,7 +1035,13 @@ export function ActiveWorkout({
                 <div>Set</div>
                 <div>Previous</div>
                 <div className="text-center">
-                  {isBodyweightPlus ? `+${settings.units}` : settings.units}
+                  {isBodyweightPlus
+                    ? `+${settings.units}`
+                    : dbMode === 'single'
+                    ? `${settings.units} (1 DB)`
+                    : dbMode === 'each'
+                    ? `${settings.units} (ea)`
+                    : settings.units}
                 </div>
                 <div className="text-center">{isTimed ? 'Sec' : 'Reps'}</div>
                 <div className="text-center">Done</div>
@@ -1062,6 +1089,8 @@ export function ActiveWorkout({
                                 ? prevSet.weight > 0
                                   ? `BW+${prevSet.weight}`
                                   : 'BW'
+                                : dbMode === 'each'
+                                ? `${prevSet.weight} ea`
                                 : prevSet.weight}{' '}
                               × {prevSet.reps}
                             </span>
@@ -1082,6 +1111,8 @@ export function ActiveWorkout({
                                 ? prevSet.weight > 0
                                   ? `BW+${prevSet.weight}`
                                   : 'BW'
+                                : dbMode === 'each'
+                                ? `${prevSet.weight} ea`
                                 : prevSet.weight}{' '}
                               × {prevSet.reps}
                             </button>
@@ -1170,7 +1201,13 @@ export function ActiveWorkout({
                       className="h-8 px-2.5 rounded-lg bg-[var(--accent-soft)] text-xs font-semibold text-[var(--accent)] flex items-center gap-1 active:scale-95 tabular-nums"
                     >
                       <Copy className="h-3 w-3" />
-                      {formatWeightDisplay(refWeight, def.loadType, settings.units)} → rest
+                      {formatWeightDisplay(
+                        refWeight,
+                        def.loadType,
+                        settings.units,
+                        def.dumbbellMode
+                      )}{' '}
+                      → rest
                     </button>
                   )}
                 </div>

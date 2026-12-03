@@ -173,7 +173,7 @@ export function CustomExerciseModal({ initialExercise, onSave, onClose }: Props)
                 className="w-full h-10 px-2.5 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)] text-xs font-medium"
               >
                 <option value="barbell">Barbell (Plate Calc)</option>
-                <option value="dumbbell">Dumbbell (DB Cap)</option>
+                <option value="dumbbell">Dumbbell / Kettlebell (per hand)</option>
                 <option value="bodyweight_plus">Bodyweight + Load (BW+)</option>
                 <option value="band">Band</option>
                 <option value="machine">Machine / Cable</option>
