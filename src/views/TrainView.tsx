@@ -63,6 +63,8 @@ interface Props {
   customExercises: ExerciseDef[];
   stravaRuns: StravaRunSummary[];
   customMuscles: MuscleGroup[];
+  requestedDayKey?: string | null;
+  onConsumeRequestedDay?: () => void;
   onChangeCustomMuscles: (muscles: MuscleGroup[]) => void;
   onQuickSwitchGym: (profile: Exclude<GymProfileId, 'custom'>) => void;
   onChangeModifier: (modifier: TrainingModifier) => void;
@@ -95,6 +97,8 @@ export function TrainView({
   customExercises,
   stravaRuns,
   customMuscles,
+  requestedDayKey,
+  onConsumeRequestedDay,
   onChangeCustomMuscles,
   onQuickSwitchGym,
   onChangeModifier,
@@ -141,6 +145,18 @@ export function TrainView({
 
   const [taperOverrideDate, setTaperOverrideDate] = useState<string | null>(null);
   const [selectedDayKey, setSelectedDayKey] = useState<string>(recommendedDay.key);
+
+  useEffect(() => {
+    if (!requestedDayKey) return;
+    if (
+      requestedDayKey === MOBILITY_DAY_KEY ||
+      split.days.some((d) => d.key === requestedDayKey)
+    ) {
+      setEditedPreview(null);
+      setSelectedDayKey(requestedDayKey);
+    }
+    onConsumeRequestedDay?.();
+  }, [requestedDayKey, split.days, onConsumeRequestedDay]);
   const [variationSeed, setVariationSeed] = useState(0);
   const [editedPreview, setEditedPreview] = useState<Workout | null>(null);
   const [readinessView, setReadinessView] = useState<'bars' | 'map'>('bars');

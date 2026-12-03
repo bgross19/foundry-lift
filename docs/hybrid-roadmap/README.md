@@ -24,7 +24,7 @@ Foundry closes that loop using two-way signals:
 
 ## Phased Delivery Roadmap
 
-### Phase 1A — Hybrid Foundation (Current Release)
+### Phase 1A — Hybrid Foundation (Implemented · `004_planned_workouts.sql`)
 - **Canonical Run Workout JSON Spec**: Shared tree model (`step` and `repeat` nodes) supporting distance (`mi`, `km`, `m`), time, and open durations alongside Pace Zones, Pace Ranges, HR Zones, HR Ranges, RPE, and Open targets.
 - **Training Pace Calculator**: Computes 5 zones from a recent 5K / 10K / Half Marathon / Marathon result (Riegel 15K anchor) or known Threshold pace, with manual per-zone fine-tuning.
 - **Dedicated `Plan` Calendar Tab** (visible when Runner Features are enabled): Weekly Mon–Sun strip + list view, quick workout templates, structured step & repeat builder, notes, completion toggling, and Supabase persistence (`public.planned_workouts` with RLS).
@@ -36,7 +36,7 @@ Foundry closes that loop using two-way signals:
 - **1-Tap Watch Calendar Sync**: Converts Foundry's canonical `RunWorkoutNode[]` JSON into Intervals.icu structured workout syntax and syncs scheduled dates directly to connected Garmin, COROS, Wahoo, and Suunto watches without waiting on hardware vendor enterprise queues.
 - **Two-Way Activity Completion**: Optionally matches completed run activities back to `planned_workouts` (`status = 'completed'`).
 
-### Phase 2 — Coach Workspace & Team Rosters
+### Phase 2 — Coach Workspace & Team Rosters (Implemented · `005_coach_workspace.sql`)
 - **Organization & Roster Data Model** (see `docs/hybrid-roadmap/schema-and-workout-spec.md`):
   - `coach_profiles`: Coach identity, credentials, and bio.
   - `training_groups`: Marathon cohorts, XC/Track squads, and pace pods.

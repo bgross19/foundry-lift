@@ -120,6 +120,7 @@ export interface UserSettings {
   soundEnabled: boolean;
   lockScreenNotifications: boolean;
   runnerFeaturesEnabled: boolean;
+  coachModeEnabled?: boolean;
   runDistanceUnit?: RunDistanceUnit;
   runningPaceProfile?: RunningPaceProfile | null;
   startingWeights?: StartingWeightBaselines | null;

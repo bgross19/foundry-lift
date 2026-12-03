@@ -133,6 +133,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   soundEnabled: true,
   lockScreenNotifications: false,
   runnerFeaturesEnabled: false,
+  coachModeEnabled: false,
   updatedAt: new Date(0).toISOString(),
 };
 
