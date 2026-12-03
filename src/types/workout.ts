@@ -84,6 +84,16 @@ export interface ExerciseDef {
 
 export type EquipmentMap = Record<EquipmentKey, boolean>;
 
+/** Non-identifying weight baselines produced by the optional onboarding estimator. */
+export interface StartingWeightBaselines {
+  barbellLower: number;
+  barbellUpperPush: number;
+  barbellUpperPull: number;
+  dumbbellCompound: number;
+  dumbbellIsolation: number;
+  machineBase: number;
+}
+
 export interface UserSettings {
   activeSplit: SplitId;
   activeGymProfile: GymProfileId;
@@ -107,6 +117,7 @@ export interface UserSettings {
   autoSupersets: boolean;
   soundEnabled: boolean;
   lockScreenNotifications: boolean;
+  startingWeights?: StartingWeightBaselines | null;
   updatedAt: string;
 }
 

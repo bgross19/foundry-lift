@@ -74,8 +74,10 @@ import type {
   GymProfileId,
   MuscleGroup,
   SplitId,
+  StartingWeightBaselines,
   StravaRunSummary,
   StravaStatus,
+  Units,
   UserSettings,
   Workout,
 } from './types/workout';
@@ -530,19 +532,57 @@ export function App() {
     );
   };
 
+  const handleApplyStartingWeights = (
+    baselines: StartingWeightBaselines | null,
+    chosenUnits?: Units
+  ) => {
+    const nextUnits = chosenUnits ?? settings.units;
+    const unitsChanged = nextUnits !== settings.units;
+    commitSettings({
+      ...settings,
+      units: nextUnits,
+      barbellWeight: unitsChanged
+        ? nextUnits === 'kg'
+          ? 20
+          : 45
+        : settings.barbellWeight,
+      maxDumbbellWeight: unitsChanged
+        ? nextUnits === 'kg'
+          ? 36
+          : 80
+        : settings.maxDumbbellWeight,
+      startingWeights: baselines,
+    });
+  };
+
   const handleCompleteOnboarding = (
     gymProfile: Exclude<GymProfileId, 'custom'>,
-    splitId: SplitId
+    splitId: SplitId,
+    startingWeights: StartingWeightBaselines | null,
+    chosenUnits: Units
   ) => {
     markOnboarded();
     saveLastSeenRelease(LATEST_RELEASE.version);
     setShowOnboarding(false);
+    const unitsChanged = chosenUnits !== settings.units;
     commitSettings({
       ...settings,
       activeGymProfile: gymProfile,
       equipment: { ...GYM_PROFILE_PRESETS[gymProfile].equipment },
       activeSplit: splitId,
       liftsPerWorkout: SPLITS[splitId].defaultLifts,
+      units: chosenUnits,
+      barbellWeight: unitsChanged
+        ? chosenUnits === 'kg'
+          ? 20
+          : 45
+        : settings.barbellWeight,
+      maxDumbbellWeight: unitsChanged
+        ? chosenUnits === 'kg'
+          ? 36
+          : 80
+        : settings.maxDumbbellWeight,
+      startingWeights,
     });
   };
 
@@ -775,6 +815,7 @@ export function App() {
               onRefreshStravaRuns={handleRefreshStravaRuns}
               onToggleLockScreenNotifications={handleToggleLockScreenNotifications}
               onOpenWhatsNew={() => setShowWhatsNew(true)}
+              onApplyStartingWeights={handleApplyStartingWeights}
             />
           )}
         </PullToRefresh>
@@ -782,6 +823,7 @@ export function App() {
 
       {showOnboarding && !userId && (
         <OnboardingModal
+          initialUnits={settings.units}
           onComplete={handleCompleteOnboarding}
           onGoToSignIn={() => {
             markOnboarded();
