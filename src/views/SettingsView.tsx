@@ -18,6 +18,7 @@ import {
   Sun,
   Trash2,
   Users,
+  Watch,
 } from 'lucide-react';
 import { LATEST_RELEASE } from '../data/releases';
 import { getEffectiveRunUnit } from '../engine/runningZones';
@@ -38,6 +39,7 @@ import { getSupabaseClient } from '../lib/supabase';
 import { isSupabaseConfigured } from '../lib/supabaseConfig';
 import type { SyncStatus } from '../lib/sync';
 import type { CoachAthleteLink } from '../types/coach';
+import type { IntervalsStatus } from '../types/running';
 import type {
   EquipmentKey,
   ExerciseDef,
@@ -62,6 +64,7 @@ interface Props {
   lastSyncedAt: string | null;
   stravaStatus: StravaStatus;
   stravaRunsCount: number;
+  intervalsStatus: IntervalsStatus;
   athleteCoachLinks: CoachAthleteLink[];
   passwordRecoveryMode: boolean;
   onDismissPasswordRecovery: () => void;
@@ -78,6 +81,8 @@ interface Props {
   onConnectStrava: () => Promise<void>;
   onDisconnectStrava: () => Promise<void>;
   onRefreshStravaRuns: () => Promise<void>;
+  onConnectIntervals: (apiKey: string, athleteId?: string) => Promise<void>;
+  onDisconnectIntervals: () => Promise<void>;
   onToggleLockScreenNotifications: () => Promise<void>;
   onOpenWhatsNew: () => void;
   onApplyStartingWeights: (baselines: StartingWeightBaselines | null, units?: Units) => void;
@@ -104,6 +109,7 @@ export function SettingsView({
   lastSyncedAt,
   stravaStatus,
   stravaRunsCount,
+  intervalsStatus,
   athleteCoachLinks,
   passwordRecoveryMode,
   onDismissPasswordRecovery,
@@ -120,6 +126,8 @@ export function SettingsView({
   onConnectStrava,
   onDisconnectStrava,
   onRefreshStravaRuns,
+  onConnectIntervals,
+  onDisconnectIntervals,
   onToggleLockScreenNotifications,
   onOpenWhatsNew,
   onApplyStartingWeights,
@@ -143,6 +151,10 @@ export function SettingsView({
   const [athleteDisplayName, setAthleteDisplayName] = useState('');
   const [coachBusy, setCoachBusy] = useState(false);
   const [coachFeedback, setCoachFeedback] = useState<string | null>(null);
+  const [intervalsApiKeyInput, setIntervalsApiKeyInput] = useState('');
+  const [intervalsAthleteIdInput, setIntervalsAthleteIdInput] = useState('');
+  const [intervalsBusy, setIntervalsBusy] = useState(false);
+  const [intervalsFeedback, setIntervalsFeedback] = useState<string | null>(null);
 
   const handleToggleRunnerFeatures = (enabled: boolean) => {
     if (enabled) {
@@ -684,6 +696,125 @@ export function SettingsView({
                 );
               })}
             </div>
+          </div>
+        )}
+
+        {settings.runnerFeaturesEnabled && userEmail && (
+          <div className="pt-3 border-t border-[var(--border-subtle)] space-y-2.5 text-xs">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-1.5 font-bold">
+                <Watch className="h-3.5 w-3.5 text-[var(--accent)]" />
+                <span>Watch Sync (Intervals.icu)</span>
+              </div>
+              <span
+                className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${
+                  intervalsStatus.connected
+                    ? 'bg-[var(--emerald-soft)] text-[var(--emerald)]'
+                    : 'bg-[var(--bg-surface)] text-[var(--text-secondary)]'
+                }`}
+              >
+                {intervalsStatus.connected ? 'Connected' : 'Optional'}
+              </span>
+            </div>
+
+            {intervalsStatus.connected ? (
+              <div className="rounded-xl bg-[var(--bg-surface)] p-2.5 flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="font-semibold truncate">
+                    {intervalsStatus.athleteName || 'Intervals.icu Athlete'}
+                  </div>
+                  <div className="text-[11px] text-[var(--text-muted)] truncate">
+                    ID {intervalsStatus.athleteId ?? '0'} · 1-tap Watch push active in Plan
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={intervalsBusy}
+                  onClick={async () => {
+                    setIntervalsBusy(true);
+                    setIntervalsFeedback(null);
+                    try {
+                      await onDisconnectIntervals();
+                      setIntervalsFeedback('Disconnected Intervals.icu watch sync.');
+                    } catch (err) {
+                      setIntervalsFeedback(
+                        err instanceof Error ? err.message : 'Disconnect failed'
+                      );
+                    } finally {
+                      setIntervalsBusy(false);
+                    }
+                  }}
+                  className="h-8 px-2.5 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[11px] text-[var(--text-secondary)]"
+                >
+                  Disconnect
+                </button>
+              </div>
+            ) : (
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  if (!intervalsApiKeyInput.trim()) return;
+                  setIntervalsBusy(true);
+                  setIntervalsFeedback(null);
+                  try {
+                    await onConnectIntervals(
+                      intervalsApiKeyInput.trim(),
+                      intervalsAthleteIdInput.trim() || '0'
+                    );
+                    setIntervalsApiKeyInput('');
+                    setIntervalsAthleteIdInput('');
+                    setIntervalsFeedback('Watch Sync connected via Intervals.icu!');
+                  } catch (err) {
+                    setIntervalsFeedback(
+                      err instanceof Error ? err.message : 'Could not verify API key'
+                    );
+                  } finally {
+                    setIntervalsBusy(false);
+                  }
+                }}
+                className="space-y-2"
+              >
+                <p className="text-[11px] text-[var(--text-muted)]">
+                  Push planned workouts straight to Garmin / COROS / Wahoo watches via{' '}
+                  <a
+                    href="https://intervals.icu/settings"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="underline text-[var(--accent)]"
+                  >
+                    Intervals.icu Settings → Developer Settings
+                  </a>
+                  .
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
+                  <input
+                    type="password"
+                    required
+                    value={intervalsApiKeyInput}
+                    onChange={(e) => setIntervalsApiKeyInput(e.target.value)}
+                    placeholder="Intervals API Key"
+                    className="sm:col-span-2 h-9 px-2.5 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)] font-mono"
+                  />
+                  <input
+                    type="text"
+                    value={intervalsAthleteIdInput}
+                    onChange={(e) => setIntervalsAthleteIdInput(e.target.value)}
+                    placeholder="Athlete ID (0)"
+                    className="h-9 px-2.5 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)]"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={intervalsBusy || !intervalsApiKeyInput.trim()}
+                  className="w-full h-9 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] font-bold disabled:opacity-45"
+                >
+                  {intervalsBusy ? 'Verifying...' : 'Connect Watch Sync'}
+                </button>
+              </form>
+            )}
+            {intervalsFeedback && (
+              <p className="text-[11px] text-[var(--accent)]">{intervalsFeedback}</p>
+            )}
           </div>
         )}
       </section>

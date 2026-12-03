@@ -1,5 +1,6 @@
 import { buildExerciseMap } from '../data/exercises';
 import type { ExerciseDef, Units, Workout } from '../types/workout';
+import { isNativePlatform } from './nativePlatform';
 
 export function formatDuration(seconds: number): string {
   const safe = Math.max(0, Math.floor(seconds));
@@ -119,7 +120,38 @@ export function workoutsToCsv(
   return rows.join('\n');
 }
 
+function bytesToBase64(bytes: Uint8Array): string {
+  const chunkSize = 0x8000;
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    const slice = bytes.subarray(i, i + chunkSize);
+    binary += String.fromCharCode(...slice);
+  }
+  return btoa(binary);
+}
+
+async function shareNativeFile(filename: string, data: string, utf8: boolean): Promise<void> {
+  const [{ Filesystem, Directory, Encoding }, { Share }] = await Promise.all([
+    import('@capacitor/filesystem'),
+    import('@capacitor/share'),
+  ]);
+  const res = await Filesystem.writeFile({
+    path: filename,
+    data,
+    directory: Directory.Cache,
+    encoding: utf8 ? Encoding.UTF8 : undefined,
+  });
+  await Share.share({
+    title: filename,
+    url: res.uri,
+  });
+}
+
 export function downloadFile(filename: string, content: string, mimeType: string): void {
+  if (isNativePlatform()) {
+    void shareNativeFile(filename, content, true).catch(() => {});
+    return;
+  }
   const blob = new Blob([content], { type: mimeType });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -136,6 +168,10 @@ export function downloadBinaryFile(
   bytes: Uint8Array,
   mimeType = 'application/octet-stream'
 ): void {
+  if (isNativePlatform()) {
+    void shareNativeFile(filename, bytesToBase64(bytes), false).catch(() => {});
+    return;
+  }
   const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
   const blob = new Blob([buffer], { type: mimeType });
   const url = URL.createObjectURL(blob);

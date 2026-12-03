@@ -10,6 +10,16 @@ export interface ReleaseNote {
  */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '2.11.0',
+    date: '2026-12-03',
+    title: 'Automatic Watch Sync & Native Mobile Foundations',
+    highlights: [
+      'Added Watch Sync via Intervals.icu in Settings → Runner Features and 1-tap Watch push buttons inside Plan so structured runs automatically sync to linked Garmin, COROS, Wahoo, and Suunto calendars.',
+      'Added native Capacitor mobile wrapper foundations (Taptic/Haptics, native local rest notifications, OS Share Sheet exports, deep-link OAuth, and a dedicated mobile build pipeline) alongside a pre-built Garmin Training API compiler.',
+      'Your existing GitHub Pages web PWA and Strava workflow continue operating seamlessly.',
+    ],
+  },
+  {
     version: '2.10.0',
     date: '2026-12-03',
     title: 'Coach Workspace, Team Rosters & Hybrid Templates',

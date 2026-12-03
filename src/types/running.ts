@@ -59,6 +59,7 @@ export interface PlannedWorkout {
   strengthDayKey?: string;
   completedWorkoutId?: string | null;
   completedStravaActivityId?: number | null;
+  intervalsEventId?: number | null;
   coachId?: string | null;
   groupId?: string | null;
   coachComment?: string;
@@ -81,4 +82,13 @@ export interface RunningPaceProfile {
   thresholdSecPerKm: number;
   zones: Record<PaceZoneId, PaceZoneBounds>;
   updatedAt: string;
+}
+
+export interface IntervalsStatus {
+  connected: boolean;
+  athleteId: string | null;
+  athleteName: string | null;
+  authMode: 'api_key' | 'oauth' | null;
+  oauthConfigured: boolean;
+  connectedAt: string | null;
 }

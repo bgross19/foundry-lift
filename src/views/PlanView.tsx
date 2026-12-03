@@ -13,6 +13,7 @@ import {
   Plus,
   Trash2,
   Users,
+  Watch,
 } from 'lucide-react';
 import {
   addDaysToDateString,
@@ -46,10 +47,12 @@ interface Props {
   plannedWorkouts: PlannedWorkout[];
   completedWorkouts: Workout[];
   activeCoaches?: CoachAthleteLink[];
+  intervalsConnected?: boolean;
   onSavePlannedWorkout: (workout: PlannedWorkout) => void;
   onDeletePlannedWorkout: (plannedId: string) => void;
   onSavePaceZones: (profile: RunningPaceProfile | null, unit: RunDistanceUnit) => void;
   onStartPrescribedLift?: (strengthDayKey?: string) => void;
+  onPushRunToIntervals?: (workout: PlannedWorkout) => Promise<void>;
 }
 
 const WEEKDAY_LABELS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -78,10 +81,12 @@ export function PlanView({
   plannedWorkouts,
   completedWorkouts,
   activeCoaches = [],
+  intervalsConnected = false,
   onSavePlannedWorkout,
   onDeletePlannedWorkout,
   onSavePaceZones,
   onStartPrescribedLift,
+  onPushRunToIntervals,
 }: Props) {
   const todayStr = toLocalDateString();
   const unit = getEffectiveRunUnit(settings);
@@ -96,6 +101,7 @@ export function PlanView({
   const [feedbackOpenId, setFeedbackOpenId] = useState<string | null>(null);
   const [rpeDraft, setRpeDraft] = useState<number>(6);
   const [commentDraft, setCommentDraft] = useState<string>('');
+  const [pushingId, setPushingId] = useState<string | null>(null);
 
   const weekDates = useMemo(
     () => WEEKDAY_LABELS.map((_, idx) => addDaysToDateString(weekStart, idx)),
@@ -495,6 +501,41 @@ export function PlanView({
                       <MessageSquare className="h-3 w-3 text-[var(--accent)]" />
                       RPE
                     </button>
+                    {pw.sport === 'run' && intervalsConnected && onPushRunToIntervals && (
+                      <button
+                        type="button"
+                        disabled={pushingId === pw.id}
+                        onClick={async () => {
+                          setPushingId(pw.id);
+                          setFitFeedback(null);
+                          try {
+                            await onPushRunToIntervals(pw);
+                            setFitFeedback(
+                              `Synced "${pw.title}" to Intervals.icu (pushes automatically to linked GPS watches).`
+                            );
+                          } catch (err) {
+                            setFitFeedback(
+                              err instanceof Error ? err.message : 'Watch sync failed'
+                            );
+                          } finally {
+                            setPushingId(null);
+                          }
+                        }}
+                        className={`h-8 px-2 rounded-lg border text-[11px] font-semibold flex items-center gap-1 disabled:opacity-50 ${
+                          pw.intervalsEventId != null
+                            ? 'bg-[var(--emerald-soft)] border-[var(--emerald)]/40 text-[var(--emerald)]'
+                            : 'bg-[var(--bg-surface)] border-[var(--border-subtle)]'
+                        }`}
+                        title="Push structured workout to watch via Intervals.icu"
+                      >
+                        <Watch className="h-3 w-3" />
+                        {pushingId === pw.id
+                          ? 'Syncing'
+                          : pw.intervalsEventId != null
+                          ? 'Watch ✓'
+                          : 'Watch'}
+                      </button>
+                    )}
                     {pw.sport === 'run' && (
                       <button
                         type="button"
