@@ -1,26 +1,6 @@
 @import "tailwindcss";
 
 :root,
-[data-theme="dark"] {
-  --bg-canvas: #0b0d12;
-  --bg-card: #141821;
-  --bg-surface: #1e2433;
-  --bg-input: #11151e;
-  --border-subtle: #262e40;
-  --text-primary: #f3f6fc;
-  --text-secondary: #98a2b3;
-  --text-muted: #667085;
-  --accent: #ff5a36;
-  --accent-hover: #ff6e4e;
-  --accent-soft: rgba(255, 90, 54, 0.14);
-  --emerald: #10b981;
-  --emerald-soft: rgba(16, 185, 129, 0.14);
-  --amber: #f59e0b;
-  --amber-soft: rgba(245, 158, 11, 0.14);
-  --blue: #3b82f6;
-  --blue-soft: rgba(59, 130, 246, 0.14);
-}
-
 [data-theme="light"] {
   --bg-canvas: #f4f6fa;
   --bg-card: #ffffff;
@@ -39,6 +19,26 @@
   --amber-soft: rgba(217, 119, 6, 0.12);
   --blue: #2563eb;
   --blue-soft: rgba(37, 99, 235, 0.1);
+}
+
+[data-theme="dark"] {
+  --bg-canvas: #0b0d12;
+  --bg-card: #141821;
+  --bg-surface: #1e2433;
+  --bg-input: #11151e;
+  --border-subtle: #262e40;
+  --text-primary: #f3f6fc;
+  --text-secondary: #98a2b3;
+  --text-muted: #667085;
+  --accent: #ff5a36;
+  --accent-hover: #ff6e4e;
+  --accent-soft: rgba(255, 90, 54, 0.14);
+  --emerald: #10b981;
+  --emerald-soft: rgba(16, 185, 129, 0.14);
+  --amber: #f59e0b;
+  --amber-soft: rgba(245, 158, 11, 0.14);
+  --blue: #3b82f6;
+  --blue-soft: rgba(59, 130, 246, 0.14);
 }
 
 html,

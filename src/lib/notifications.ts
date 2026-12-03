@@ -49,7 +49,12 @@ export function findNextPendingSet(
     const nextSet = ex.sets.find((s) => !s.isWarmup && !s.completed);
     if (nextSet) {
       const name = def?.name ?? ex.exerciseId;
-      const weightLabel = formatWeightDisplay(nextSet.weight, def?.loadType, units);
+      const weightLabel = formatWeightDisplay(
+        nextSet.weight,
+        def?.loadType,
+        units,
+        def?.dumbbellMode
+      );
       return {
         exerciseName: name,
         setSummary: `${weightLabel} × ${nextSet.reps}`,

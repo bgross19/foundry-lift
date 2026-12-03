@@ -147,6 +147,18 @@ export const FOUNDRY_TO_FIT_EXERCISE: Record<string, FitExerciseMapping> = {
   weighted_plank: { category: FIT_EXERCISE_CATEGORY.plank, categorySubtype: 43, isTimed: true }, // plank
   dead_bug: { category: FIT_EXERCISE_CATEGORY.hipStability, categorySubtype: 2 }, // weightedDeadBug
   neck_flexion_plate: { category: FIT_EXERCISE_CATEGORY.warmUp, categorySubtype: 1 }, // neckTilts
+
+  // ==================== STRETCHING & MOBILITY ====================
+  mob_90_90_hip: { category: FIT_EXERCISE_CATEGORY.warmUp, categorySubtype: 74, isTimed: true }, // ninetyNinetyHipSwitch
+  mob_worlds_greatest: { category: FIT_EXERCISE_CATEGORY.warmUp, categorySubtype: 48, isTimed: true }, // stretchLungeWithSpinalTwist
+  mob_couch_stretch: { category: FIT_EXERCISE_CATEGORY.warmUp, categorySubtype: 45, isTimed: true }, // stretchHipFlexorAndQuad
+  mob_hamstring_floss: { category: FIT_EXERCISE_CATEGORY.warmUp, categorySubtype: 44, isTimed: true }, // stretchHamstring
+  mob_pigeon_pose: { category: FIT_EXERCISE_CATEGORY.warmUp, categorySubtype: 59, isTimed: true }, // stretchPigeonPose
+  mob_ankle_wall_mob: { category: FIT_EXERCISE_CATEGORY.warmUp, categorySubtype: 87, isTimed: true }, // ankleStretch
+  mob_thoracic_open_book: { category: FIT_EXERCISE_CATEGORY.warmUp, categorySubtype: 24, isTimed: true }, // thoracicRotation
+  mob_cat_cow_child: { category: FIT_EXERCISE_CATEGORY.warmUp, categorySubtype: 38, isTimed: true }, // stretchCatCow
+  mob_doorway_pec_stretch: { category: FIT_EXERCISE_CATEGORY.warmUp, categorySubtype: 58, isTimed: true }, // stretchPectoral
+  mob_dead_hang_decompress: { category: FIT_EXERCISE_CATEGORY.warmUp, categorySubtype: 63, isTimed: true }, // stretchShoulder
 };
 
 const PATTERN_FALLBACKS: Record<MovementPattern, FitExerciseMapping> = {
@@ -163,6 +175,7 @@ const PATTERN_FALLBACKS: Record<MovementPattern, FitExerciseMapping> = {
   triceps: { category: FIT_EXERCISE_CATEGORY.tricepsExtension, categorySubtype: 39 }, // tricepsPressdown
   core: { category: FIT_EXERCISE_CATEGORY.crunch, categorySubtype: 83 }, // crunch
   neck: { category: FIT_EXERCISE_CATEGORY.warmUp, categorySubtype: 1 }, // neckTilts
+  mobility: { category: FIT_EXERCISE_CATEGORY.warmUp, categorySubtype: 45, isTimed: true }, // stretchHipFlexorAndQuad
 };
 
 const KEYWORD_RULES: Array<{ test: RegExp; mapping: FitExerciseMapping }> = [

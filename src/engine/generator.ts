@@ -1,5 +1,5 @@
 import { buildExerciseMap, getAllExercises } from '../data/exercises';
-import { SPLITS } from '../data/splits';
+import { MOBILITY_DAY_DEF, MOBILITY_DAY_KEY, SPLITS } from '../data/splits';
 import type {
   EquipmentMap,
   ExerciseDef,
@@ -157,6 +157,61 @@ export function generateWorkout(params: {
   const allExercises = getAllExercises(customExercises);
   const exerciseMap = buildExerciseMap(customExercises);
 
+  if (dayKey === MOBILITY_DAY_KEY) {
+    const mobilityPool = allExercises.filter(
+      (ex) =>
+        ex.movementPattern === 'mobility' &&
+        isExerciseAvailable(ex, settings.equipment) &&
+        !preferences[ex.id]?.excluded
+    );
+    const count = Math.min(mobilityPool.length, 7);
+    const ordered: ExerciseDef[] = [];
+    for (let i = 0; i < count; i++) {
+      ordered.push(mobilityPool[(i + variationSeed) % mobilityPool.length]);
+    }
+    const now = new Date().toISOString();
+    const workoutExercises: WorkoutExercise[] = ordered.map((def, idx) => ({
+      id: createId(),
+      exerciseId: def.id,
+      orderIndex: idx,
+      supersetGroup: null,
+      targetRepMin: 45,
+      targetRepMax: 60,
+      restSec: 20,
+      effortRating: null,
+      progressionNote: 'Hold 45–60s · slow nasal breathing',
+      progressionBadge: 'hold',
+      updatedAt: now,
+      sets: [0, 1].map((setIdx) => ({
+        id: createId(),
+        setIndex: setIdx,
+        isWarmup: false,
+        weight: 0,
+        reps: 45,
+        completed: false,
+        isPr: false,
+        completedAt: null,
+        updatedAt: now,
+      })),
+    }));
+
+    return {
+      id: createId(),
+      splitId,
+      dayKey: MOBILITY_DAY_KEY,
+      title: MOBILITY_DAY_DEF.label,
+      gymProfile: settings.activeGymProfile,
+      startedAt: now,
+      completedAt: null,
+      durationSec: 0,
+      totalVolume: 0,
+      notes: '',
+      cooldownCompleted: false,
+      exercises: workoutExercises,
+      updatedAt: now,
+    };
+  }
+
   const split = SPLITS[splitId];
   const day: SplitDayDef =
     split.days.find((d) => d.key === dayKey) ?? split.days[0];
@@ -178,7 +233,10 @@ export function generateWorkout(params: {
   const lastUsedIds = new Set(lastSameDay?.exercises.map((e) => e.exerciseId) ?? []);
 
   const available = allExercises.filter(
-    (ex) => isExerciseAvailable(ex, settings.equipment) && !preferences[ex.id]?.excluded
+    (ex) =>
+      ex.movementPattern !== 'mobility' &&
+      isExerciseAvailable(ex, settings.equipment) &&
+      !preferences[ex.id]?.excluded
   );
 
   const chosenDefs: ExerciseDef[] = [];
@@ -327,11 +385,15 @@ export function getSwapCandidates(
   if (!current) return allExercises;
 
   const excluded = new Set(excludeIds);
+  const isMobility = current.movementPattern === 'mobility';
 
   return allExercises
     .filter((ex) => {
       if (ex.id === exerciseId || excluded.has(ex.id)) return false;
       if (preferences[ex.id]?.excluded) return false;
+      if (isMobility ? ex.movementPattern !== 'mobility' : ex.movementPattern === 'mobility') {
+        return false;
+      }
       if (!includeUnavailable && !isExerciseAvailable(ex, settings.equipment)) return false;
       return true;
     })

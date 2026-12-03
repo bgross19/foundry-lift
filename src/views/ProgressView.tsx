@@ -386,7 +386,8 @@ export function ProgressView({ workouts, units, customExercises, stravaRuns }: P
                     {formatWeightDisplay(
                       activeDetail.bestWeight,
                       activeDetail.ex.loadType,
-                      units
+                      units,
+                      activeDetail.ex.dumbbellMode
                     )}
                     {activeDetail.bestE1RM > 0 ? ` · E1RM ${activeDetail.bestE1RM}` : ''}
                   </div>

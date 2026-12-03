@@ -367,4 +367,59 @@ describe('Strava FIT strength encoding', () => {
       toEpochMs(messages.setMesgs![1].startTime)
     ).toBeGreaterThan(toEpochMs(messages.setMesgs![0].timestamp));
   });
+
+  it('encodes Stretching & Mobility workouts using flexibilityTraining subSport and hold durations', () => {
+    const workout: Workout = {
+      id: 'w-mob-fit',
+      splitId: 'ppl',
+      dayKey: 'mobility',
+      title: 'Stretching & Mobility',
+      gymProfile: 'school',
+      startedAt: '2026-12-03T07:00:00.000Z',
+      completedAt: '2026-12-03T07:15:00.000Z',
+      durationSec: 900,
+      totalVolume: 0,
+      notes: '',
+      cooldownCompleted: false,
+      updatedAt: '2026-12-03T07:15:00.000Z',
+      exercises: [
+        {
+          id: 'm1',
+          exerciseId: 'mob_couch_stretch',
+          orderIndex: 0,
+          supersetGroup: null,
+          targetRepMin: 45,
+          targetRepMax: 60,
+          restSec: 20,
+          effortRating: 'easy',
+          updatedAt: '2026-12-03T07:05:00.000Z',
+          sets: [
+            {
+              id: 's1',
+              setIndex: 0,
+              isWarmup: false,
+              weight: 0,
+              reps: 45,
+              completed: true,
+              isPr: false,
+              completedAt: '2026-12-03T07:02:00.000Z',
+              updatedAt: '2026-12-03T07:02:00.000Z',
+            },
+          ],
+        },
+      ],
+    };
+
+    const bytes = encodeWorkoutToFitBytes(workout, EXERCISE_MAP, 'lbs');
+    expect(bytes).not.toBeNull();
+
+    const decoder = new Decoder(Stream.fromByteArray(bytes!));
+    expect(decoder.isFIT()).toBe(true);
+    expect(decoder.checkIntegrity()).toBe(true);
+    const { messages, errors } = decoder.read();
+    expect(errors).toEqual([]);
+    expect(messages.sessionMesgs?.[0]?.subSport).toBe('flexibilityTraining');
+    expect(messages.setMesgs?.[0]?.category).toEqual(['warmUp']);
+    expect(messages.setMesgs?.[0]?.duration).toBe(45);
+  });
 });

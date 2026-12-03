@@ -51,11 +51,14 @@ export type MovementPattern =
   | 'biceps'
   | 'triceps'
   | 'core'
-  | 'neck';
+  | 'neck'
+  | 'mobility';
 
 export type ExerciseCategory = 'compound' | 'isolation';
 
 export type LoadType = 'barbell' | 'dumbbell' | 'bodyweight_plus' | 'machine' | 'band';
+
+export type DumbbellMode = 'each' | 'single';
 
 export type EffortRating = 'easy' | 'target' | 'hard';
 
@@ -72,6 +75,7 @@ export interface ExerciseDef {
   secondaryMuscles: MuscleGroup[];
   requiredEquipment: EquipmentKey[];
   loadType: LoadType;
+  dumbbellMode?: DumbbellMode;
   runnerFriendly: boolean;
   formCue: string;
   isCustom?: boolean;

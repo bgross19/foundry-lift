@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Award, Calendar, Check, Clock, Download, ExternalLink, Flame, Pencil, Plus, RotateCcw, Share2, Trash2, X } from 'lucide-react';
 import { buildExerciseMap } from '../data/exercises';
 import { formatGymProfileLabel } from '../data/splits';
+import { getDumbbellMode } from '../engine/progression';
 import {
   computeWorkoutVolume,
   formatDateShort,
@@ -446,6 +447,16 @@ export function HistoryView({
 
               {editing.exercises.map((exRow) => {
                 const def = exerciseMap[exRow.exerciseId];
+                const dbMode = getDumbbellMode(def);
+                const weightHeader =
+                  def?.loadType === 'bodyweight_plus'
+                    ? `+${units}`
+                    : dbMode === 'single'
+                    ? `${units} (1 DB)`
+                    : dbMode === 'each'
+                    ? `${units} (ea)`
+                    : units;
+                const repHeader = def?.movementPattern === 'mobility' ? 'Sec' : 'Reps';
                 let setNum = 0;
 
                 return (
@@ -491,6 +502,13 @@ export function HistoryView({
                         <Plus className="h-3 w-3" />
                         Set
                       </button>
+                    </div>
+
+                    <div className="grid grid-cols-[28px_1fr_1fr_32px] gap-2 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)] px-0.5">
+                      <span>Set</span>
+                      <span className="text-center">{weightHeader}</span>
+                      <span className="text-center">{repHeader}</span>
+                      <span />
                     </div>
 
                     {exRow.sets.map((s) => (

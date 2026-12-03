@@ -206,8 +206,13 @@ export function SwapExerciseModal({
                   <div className="text-right shrink-0">
                     {last ? (
                       <div className="text-xs font-medium tabular-nums text-[var(--emerald)]">
-                        {formatWeightDisplay(last.topWeight, ex.loadType, settings.units)} ×{' '}
-                        {last.topReps}
+                        {formatWeightDisplay(
+                          last.topWeight,
+                          ex.loadType,
+                          settings.units,
+                          ex.dumbbellMode
+                        )}{' '}
+                        × {last.topReps}
                       </div>
                     ) : (
                       <Dumbbell className="h-4 w-4 text-[var(--text-muted)] ml-auto" />

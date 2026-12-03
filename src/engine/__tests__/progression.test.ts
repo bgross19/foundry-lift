@@ -7,6 +7,7 @@ import {
   estimate1RM,
   formatWeightDisplay,
   generateWarmupSets,
+  getDumbbellMode,
   suggestExerciseTargets,
 } from '../progression';
 
@@ -175,6 +176,12 @@ describe('progression engine', () => {
     expect(suggestion.lastSessionSummary).toContain('BW ×');
     expect(formatWeightDisplay(0, 'bodyweight_plus', 'lbs')).toBe('BW');
     expect(formatWeightDisplay(25, 'bodyweight_plus', 'lbs')).toBe('BW + 25 lbs');
+    expect(formatWeightDisplay(35, 'dumbbell', 'lbs', 'each')).toBe('35 lbs ea');
+    expect(formatWeightDisplay(35, 'dumbbell', 'lbs', 'single')).toBe('35 lbs (1 DB)');
+    expect(getDumbbellMode(EXERCISE_MAP['db_bench_press'])).toBe('each');
+    expect(getDumbbellMode(EXERCISE_MAP['goblet_squat'])).toBe('single');
+    expect(getDumbbellMode(EXERCISE_MAP['bb_bench_press'])).toBeNull();
+    expect(DEFAULT_SETTINGS.theme).toBe('light');
     expect(detectSetPR('pull_up', 0, 9, history)).toBe(true);
     expect(detectSetPR('pull_up', 0, 7, history)).toBe(false);
   });

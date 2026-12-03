@@ -10,6 +10,16 @@ export interface ReleaseNote {
  */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '2.5.0',
+    date: '2026-12-03',
+    title: 'Light Mode Default, Mobility Flow & Dumbbell Clarity',
+    highlights: [
+      'Light Mode is now the default appearance (your Dark Mode toggle in Settings stays available anytime).',
+      'Added an optional Stretching & Mobility routine pill right next to your active split days (e.g. Legs · Push · Pull · Mobility) with 10 runner-friendly timed stretches and zero impact on lifting rotation or muscle freshness.',
+      'Dumbbell weights are now clearly labeled per hand ("ea") for paired lifts or "(1 DB)" for single-bell movements like Goblet Squat and Single-Arm Row.',
+    ],
+  },
+  {
     version: '2.4.1',
     date: '2026-12-02',
     title: 'Hold-and-Drag Lineup Reordering',

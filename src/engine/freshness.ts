@@ -1,5 +1,5 @@
 import { buildExerciseMap } from '../data/exercises';
-import { MUSCLE_LABELS, SPLITS } from '../data/splits';
+import { MOBILITY_DAY_KEY, MUSCLE_LABELS, SPLITS } from '../data/splits';
 import type {
   ExerciseDef,
   MuscleFreshness,
@@ -81,13 +81,14 @@ export function calculateMuscleFreshness(
     .sort((a, b) => new Date(b.completedAt!).getTime() - new Date(a.completedAt!).getTime());
 
   for (const w of completed) {
+    if (w.dayKey === MOBILITY_DAY_KEY) continue;
     const completedMs = new Date(w.completedAt!).getTime();
     const hoursAgo = Math.max(0, (nowMs - completedMs) / (1000 * 60 * 60));
     const isThisWeek = completedMs >= sevenDaysAgoMs;
 
     for (const ex of w.exercises) {
       const def = exerciseMap[ex.exerciseId];
-      if (!def) continue;
+      if (!def || def.movementPattern === 'mobility') continue;
 
       const workingSets = ex.sets.filter((s) => !s.isWarmup && s.completed).length;
       if (workingSets === 0) continue;
@@ -142,7 +143,7 @@ export function recommendNextDay(
   if (split.days.length <= 1) return split.days[0];
 
   const completed = workouts
-    .filter((w) => Boolean(w.completedAt))
+    .filter((w) => Boolean(w.completedAt) && w.dayKey !== MOBILITY_DAY_KEY)
     .sort((a, b) => new Date(b.completedAt!).getTime() - new Date(a.completedAt!).getTime());
 
   const lastMatchingSplit = completed.find((w) => w.splitId === splitId);

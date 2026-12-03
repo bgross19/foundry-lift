@@ -4,6 +4,7 @@ import {
   COMMERCIAL_GYM_EQUIPMENT,
   DEFAULT_SETTINGS,
   HOME_GYM_EQUIPMENT,
+  MOBILITY_DAY_KEY,
 } from '../../data/splits';
 import type { ExerciseDef, SplitId, UserSettings } from '../../types/workout';
 import {
@@ -250,5 +251,38 @@ describe('workout generator', () => {
     expect(reorderWorkoutExercises(base.exercises, 1, 1)).toBe(base.exercises);
     expect(reorderWorkoutExercises(base.exercises, -1, 2)).toBe(base.exercises);
     expect(reorderWorkoutExercises(base.exercises, 0, base.exercises.length)).toBe(base.exercises);
+  });
+
+  it('builds a timed Stretching & Mobility routine only when explicitly selected and excludes mobility from lifting days', () => {
+    const normalPpl = generateWorkout({
+      splitId: 'ppl',
+      dayKey: 'legs',
+      settings: DEFAULT_SETTINGS,
+      completedWorkouts: [],
+      preferences: {},
+    });
+    expect(
+      normalPpl.exercises.some(
+        (ex) => EXERCISE_MAP[ex.exerciseId]?.movementPattern === 'mobility'
+      )
+    ).toBe(false);
+
+    const mobility = generateWorkout({
+      splitId: 'ppl',
+      dayKey: MOBILITY_DAY_KEY,
+      settings: DEFAULT_SETTINGS,
+      completedWorkouts: [],
+      preferences: {},
+    });
+    expect(mobility.dayKey).toBe(MOBILITY_DAY_KEY);
+    expect(mobility.title).toBe('Stretching & Mobility');
+    expect(mobility.exercises.length).toBeGreaterThanOrEqual(6);
+    for (const ex of mobility.exercises) {
+      expect(EXERCISE_MAP[ex.exerciseId]?.movementPattern).toBe('mobility');
+      expect(ex.targetRepMin).toBe(45);
+      expect(ex.targetRepMax).toBe(60);
+      expect(ex.restSec).toBe(20);
+      expect(ex.sets.every((s) => !s.isWarmup && s.weight === 0 && s.reps === 45)).toBe(true);
+    }
   });
 });

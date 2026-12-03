@@ -229,6 +229,9 @@ export function encodeWorkoutToFitBytes(
   };
   encoder.onMesg(Profile.MesgNum.EVENT, stopEvent);
 
+  const isMobility = workout.dayKey === 'mobility';
+  const fitSubSport = isMobility ? 'flexibilityTraining' : 'strengthTraining';
+
   const lapMesg: LapMesg = {
     messageIndex: 0,
     timestamp: endDate,
@@ -236,7 +239,7 @@ export function encodeWorkoutToFitBytes(
     totalElapsedTime: elapsedSec,
     totalTimerTime: elapsedSec,
     sport: 'training',
-    subSport: 'strengthTraining',
+    subSport: fitSubSport,
     event: 'lap',
     eventType: 'stop',
   };
@@ -249,7 +252,7 @@ export function encodeWorkoutToFitBytes(
     totalElapsedTime: elapsedSec,
     totalTimerTime: elapsedSec,
     sport: 'training',
-    subSport: 'strengthTraining',
+    subSport: fitSubSport,
     event: 'session',
     eventType: 'stop',
     firstLapIndex: 0,
