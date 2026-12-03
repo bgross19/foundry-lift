@@ -10,6 +10,7 @@ import {
   RefreshCw,
   Settings as SettingsIcon,
   Sparkles,
+  Users,
   X,
 } from 'lucide-react';
 import { ActiveWorkout } from './components/ActiveWorkout';
@@ -21,6 +22,7 @@ import { LATEST_RELEASE, shouldShowWhatsNew } from './data/releases';
 import { DEFAULT_SETTINGS, GYM_PROFILE_PRESETS, SPLITS } from './data/splits';
 import { buildRepeatWorkout } from './engine/generator';
 import { deleteCurrentAccount } from './lib/accountClient';
+import { fetchCoachLinks } from './lib/coachClient';
 import {
   clearWorkoutNotifications,
   requestNotificationPermission,
@@ -71,6 +73,7 @@ import {
   pullAndMergeCloud,
   type SyncStatus,
 } from './lib/sync';
+import type { CoachAthleteLink } from './types/coach';
 import type {
   PlannedWorkout,
   RunDistanceUnit,
@@ -90,13 +93,14 @@ import type {
   UserSettings,
   Workout,
 } from './types/workout';
+import { CoachView } from './views/CoachView';
 import { HistoryView } from './views/HistoryView';
 import { PlanView } from './views/PlanView';
 import { ProgressView } from './views/ProgressView';
 import { SettingsView } from './views/SettingsView';
 import { TrainView } from './views/TrainView';
 
-type TabId = 'train' | 'plan' | 'history' | 'progress' | 'settings';
+type TabId = 'train' | 'plan' | 'history' | 'progress' | 'settings' | 'coach';
 
 export function App() {
   const [tab, setTab] = useState<TabId>('train');
@@ -114,6 +118,8 @@ export function App() {
   const [plannedWorkouts, setPlannedWorkouts] = useState<PlannedWorkout[]>(() =>
     loadPlannedWorkouts()
   );
+  const [athleteCoachLinks, setAthleteCoachLinks] = useState<CoachAthleteLink[]>([]);
+  const [requestedTrainDayKey, setRequestedTrainDayKey] = useState<string | null>(null);
   const [stravaStatus, setStravaStatus] = useState<StravaStatus>(() => loadStravaStatus());
   const [stravaRuns, setStravaRuns] = useState<StravaRunSummary[]>(() => loadStravaRuns());
   const [stravaMessage, setStravaMessage] = useState<string | null>(null);
@@ -167,6 +173,7 @@ export function App() {
     setCustomExercises([]);
     setCustomMuscles(['chest', 'back', 'quads', 'core']);
     setPlannedWorkouts([]);
+    setAthleteCoachLinks([]);
     setActiveDraft(null);
     setIsWorkoutFullscreen(false);
     setStravaStatus({
@@ -208,6 +215,16 @@ export function App() {
     return () => window.clearTimeout(t);
   }, [stravaMessage]);
 
+  const loadAthleteCoachLinks = useCallback(async (uid: string | null) => {
+    if (!uid || (typeof navigator !== 'undefined' && !navigator.onLine)) return;
+    try {
+      const res = await fetchCoachLinks(uid);
+      setAthleteCoachLinks(res.asAthlete);
+    } catch {
+      // Non-fatal offline/no-coach state
+    }
+  }, []);
+
   const refreshStravaData = useCallback(async (uid: string | null, includeRuns: boolean) => {
     if (!uid || (typeof navigator !== 'undefined' && !navigator.onLine)) return;
     try {
@@ -248,6 +265,7 @@ export function App() {
           setCustomExercises(merged.customExercises);
           setPlannedWorkouts(merged.plannedWorkouts);
           refreshStravaData(uid, merged.settings.runnerFeaturesEnabled);
+          void loadAthleteCoachLinks(uid);
         } else {
           const res = await flushSyncQueue(uid);
           if (res.error) throw new Error(res.error);
@@ -260,7 +278,7 @@ export function App() {
         setSyncStatus('error');
       }
     },
-    [refreshStravaData]
+    [refreshStravaData, loadAthleteCoachLinks]
   );
 
   // Supabase Auth listener
@@ -703,7 +721,11 @@ export function App() {
 
   const effectiveStravaRuns = settings.runnerFeaturesEnabled ? stravaRuns : [];
   const activeTab: TabId =
-    !settings.runnerFeaturesEnabled && tab === 'plan' ? 'train' : tab;
+    !settings.runnerFeaturesEnabled && tab === 'plan'
+      ? 'train'
+      : !settings.coachModeEnabled && tab === 'coach'
+      ? 'train'
+      : tab;
 
   if (activeDraft && isWorkoutFullscreen) {
     return (
@@ -735,7 +757,11 @@ export function App() {
   return (
     <div className="min-h-screen flex flex-col">
       <header className="sticky top-0 z-30 border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)]/92 backdrop-blur-md safe-top">
-        <div className="max-w-xl mx-auto px-4 h-13 flex items-center justify-between">
+        <div
+          className={`${
+            activeTab === 'coach' ? 'max-w-4xl' : 'max-w-xl'
+          } mx-auto px-4 h-13 flex items-center justify-between gap-2`}
+        >
           <div className="flex items-center gap-2">
             <div className="h-8 w-8 rounded-xl bg-[var(--accent)] flex items-center justify-center text-white shadow-sm">
               <Dumbbell className="h-4 w-4" />
@@ -743,32 +769,49 @@ export function App() {
             <span className="font-extrabold tracking-tight text-base">Foundry</span>
           </div>
 
-          <button
-            onClick={() => (userId ? runSync(userId, true) : setTab('settings'))}
-            className="h-8 px-2.5 rounded-full bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[11px] font-medium text-[var(--text-secondary)] flex items-center gap-1.5"
-          >
-            {syncStatus === 'synced' ? (
-              <>
-                <Cloud className="h-3.5 w-3.5 text-[var(--emerald)]" />
-                <span>Synced</span>
-              </>
-            ) : syncStatus === 'syncing' ? (
-              <>
-                <Cloud className="h-3.5 w-3.5 text-[var(--accent)] animate-pulse" />
-                <span>Syncing</span>
-              </>
-            ) : syncStatus === 'offline' ? (
-              <>
-                <CloudOff className="h-3.5 w-3.5 text-[var(--amber)]" />
-                <span>Offline</span>
-              </>
-            ) : (
-              <>
-                <CloudOff className="h-3.5 w-3.5 text-[var(--text-muted)]" />
-                <span>Local</span>
-              </>
+          <div className="flex items-center gap-2">
+            {settings.coachModeEnabled && (
+              <button
+                type="button"
+                onClick={() => setTab(activeTab === 'coach' ? 'train' : 'coach')}
+                className={`h-8 px-2.5 rounded-full border text-[11px] font-bold flex items-center gap-1.5 transition ${
+                  activeTab === 'coach'
+                    ? 'bg-[var(--accent)] border-[var(--accent)] text-white'
+                    : 'bg-[var(--bg-card)] border-[var(--border-subtle)] text-[var(--text-secondary)]'
+                }`}
+              >
+                <Users className="h-3.5 w-3.5" />
+                <span>Coach</span>
+              </button>
             )}
-          </button>
+
+            <button
+              onClick={() => (userId ? runSync(userId, true) : setTab('settings'))}
+              className="h-8 px-2.5 rounded-full bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[11px] font-medium text-[var(--text-secondary)] flex items-center gap-1.5"
+            >
+              {syncStatus === 'synced' ? (
+                <>
+                  <Cloud className="h-3.5 w-3.5 text-[var(--emerald)]" />
+                  <span>Synced</span>
+                </>
+              ) : syncStatus === 'syncing' ? (
+                <>
+                  <Cloud className="h-3.5 w-3.5 text-[var(--accent)] animate-pulse" />
+                  <span>Syncing</span>
+                </>
+              ) : syncStatus === 'offline' ? (
+                <>
+                  <CloudOff className="h-3.5 w-3.5 text-[var(--amber)]" />
+                  <span>Offline</span>
+                </>
+              ) : (
+                <>
+                  <CloudOff className="h-3.5 w-3.5 text-[var(--text-muted)]" />
+                  <span>Local</span>
+                </>
+              )}
+            </button>
+          </div>
         </div>
       </header>
 
@@ -810,7 +853,11 @@ export function App() {
         </div>
       )}
 
-      <main className="flex-1 max-w-xl w-full mx-auto px-4 pt-4">
+      <main
+        className={`flex-1 ${
+          activeTab === 'coach' ? 'max-w-4xl' : 'max-w-xl'
+        } w-full mx-auto px-4 pt-4`}
+      >
         <PullToRefresh onRefresh={handlePullToRefresh}>
           {activeTab === 'train' && (
             <TrainView
@@ -821,6 +868,8 @@ export function App() {
               customExercises={customExercises}
               stravaRuns={effectiveStravaRuns}
               customMuscles={customMuscles}
+              requestedDayKey={requestedTrainDayKey}
+              onConsumeRequestedDay={() => setRequestedTrainDayKey(null)}
               onChangeCustomMuscles={(m) => {
                 setCustomMuscles(m);
                 saveCustomMuscles(m);
@@ -840,9 +889,24 @@ export function App() {
               settings={settings}
               plannedWorkouts={plannedWorkouts}
               completedWorkouts={workouts}
+              activeCoaches={athleteCoachLinks}
               onSavePlannedWorkout={handleSavePlannedWorkout}
               onDeletePlannedWorkout={handleDeletePlannedWorkout}
               onSavePaceZones={handleSavePaceZones}
+              onStartPrescribedLift={(dayKey) => {
+                if (dayKey) setRequestedTrainDayKey(dayKey);
+                setTab('train');
+              }}
+            />
+          )}
+
+          {activeTab === 'coach' && settings.coachModeEnabled && (
+            <CoachView
+              userId={userId}
+              userEmail={userEmail}
+              settings={settings}
+              onGoToSettings={() => setTab('settings')}
+              onLinksUpdated={() => void loadAthleteCoachLinks(userId)}
             />
           )}
 
@@ -880,6 +944,7 @@ export function App() {
               lastSyncedAt={lastSyncedAt}
               stravaStatus={stravaStatus}
               stravaRunsCount={stravaRuns.length}
+              athleteCoachLinks={athleteCoachLinks}
               passwordRecoveryMode={passwordRecoveryMode}
               onDismissPasswordRecovery={() => setPasswordRecoveryMode(false)}
               onUpdateSettings={handleUpdateSettings}
@@ -888,6 +953,8 @@ export function App() {
               onSaveCustomExercise={handleSaveCustomExercise}
               onDeleteCustomExercise={handleDeleteCustomExercise}
               onTriggerSync={() => userId && runSync(userId, true)}
+              onRefreshCoachLinks={() => loadAthleteCoachLinks(userId)}
+              onOpenCoachWorkspace={() => setTab('coach')}
               onSignOut={handleSignOut}
               onDeleteAccount={handleDeleteAccount}
               onConnectStrava={handleConnectStrava}

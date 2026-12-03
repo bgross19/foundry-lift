@@ -10,6 +10,16 @@ export interface ReleaseNote {
  */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '2.10.0',
+    date: '2026-12-03',
+    title: 'Coach Workspace, Team Rosters & Hybrid Templates',
+    highlights: [
+      'Added an opt-in Coach Workspace in Settings (and top Coach header shortcut) with athlete invite codes, training groups/squads, a weekly coaching calendar, and unified 14-day run + strength compliance tracking.',
+      'Coaches can prescribe structured running workouts or gym-adaptive strength/mobility sessions to individual athletes or entire squads in one click, and build reusable multi-week hybrid Plan Templates.',
+      'Athletes can connect to coaches in Settings → Coaching & Team, launch prescribed strength sessions straight from Plan, and log RPE (1–10) plus session feedback notes for their coach.',
+    ],
+  },
+  {
     version: '2.9.1',
     date: '2026-12-03',
     title: 'Run Distance Input Fix',

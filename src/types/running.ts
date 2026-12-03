@@ -59,6 +59,11 @@ export interface PlannedWorkout {
   strengthDayKey?: string;
   completedWorkoutId?: string | null;
   completedStravaActivityId?: number | null;
+  coachId?: string | null;
+  groupId?: string | null;
+  coachComment?: string;
+  athleteComment?: string;
+  athleteRpe?: number | null;
   updatedAt: string;
 }
 

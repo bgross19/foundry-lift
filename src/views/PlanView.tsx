@@ -7,9 +7,12 @@ import {
   ChevronRight,
   Download,
   Footprints,
+  MessageSquare,
   Pencil,
+  Play,
   Plus,
   Trash2,
+  Users,
 } from 'lucide-react';
 import {
   addDaysToDateString,
@@ -28,6 +31,7 @@ import {
   RUN_WORKOUT_TEMPLATES,
 } from '../engine/runningZones';
 import { downloadBinaryFile, formatDuration } from '../lib/format';
+import type { CoachAthleteLink } from '../types/coach';
 import type {
   PlannedWorkout,
   RunDistanceUnit,
@@ -41,9 +45,11 @@ interface Props {
   settings: UserSettings;
   plannedWorkouts: PlannedWorkout[];
   completedWorkouts: Workout[];
+  activeCoaches?: CoachAthleteLink[];
   onSavePlannedWorkout: (workout: PlannedWorkout) => void;
   onDeletePlannedWorkout: (plannedId: string) => void;
   onSavePaceZones: (profile: RunningPaceProfile | null, unit: RunDistanceUnit) => void;
+  onStartPrescribedLift?: (strengthDayKey?: string) => void;
 }
 
 const WEEKDAY_LABELS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -71,9 +77,11 @@ export function PlanView({
   settings,
   plannedWorkouts,
   completedWorkouts,
+  activeCoaches = [],
   onSavePlannedWorkout,
   onDeletePlannedWorkout,
   onSavePaceZones,
+  onStartPrescribedLift,
 }: Props) {
   const todayStr = toLocalDateString();
   const unit = getEffectiveRunUnit(settings);
@@ -85,6 +93,9 @@ export function PlanView({
   const [showRunModal, setShowRunModal] = useState(false);
   const [showZonesModal, setShowZonesModal] = useState(false);
   const [fitFeedback, setFitFeedback] = useState<string | null>(null);
+  const [feedbackOpenId, setFeedbackOpenId] = useState<string | null>(null);
+  const [rpeDraft, setRpeDraft] = useState<number>(6);
+  const [commentDraft, setCommentDraft] = useState<string>('');
 
   const weekDates = useMemo(
     () => WEEKDAY_LABELS.map((_, idx) => addDaysToDateString(weekStart, idx)),
@@ -201,6 +212,21 @@ export function PlanView({
           Add Run
         </button>
       </div>
+
+      {/* Coach Active Banner */}
+      {activeCoaches.length > 0 && (
+        <div className="rounded-xl bg-[var(--accent-soft)] border border-[var(--accent)]/35 px-3 py-2 text-xs flex items-center gap-2">
+          <Users className="h-3.5 w-3.5 text-[var(--accent)] shrink-0" />
+          <span>
+            Coached by{' '}
+            <span className="font-bold">
+              {activeCoaches
+                .map((c) => c.coachProfile?.displayName || 'Your Coach')
+                .join(', ')}
+            </span>
+          </span>
+        </div>
+      )}
 
       {/* Pace Zones Card */}
       <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3.5 flex items-center justify-between gap-3">
@@ -388,9 +414,25 @@ export function PlanView({
                       <span className="font-semibold text-[var(--text-secondary)]">
                         {formatShortCalendarDate(pw.scheduledDate)}
                       </span>
-                      <span className={`px-2 py-0.5 rounded-full font-bold text-[10px] ${badge.className}`}>
-                        {badge.label}
-                      </span>
+                      {pw.coachId && (
+                        <span className="px-2 py-0.5 rounded-full bg-[var(--accent-soft)] text-[var(--accent)] font-bold text-[10px]">
+                          Coach
+                        </span>
+                      )}
+                      {pw.sport === 'run' ? (
+                        <span className={`px-2 py-0.5 rounded-full font-bold text-[10px] ${badge.className}`}>
+                          {badge.label}
+                        </span>
+                      ) : (
+                        <span className="px-2 py-0.5 rounded-full bg-[var(--emerald-soft)] text-[var(--emerald)] font-bold text-[10px] uppercase">
+                          {pw.sport}
+                        </span>
+                      )}
+                      {pw.athleteRpe != null && (
+                        <span className="px-2 py-0.5 rounded-full bg-[var(--amber-soft)] text-[var(--amber)] font-bold text-[10px]">
+                          RPE {pw.athleteRpe}/10
+                        </span>
+                      )}
                       {isDone && (
                         <span className="px-2 py-0.5 rounded-full bg-[var(--emerald-soft)] text-[var(--emerald)] font-bold text-[10px]">
                           Completed
@@ -398,13 +440,25 @@ export function PlanView({
                       )}
                     </div>
                     <h3 className="text-sm font-bold mt-1">{pw.title}</h3>
-                    <div className="text-[11px] text-[var(--text-secondary)] tabular-nums">
-                      ~{formatDistanceMeters(est.distanceMeters, unit)} ·{' '}
-                      {formatDuration(est.durationSec)}
-                    </div>
+                    {pw.sport === 'run' && (
+                      <div className="text-[11px] text-[var(--text-secondary)] tabular-nums">
+                        ~{formatDistanceMeters(est.distanceMeters, unit)} ·{' '}
+                        {formatDuration(est.durationSec)}
+                      </div>
+                    )}
                   </div>
 
                   <div className="flex items-center gap-1 shrink-0">
+                    {pw.sport !== 'run' && onStartPrescribedLift && (
+                      <button
+                        type="button"
+                        onClick={() => onStartPrescribedLift(pw.strengthDayKey)}
+                        className="h-8 px-2.5 rounded-lg bg-[var(--accent)] text-white text-[11px] font-bold flex items-center gap-1"
+                      >
+                        <Play className="h-3 w-3 fill-current" />
+                        Start
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() =>
@@ -426,24 +480,45 @@ export function PlanView({
                     </button>
                     <button
                       type="button"
-                      onClick={() => void handleDownloadRunFit(pw)}
-                      className="h-8 px-2 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[11px] font-semibold flex items-center gap-1"
-                      title="Download Garmin/watch .fit workout"
-                    >
-                      <Download className="h-3 w-3 text-[var(--accent)]" />
-                      .fit
-                    </button>
-                    <button
-                      type="button"
                       onClick={() => {
-                        setEditingWorkout(pw);
-                        setShowRunModal(true);
+                        if (feedbackOpenId === pw.id) {
+                          setFeedbackOpenId(null);
+                        } else {
+                          setFeedbackOpenId(pw.id);
+                          setRpeDraft(pw.athleteRpe ?? 6);
+                          setCommentDraft(pw.athleteComment ?? '');
+                        }
                       }}
-                      className="h-8 w-8 rounded-lg bg-[var(--bg-surface)] flex items-center justify-center text-[var(--text-secondary)]"
-                      aria-label="Edit planned run"
+                      className="h-8 px-2 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[11px] font-semibold flex items-center gap-1"
+                      title="Log RPE & Athlete Feedback"
                     >
-                      <Pencil className="h-3.5 w-3.5" />
+                      <MessageSquare className="h-3 w-3 text-[var(--accent)]" />
+                      RPE
                     </button>
+                    {pw.sport === 'run' && (
+                      <button
+                        type="button"
+                        onClick={() => void handleDownloadRunFit(pw)}
+                        className="h-8 px-2 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[11px] font-semibold flex items-center gap-1"
+                        title="Download Garmin/watch .fit workout"
+                      >
+                        <Download className="h-3 w-3 text-[var(--accent)]" />
+                        .fit
+                      </button>
+                    )}
+                    {pw.sport === 'run' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingWorkout(pw);
+                          setShowRunModal(true);
+                        }}
+                        className="h-8 w-8 rounded-lg bg-[var(--bg-surface)] flex items-center justify-center text-[var(--text-secondary)]"
+                        aria-label="Edit planned run"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => onDeletePlannedWorkout(pw.id)}
@@ -465,7 +540,67 @@ export function PlanView({
                   </div>
                 )}
 
-                {pw.notes && (
+                {pw.coachComment && (
+                  <div className="rounded-xl bg-[var(--accent-soft)]/50 px-2.5 py-1.5 text-[11px]">
+                    <span className="font-semibold">Coach Note:</span> {pw.coachComment}
+                  </div>
+                )}
+
+                {pw.athleteComment && feedbackOpenId !== pw.id && (
+                  <div className="rounded-xl bg-[var(--bg-surface)] px-2.5 py-1.5 text-[11px]">
+                    <span className="font-semibold">Your Note:</span> {pw.athleteComment}
+                  </div>
+                )}
+
+                {feedbackOpenId === pw.id && (
+                  <div className="rounded-xl bg-[var(--bg-surface)] p-2.5 space-y-2 text-[11px] border border-[var(--border-subtle)]">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold">Effort RPE (1–10)</span>
+                      <div className="flex items-center gap-1">
+                        {[3, 5, 6, 7, 8, 9].map((val) => (
+                          <button
+                            key={val}
+                            type="button"
+                            onClick={() => setRpeDraft(val)}
+                            className={`w-7 h-7 rounded-lg font-bold tabular-nums ${
+                              rpeDraft === val
+                                ? 'bg-[var(--accent)] text-white'
+                                : 'bg-[var(--bg-card)] text-[var(--text-secondary)]'
+                            }`}
+                          >
+                            {val}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="flex gap-1.5">
+                      <input
+                        type="text"
+                        value={commentDraft}
+                        onChange={(e) => setCommentDraft(e.target.value)}
+                        placeholder="How did it feel? Legs heavy, splits hit..."
+                        className="flex-1 h-8 px-2.5 rounded-lg bg-[var(--bg-input)] border border-[var(--border-subtle)]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onSavePlannedWorkout({
+                            ...pw,
+                            athleteRpe: rpeDraft,
+                            athleteComment: commentDraft.trim(),
+                            updatedAt: new Date().toISOString(),
+                          });
+                          setFeedbackOpenId(null);
+                        }}
+                        className="h-8 px-3 rounded-lg bg-[var(--accent)] text-white font-bold"
+                      >
+                        Save
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {pw.notes && !pw.coachComment && (
                   <p className="text-[11px] italic text-[var(--text-muted)]">{pw.notes}</p>
                 )}
               </div>

@@ -234,6 +234,11 @@ async function applyOpToCloud(userId: string, op: SyncOp): Promise<void> {
       strength_day_key: pw.strengthDayKey ?? null,
       completed_workout_id: pw.completedWorkoutId ?? null,
       completed_strava_activity_id: pw.completedStravaActivityId ?? null,
+      coach_id: pw.coachId ?? null,
+      group_id: pw.groupId ?? null,
+      coach_comment: pw.coachComment ?? '',
+      athlete_comment: pw.athleteComment ?? '',
+      athlete_rpe: pw.athleteRpe ?? null,
       updated_at: pw.updatedAt,
     });
     if (error) throw error;
@@ -480,6 +485,7 @@ export async function pullAndMergeCloud(userId: string): Promise<{
           localSettings.runnerFeaturesEnabled ||
           remoteSplit === 'runner' ||
           remoteModifier === 'pre_long_run',
+        coachModeEnabled: localSettings.coachModeEnabled ?? false,
         runDistanceUnit: localSettings.runDistanceUnit,
         runningPaceProfile: localSettings.runningPaceProfile ?? null,
         startingWeights: localSettings.startingWeights ?? null,
@@ -643,6 +649,11 @@ export async function pullAndMergeCloud(userId: string): Promise<{
         row.completed_strava_activity_id != null
           ? Number(row.completed_strava_activity_id)
           : null,
+      coachId: row.coach_id ?? null,
+      groupId: row.group_id ?? null,
+      coachComment: row.coach_comment ?? '',
+      athleteComment: row.athlete_comment ?? '',
+      athleteRpe: row.athlete_rpe != null ? Number(row.athlete_rpe) : null,
       updatedAt: row.updated_at,
     });
   }

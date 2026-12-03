@@ -17,6 +17,7 @@ import {
   Sparkles,
   Sun,
   Trash2,
+  Users,
 } from 'lucide-react';
 import { LATEST_RELEASE } from '../data/releases';
 import { getEffectiveRunUnit } from '../engine/runningZones';
@@ -26,6 +27,7 @@ import {
   MUSCLE_LABELS,
   SPLITS,
 } from '../data/splits';
+import { acceptCoachInvite, revokeCoachLink } from '../lib/coachClient';
 import { downloadFile, workoutsToCsv } from '../lib/format';
 import {
   getNotificationPermission,
@@ -35,6 +37,7 @@ import {
 import { getSupabaseClient } from '../lib/supabase';
 import { isSupabaseConfigured } from '../lib/supabaseConfig';
 import type { SyncStatus } from '../lib/sync';
+import type { CoachAthleteLink } from '../types/coach';
 import type {
   EquipmentKey,
   ExerciseDef,
@@ -59,6 +62,7 @@ interface Props {
   lastSyncedAt: string | null;
   stravaStatus: StravaStatus;
   stravaRunsCount: number;
+  athleteCoachLinks: CoachAthleteLink[];
   passwordRecoveryMode: boolean;
   onDismissPasswordRecovery: () => void;
   onUpdateSettings: (patch: Partial<UserSettings>) => void;
@@ -67,6 +71,8 @@ interface Props {
   onSaveCustomExercise: (exercise: ExerciseDef) => void;
   onDeleteCustomExercise: (exerciseId: string) => void;
   onTriggerSync: () => void;
+  onRefreshCoachLinks: () => Promise<void>;
+  onOpenCoachWorkspace: () => void;
   onSignOut: () => Promise<void>;
   onDeleteAccount: () => Promise<void>;
   onConnectStrava: () => Promise<void>;
@@ -98,6 +104,7 @@ export function SettingsView({
   lastSyncedAt,
   stravaStatus,
   stravaRunsCount,
+  athleteCoachLinks,
   passwordRecoveryMode,
   onDismissPasswordRecovery,
   onUpdateSettings,
@@ -106,6 +113,8 @@ export function SettingsView({
   onSaveCustomExercise,
   onDeleteCustomExercise,
   onTriggerSync,
+  onRefreshCoachLinks,
+  onOpenCoachWorkspace,
   onSignOut,
   onDeleteAccount,
   onConnectStrava,
@@ -130,6 +139,10 @@ export function SettingsView({
   const [deleteConfirmText, setDeleteConfirmText] = useState('');
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [deleteErr, setDeleteErr] = useState<string | null>(null);
+  const [inviteCodeInput, setInviteCodeInput] = useState('');
+  const [athleteDisplayName, setAthleteDisplayName] = useState('');
+  const [coachBusy, setCoachBusy] = useState(false);
+  const [coachFeedback, setCoachFeedback] = useState<string | null>(null);
 
   const handleToggleRunnerFeatures = (enabled: boolean) => {
     if (enabled) {
@@ -671,6 +684,144 @@ export function SettingsView({
                 );
               })}
             </div>
+          </div>
+        )}
+      </section>
+
+      {/* Coaching & Team Connection */}
+      <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 space-y-3">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <Users className="h-4 w-4 text-[var(--accent)]" />
+            <h3 className="text-sm font-bold">Coaching &amp; Team</h3>
+          </div>
+          {settings.coachModeEnabled && userEmail && (
+            <button
+              type="button"
+              onClick={onOpenCoachWorkspace}
+              className="px-2.5 py-1 rounded-lg bg-[var(--accent)] text-white text-[11px] font-bold"
+            >
+              Open Coach Workspace →
+            </button>
+          )}
+        </div>
+
+        <label className="flex items-center justify-between gap-3 text-xs cursor-pointer">
+          <div>
+            <div className="font-medium">Enable Coach Workspace</div>
+            <div className="text-[11px] text-[var(--text-muted)]">
+              Manage athlete rosters, squads, multi-week hybrid templates &amp; compliance
+            </div>
+          </div>
+          <input
+            type="checkbox"
+            checked={Boolean(settings.coachModeEnabled)}
+            onChange={(e) => onUpdateSettings({ coachModeEnabled: e.target.checked })}
+            className="h-4 w-4 shrink-0 accent-[var(--accent)]"
+          />
+        </label>
+
+        {userEmail && (
+          <div className="pt-2 border-t border-[var(--border-subtle)] space-y-2.5 text-xs">
+            {athleteCoachLinks.length > 0 && (
+              <div className="space-y-1.5">
+                <div className="text-[11px] font-semibold text-[var(--text-secondary)]">
+                  Connected Coaches
+                </div>
+                {athleteCoachLinks.map((link) => (
+                  <div
+                    key={link.id}
+                    className="rounded-xl bg-[var(--bg-surface)] px-3 py-2 flex items-center justify-between gap-2"
+                  >
+                    <div className="min-w-0">
+                      <div className="font-semibold truncate">
+                        {link.coachProfile?.displayName || 'Connected Coach'}
+                      </div>
+                      {link.coachProfile?.organization && (
+                        <div className="text-[11px] text-[var(--text-muted)] truncate">
+                          {link.coachProfile.organization}
+                        </div>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      disabled={coachBusy}
+                      onClick={async () => {
+                        setCoachBusy(true);
+                        setCoachFeedback(null);
+                        try {
+                          await revokeCoachLink(link.id);
+                          await onRefreshCoachLinks();
+                          setCoachFeedback('Disconnected from coach.');
+                        } catch (err) {
+                          setCoachFeedback(
+                            err instanceof Error ? err.message : 'Disconnect failed'
+                          );
+                        } finally {
+                          setCoachBusy(false);
+                        }
+                      }}
+                      className="h-8 px-2.5 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[11px] text-[var(--text-secondary)]"
+                    >
+                      Disconnect
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (!inviteCodeInput.trim()) return;
+                setCoachBusy(true);
+                setCoachFeedback(null);
+                try {
+                  await acceptCoachInvite(inviteCodeInput, athleteDisplayName);
+                  setInviteCodeInput('');
+                  setAthleteDisplayName('');
+                  await onRefreshCoachLinks();
+                  setCoachFeedback('Connected! Prescribed runs & lifts now appear in Plan.');
+                } catch (err) {
+                  setCoachFeedback(
+                    err instanceof Error ? err.message : 'Invalid invite code'
+                  );
+                } finally {
+                  setCoachBusy(false);
+                }
+              }}
+              className="space-y-2"
+            >
+              <div className="text-[11px] font-semibold text-[var(--text-secondary)]">
+                Join a Coach via Invite Code
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                <input
+                  type="text"
+                  value={inviteCodeInput}
+                  onChange={(e) => setInviteCodeInput(e.target.value.toUpperCase())}
+                  placeholder="Code (e.g. FND-4K9M)"
+                  className="h-9 px-3 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)] font-mono font-bold uppercase"
+                />
+                <input
+                  type="text"
+                  value={athleteDisplayName}
+                  onChange={(e) => setAthleteDisplayName(e.target.value)}
+                  placeholder="Your Name (optional)"
+                  className="h-9 px-3 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)]"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={coachBusy || !inviteCodeInput.trim()}
+                className="w-full h-9 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] font-bold disabled:opacity-45"
+              >
+                {coachBusy ? 'Connecting...' : 'Join Coach'}
+              </button>
+              {coachFeedback && (
+                <p className="text-[11px] text-[var(--accent)]">{coachFeedback}</p>
+              )}
+            </form>
           </div>
         )}
       </section>
