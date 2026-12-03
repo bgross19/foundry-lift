@@ -10,6 +10,15 @@ export interface ReleaseNote {
  */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '2.11.1',
+    date: '2026-12-03',
+    title: 'Strides Repeat Builder',
+    highlights: [
+      'Added an Add Strides repeat block to the structured run workout builder, defaulting to 4 × 25s fast strides with a built-in 1:00 recovery jog.',
+      'Strides support direct second shorthand (such as 25s) and can be switched to distance reps (defaulting to 100 m) while exporting cleanly to Intervals.icu watch calendars.',
+    ],
+  },
+  {
     version: '2.11.0',
     date: '2026-12-03',
     title: 'Automatic Watch Sync & Native Mobile Foundations',

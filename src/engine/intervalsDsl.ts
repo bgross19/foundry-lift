@@ -91,7 +91,10 @@ function renderNodeSection(
   paceProfile?: RunningPaceProfile | null
 ): string {
   if (node.kind === 'repeat') {
-    const lines = [`Main Set ${Math.max(2, Math.round(node.repeatCount || 2))}x`];
+    const heading = node.steps.some((s) => (s.label ?? '').toLowerCase().includes('stride'))
+      ? 'Strides'
+      : 'Main Set';
+    const lines = [`${heading} ${Math.max(2, Math.round(node.repeatCount || 2))}x`];
     for (const child of node.steps) {
       lines.push(formatLeafLine(child, unit, paceProfile));
     }
