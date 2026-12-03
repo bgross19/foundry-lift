@@ -1,4 +1,5 @@
 import { DEFAULT_SETTINGS, normalizeSplitId } from '../data/splits';
+import type { PlannedWorkout } from '../types/running';
 import type {
   ExerciseDef,
   ExercisePreference,
@@ -20,6 +21,7 @@ const KEYS = {
   queue: 'foundry_sync_queue_v1',
   lastSynced: 'foundry_last_synced_v1',
   customMuscles: 'foundry_custom_muscles_v1',
+  plannedWorkouts: 'foundry_planned_workouts_v1',
   ownerUserId: 'foundry_owner_uid_v1',
   onboarded: 'foundry_onboarded_v1',
   lastSeenRelease: 'foundry_last_seen_release_v1',
@@ -39,7 +41,9 @@ export type SyncOp =
   | { id: string; type: 'delete_workout'; payload: { workoutId: string }; enqueuedAt: string }
   | { id: string; type: 'upsert_preference'; payload: ExercisePreference; enqueuedAt: string }
   | { id: string; type: 'upsert_custom_exercise'; payload: ExerciseDef; enqueuedAt: string }
-  | { id: string; type: 'delete_custom_exercise'; payload: { exerciseId: string }; enqueuedAt: string };
+  | { id: string; type: 'delete_custom_exercise'; payload: { exerciseId: string }; enqueuedAt: string }
+  | { id: string; type: 'upsert_planned_workout'; payload: PlannedWorkout; enqueuedAt: string }
+  | { id: string; type: 'delete_planned_workout'; payload: { plannedId: string }; enqueuedAt: string };
 
 function readJson<T>(key: string, fallback: T): T {
   try {
@@ -204,6 +208,14 @@ export function saveStravaStatus(status: StravaStatus): void {
   writeJson(KEYS.stravaStatus, status);
 }
 
+export function loadPlannedWorkouts(): PlannedWorkout[] {
+  return readJson<PlannedWorkout[]>(KEYS.plannedWorkouts, []);
+}
+
+export function savePlannedWorkouts(items: PlannedWorkout[]): void {
+  writeJson(KEYS.plannedWorkouts, items);
+}
+
 export function loadOwnerUserId(): string | null {
   try {
     return localStorage.getItem(KEYS.ownerUserId);
@@ -279,6 +291,7 @@ export function clearLocalUserData(): void {
     KEYS.queue,
     KEYS.lastSynced,
     KEYS.customMuscles,
+    KEYS.plannedWorkouts,
     KEYS.ownerUserId,
   ];
   for (const key of keysToClear) {

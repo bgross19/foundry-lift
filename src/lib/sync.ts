@@ -1,5 +1,13 @@
 import { DEFAULT_SETTINGS, normalizeSplitId } from '../data/splits';
 import type {
+  PlannedWorkout,
+  PlannedWorkoutSport,
+  PlannedWorkoutStatus,
+  RunCategory,
+  RunPriority,
+  RunWorkoutNode,
+} from '../types/running';
+import type {
   EffortRating,
   EquipmentKey,
   ExerciseCategory,
@@ -20,12 +28,14 @@ import type {
 } from '../types/workout';
 import {
   loadCustomExercises,
+  loadPlannedWorkouts,
   loadPreferences,
   loadSettings,
   loadSyncQueue,
   loadWorkouts,
   saveCustomExercises,
   saveLastSyncedAt,
+  savePlannedWorkouts,
   savePreferences,
   saveSettings,
   saveSyncQueue,
@@ -82,6 +92,20 @@ export function enqueueSyncOp(op: Omit<SyncOp, 'id' | 'enqueuedAt'>): SyncOp[] {
     ) {
       return false;
     }
+    if (
+      nextOp.type === 'upsert_planned_workout' &&
+      existing.type === 'upsert_planned_workout' &&
+      existing.payload.id === nextOp.payload.id
+    ) {
+      return false;
+    }
+    if (
+      nextOp.type === 'delete_planned_workout' &&
+      existing.type === 'delete_planned_workout' &&
+      existing.payload.plannedId === nextOp.payload.plannedId
+    ) {
+      return false;
+    }
     return true;
   });
 
@@ -97,6 +121,14 @@ export function enqueueSyncOp(op: Omit<SyncOp, 'id' | 'enqueuedAt'>): SyncOp[] {
         !(
           item.type === 'upsert_custom_exercise' &&
           item.payload.id === nextOp.payload.exerciseId
+        )
+    );
+  } else if (nextOp.type === 'delete_planned_workout') {
+    finalQueue = finalQueue.filter(
+      (item) =>
+        !(
+          item.type === 'upsert_planned_workout' &&
+          item.payload.id === nextOp.payload.plannedId
         )
     );
   }
@@ -179,6 +211,40 @@ async function applyOpToCloud(userId: string, op: SyncOp): Promise<void> {
       .from('custom_exercises')
       .delete()
       .eq('id', op.payload.exerciseId)
+      .eq('user_id', userId);
+    if (error) throw error;
+    return;
+  }
+
+  if (op.type === 'upsert_planned_workout') {
+    const pw = op.payload;
+    const { error } = await sb.from('planned_workouts').upsert({
+      id: pw.id,
+      user_id: userId,
+      scheduled_date: pw.scheduledDate,
+      sport: pw.sport,
+      title: pw.title,
+      notes: pw.notes ?? '',
+      status: pw.status,
+      run_category: pw.runCategory ?? null,
+      priority: pw.priority ?? null,
+      estimated_distance_meters: pw.estimatedDistanceMeters ?? null,
+      estimated_duration_sec: pw.estimatedDurationSec ?? null,
+      steps: pw.steps ?? [],
+      strength_day_key: pw.strengthDayKey ?? null,
+      completed_workout_id: pw.completedWorkoutId ?? null,
+      completed_strava_activity_id: pw.completedStravaActivityId ?? null,
+      updated_at: pw.updatedAt,
+    });
+    if (error) throw error;
+    return;
+  }
+
+  if (op.type === 'delete_planned_workout') {
+    const { error } = await sb
+      .from('planned_workouts')
+      .delete()
+      .eq('id', op.payload.plannedId)
       .eq('user_id', userId);
     if (error) throw error;
     return;
@@ -309,6 +375,7 @@ export async function pullAndMergeCloud(userId: string): Promise<{
   workouts: Workout[];
   preferences: Record<string, ExercisePreference>;
   customExercises: ExerciseDef[];
+  plannedWorkouts: PlannedWorkout[];
 }> {
   const sb = getSupabaseClient();
   if (!sb) {
@@ -317,13 +384,21 @@ export async function pullAndMergeCloud(userId: string): Promise<{
       workouts: loadWorkouts(),
       preferences: loadPreferences(),
       customExercises: loadCustomExercises(),
+      plannedWorkouts: loadPlannedWorkouts(),
     };
   }
 
   await flushSyncQueue(userId);
 
-  const [settingsRes, prefsRes, customExRes, workoutsRes, exercisesRes, setsRes] =
-    await Promise.all([
+  const [
+    settingsRes,
+    prefsRes,
+    customExRes,
+    workoutsRes,
+    exercisesRes,
+    setsRes,
+    plannedRes,
+  ] = await Promise.all([
       sb.from('user_settings').select('*').eq('user_id', userId).maybeSingle(),
       sb.from('exercise_preferences').select('*').eq('user_id', userId),
       sb.from('custom_exercises').select('*').eq('user_id', userId),
@@ -342,6 +417,11 @@ export async function pullAndMergeCloud(userId: string): Promise<{
         .select('*')
         .eq('user_id', userId)
         .order('set_index', { ascending: true }),
+      sb
+        .from('planned_workouts')
+        .select('*')
+        .eq('user_id', userId)
+        .order('scheduled_date', { ascending: true }),
     ]);
 
   if (settingsRes.error) throw settingsRes.error;
@@ -350,6 +430,7 @@ export async function pullAndMergeCloud(userId: string): Promise<{
   if (workoutsRes.error) throw workoutsRes.error;
   if (exercisesRes.error) throw exercisesRes.error;
   if (setsRes.error) throw setsRes.error;
+  if (plannedRes.error) throw plannedRes.error;
 
   const localSettings = loadSettings();
   let mergedSettings = localSettings;
@@ -399,6 +480,8 @@ export async function pullAndMergeCloud(userId: string): Promise<{
           localSettings.runnerFeaturesEnabled ||
           remoteSplit === 'runner' ||
           remoteModifier === 'pre_long_run',
+        runDistanceUnit: localSettings.runDistanceUnit,
+        runningPaceProfile: localSettings.runningPaceProfile ?? null,
         startingWeights: localSettings.startingWeights ?? null,
         updatedAt: remote.updated_at,
       };
@@ -535,6 +618,49 @@ export async function pullAndMergeCloud(userId: string): Promise<{
   );
 
   saveWorkouts(mergedWorkouts);
+
+  // Merge planned workouts
+  const localPlanned = loadPlannedWorkouts();
+  const plannedMap = new Map<string, PlannedWorkout>();
+  for (const row of plannedRes.data ?? []) {
+    plannedMap.set(row.id, {
+      id: row.id,
+      scheduledDate: String(row.scheduled_date).slice(0, 10),
+      sport: row.sport as PlannedWorkoutSport,
+      title: row.title,
+      notes: row.notes ?? '',
+      status: row.status as PlannedWorkoutStatus,
+      runCategory: (row.run_category as RunCategory | null) ?? undefined,
+      priority: (row.priority as RunPriority | null) ?? undefined,
+      estimatedDistanceMeters:
+        row.estimated_distance_meters != null ? Number(row.estimated_distance_meters) : null,
+      estimatedDurationSec:
+        row.estimated_duration_sec != null ? Number(row.estimated_duration_sec) : null,
+      steps: Array.isArray(row.steps) ? (row.steps as RunWorkoutNode[]) : [],
+      strengthDayKey: row.strength_day_key ?? undefined,
+      completedWorkoutId: row.completed_workout_id ?? null,
+      completedStravaActivityId:
+        row.completed_strava_activity_id != null
+          ? Number(row.completed_strava_activity_id)
+          : null,
+      updatedAt: row.updated_at,
+    });
+  }
+  for (const lp of localPlanned) {
+    const existing = plannedMap.get(lp.id);
+    if (!existing) {
+      plannedMap.set(lp.id, lp);
+      enqueueSyncOp({ type: 'upsert_planned_workout', payload: lp });
+    } else if (new Date(lp.updatedAt).getTime() > new Date(existing.updatedAt).getTime()) {
+      plannedMap.set(lp.id, lp);
+      enqueueSyncOp({ type: 'upsert_planned_workout', payload: lp });
+    }
+  }
+  const mergedPlannedWorkouts = Array.from(plannedMap.values()).sort((a, b) =>
+    a.scheduledDate.localeCompare(b.scheduledDate)
+  );
+  savePlannedWorkouts(mergedPlannedWorkouts);
+
   await flushSyncQueue(userId);
   saveLastSyncedAt(new Date().toISOString());
 
@@ -543,5 +669,6 @@ export async function pullAndMergeCloud(userId: string): Promise<{
     workouts: mergedWorkouts,
     preferences: mergedPrefs,
     customExercises: mergedCustomExercises,
+    plannedWorkouts: mergedPlannedWorkouts,
   };
 }

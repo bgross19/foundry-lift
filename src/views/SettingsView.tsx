@@ -19,6 +19,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { LATEST_RELEASE } from '../data/releases';
+import { getEffectiveRunUnit } from '../engine/runningZones';
 import {
   EQUIPMENT_LABELS,
   GYM_PROFILE_PRESETS,
@@ -632,7 +633,7 @@ export function SettingsView({
           <div>
             <div className="font-medium">Enable runner &amp; marathon tools</div>
             <div className="text-[11px] text-[var(--text-muted)]">
-              Adds Pre-Long-Run mode, Runner / Marathon Strength split, and Strava 7-day run leg recovery.
+              Adds the Plan calendar tab, Pre-Long-Run mode, Runner split &amp; Strava run recovery.
             </div>
           </div>
           <input
@@ -642,6 +643,36 @@ export function SettingsView({
             className="h-4 w-4 shrink-0 accent-[var(--accent)]"
           />
         </label>
+
+        {settings.runnerFeaturesEnabled && (
+          <div className="pt-2 border-t border-[var(--border-subtle)] flex items-center justify-between text-xs">
+            <div>
+              <div className="font-medium">Running Distance Unit</div>
+              <div className="text-[11px] text-[var(--text-muted)]">
+                Track interval meters stay selectable per step
+              </div>
+            </div>
+            <div className="flex rounded-xl bg-[var(--bg-surface)] p-1 font-semibold">
+              {(['mi', 'km'] as const).map((ru) => {
+                const current = getEffectiveRunUnit(settings);
+                return (
+                  <button
+                    key={ru}
+                    type="button"
+                    onClick={() => onUpdateSettings({ runDistanceUnit: ru })}
+                    className={`px-2.5 py-1 rounded-lg transition ${
+                      current === ru
+                        ? 'bg-[var(--accent)] text-white'
+                        : 'text-[var(--text-secondary)]'
+                    }`}
+                  >
+                    {ru === 'mi' ? 'Miles' : 'km'}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
       </section>
 
       {/* Training Split Selector */}

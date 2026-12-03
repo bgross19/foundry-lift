@@ -1,0 +1,510 @@
+import { useMemo, useState } from 'react';
+import {
+  Calculator,
+  Calendar,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  Footprints,
+  Pencil,
+  Plus,
+  Trash2,
+} from 'lucide-react';
+import {
+  addDaysToDateString,
+  formatShortCalendarDate,
+  getWeekStartDateString,
+  parseLocalDateNoon,
+  toLocalDateString,
+} from '../engine/hybridPlan';
+import {
+  estimateRunWorkoutTotals,
+  formatDistanceMeters,
+  formatPace,
+  formatPaceRange,
+  formatStepSummary,
+  getEffectiveRunUnit,
+  RUN_WORKOUT_TEMPLATES,
+} from '../engine/runningZones';
+import { downloadBinaryFile, formatDuration } from '../lib/format';
+import type {
+  PlannedWorkout,
+  RunDistanceUnit,
+  RunningPaceProfile,
+} from '../types/running';
+import type { UserSettings, Workout } from '../types/workout';
+import { PaceZonesModal } from '../components/PaceZonesModal';
+import { RunWorkoutModal } from '../components/RunWorkoutModal';
+
+interface Props {
+  settings: UserSettings;
+  plannedWorkouts: PlannedWorkout[];
+  completedWorkouts: Workout[];
+  onSavePlannedWorkout: (workout: PlannedWorkout) => void;
+  onDeletePlannedWorkout: (plannedId: string) => void;
+  onSavePaceZones: (profile: RunningPaceProfile | null, unit: RunDistanceUnit) => void;
+}
+
+const WEEKDAY_LABELS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
+const PRIORITY_BADGES: Record<string, { label: string; className: string }> = {
+  race: {
+    label: 'Race Day',
+    className: 'bg-red-500/15 text-red-500',
+  },
+  long_run: {
+    label: 'Long Run',
+    className: 'bg-[var(--amber-soft)] text-[var(--amber)]',
+  },
+  key: {
+    label: 'Key Workout',
+    className: 'bg-[var(--accent-soft)] text-[var(--accent)]',
+  },
+  easy: {
+    label: 'Easy',
+    className: 'bg-[var(--bg-surface)] text-[var(--text-secondary)]',
+  },
+};
+
+export function PlanView({
+  settings,
+  plannedWorkouts,
+  completedWorkouts,
+  onSavePlannedWorkout,
+  onDeletePlannedWorkout,
+  onSavePaceZones,
+}: Props) {
+  const todayStr = toLocalDateString();
+  const unit = getEffectiveRunUnit(settings);
+  const paceProfile = settings.runningPaceProfile ?? null;
+
+  const [selectedDate, setSelectedDate] = useState<string>(todayStr);
+  const [weekStart, setWeekStart] = useState<string>(() => getWeekStartDateString(todayStr));
+  const [editingWorkout, setEditingWorkout] = useState<PlannedWorkout | null>(null);
+  const [showRunModal, setShowRunModal] = useState(false);
+  const [showZonesModal, setShowZonesModal] = useState(false);
+  const [fitFeedback, setFitFeedback] = useState<string | null>(null);
+
+  const weekDates = useMemo(
+    () => WEEKDAY_LABELS.map((_, idx) => addDaysToDateString(weekStart, idx)),
+    [weekStart]
+  );
+  const weekEnd = weekDates[6];
+
+  const liftCountByDate = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const w of completedWorkouts) {
+      if (!w.completedAt) continue;
+      const d = toLocalDateString(new Date(w.completedAt));
+      map.set(d, (map.get(d) ?? 0) + 1);
+    }
+    return map;
+  }, [completedWorkouts]);
+
+  const plannedByDate = useMemo(() => {
+    const map = new Map<string, PlannedWorkout[]>();
+    for (const pw of plannedWorkouts) {
+      const list = map.get(pw.scheduledDate) ?? [];
+      list.push(pw);
+      map.set(pw.scheduledDate, list);
+    }
+    return map;
+  }, [plannedWorkouts]);
+
+  const weekWorkouts = useMemo(
+    () =>
+      plannedWorkouts
+        .filter((pw) => pw.scheduledDate >= weekStart && pw.scheduledDate <= weekEnd)
+        .sort((a, b) => a.scheduledDate.localeCompare(b.scheduledDate)),
+    [plannedWorkouts, weekStart, weekEnd]
+  );
+
+  const weeklyPlannedMeters = useMemo(
+    () =>
+      weekWorkouts.reduce((sum, pw) => {
+        if (pw.sport !== 'run') return sum;
+        const est =
+          pw.estimatedDistanceMeters ??
+          estimateRunWorkoutTotals(pw.steps ?? [], paceProfile).distanceMeters;
+        return sum + (est || 0);
+      }, 0),
+    [weekWorkouts, paceProfile]
+  );
+
+  const handleOpenTemplate = (templateId: string) => {
+    const tpl = RUN_WORKOUT_TEMPLATES.find((t) => t.id === templateId);
+    if (!tpl) return;
+    const steps = tpl.buildSteps(unit);
+    const est = estimateRunWorkoutTotals(steps, paceProfile);
+    setEditingWorkout({
+      id: `plan-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      scheduledDate: selectedDate,
+      sport: 'run',
+      title: tpl.title,
+      notes: '',
+      status: 'planned',
+      runCategory: tpl.runCategory,
+      priority: tpl.priority,
+      estimatedDistanceMeters: est.distanceMeters,
+      estimatedDurationSec: est.durationSec,
+      steps,
+      updatedAt: new Date().toISOString(),
+    });
+    setShowRunModal(true);
+  };
+
+  const handleDownloadRunFit = async (workout: PlannedWorkout) => {
+    setFitFeedback(null);
+    const { encodePlannedRunToFitBytes } = await import('../engine/runFit');
+    const bytes = encodePlannedRunToFitBytes(workout, paceProfile);
+    if (!bytes) {
+      setFitFeedback('Add at least one step to export a watch .fit workout.');
+      return;
+    }
+    const slug =
+      workout.title
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/(^-|-$)/g, '') || 'run-workout';
+    downloadBinaryFile(`foundry-${workout.scheduledDate}-${slug}.fit`, bytes);
+    setFitFeedback(`Exported ${slug}.fit (copy to Garmin/NEWFILES or compatible app).`);
+  };
+
+  const weekLabel = `${parseLocalDateNoon(weekStart).toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+  })} – ${parseLocalDateNoon(weekEnd).toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+  })}`;
+
+  return (
+    <div className="space-y-4 pb-28">
+      {/* Header */}
+      <div className="flex items-start justify-between gap-2">
+        <div>
+          <h2 className="text-xl font-bold">Hybrid Run Plan</h2>
+          <p className="text-xs text-[var(--text-secondary)]">
+            Schedule runs, compute pace zones & export watch `.fit` workouts
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => {
+            setEditingWorkout(null);
+            setShowRunModal(true);
+          }}
+          className="h-9 px-3 rounded-xl bg-[var(--accent)] text-white text-xs font-bold flex items-center gap-1 shrink-0 active:scale-95 transition"
+        >
+          <Plus className="h-3.5 w-3.5" />
+          Add Run
+        </button>
+      </div>
+
+      {/* Pace Zones Card */}
+      <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3.5 flex items-center justify-between gap-3">
+        <div className="min-w-0">
+          <div className="text-xs font-bold flex items-center gap-1.5">
+            <Calculator className="h-3.5 w-3.5 text-[var(--accent)] shrink-0" />
+            <span>Training Pace Zones ({unit === 'km' ? '/km' : '/mi'})</span>
+          </div>
+          {paceProfile ? (
+            <div className="text-[11px] text-[var(--text-secondary)] mt-0.5 truncate tabular-nums">
+              Threshold {formatPace(paceProfile.thresholdSecPerKm, unit)} · Easy{' '}
+              {formatPaceRange(
+                paceProfile.zones.easy.fastSecPerKm,
+                paceProfile.zones.easy.slowSecPerKm,
+                unit
+              )}
+            </div>
+          ) : (
+            <div className="text-[11px] text-[var(--text-muted)] mt-0.5">
+              Enter a recent race time or threshold pace to auto-fill watch targets
+            </div>
+          )}
+        </div>
+        <button
+          type="button"
+          onClick={() => setShowZonesModal(true)}
+          className="h-8 px-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[11px] font-semibold shrink-0"
+        >
+          {paceProfile ? 'Edit Zones' : 'Set Zones'}
+        </button>
+      </section>
+
+      {/* Week Calendar Strip */}
+      <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setWeekStart(addDaysToDateString(weekStart, -7))}
+              className="h-8 w-8 rounded-lg bg-[var(--bg-surface)] flex items-center justify-center"
+              aria-label="Previous week"
+            >
+              <ChevronLeft className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedDate(todayStr);
+                setWeekStart(getWeekStartDateString(todayStr));
+              }}
+              className="px-2.5 h-8 rounded-lg bg-[var(--bg-surface)] text-xs font-bold flex items-center gap-1.5"
+            >
+              <Calendar className="h-3.5 w-3.5 text-[var(--accent)]" />
+              {weekLabel}
+            </button>
+            <button
+              type="button"
+              onClick={() => setWeekStart(addDaysToDateString(weekStart, 7))}
+              className="h-8 w-8 rounded-lg bg-[var(--bg-surface)] flex items-center justify-center"
+              aria-label="Next week"
+            >
+              <ChevronRight className="h-4 w-4" />
+            </button>
+          </div>
+          <span className="text-[11px] font-semibold text-[var(--text-secondary)] tabular-nums">
+            {formatDistanceMeters(weeklyPlannedMeters, unit)} planned
+          </span>
+        </div>
+
+        <div className="grid grid-cols-7 gap-1.5">
+          {weekDates.map((dStr, idx) => {
+            const isSelected = dStr === selectedDate;
+            const isToday = dStr === todayStr;
+            const dayNum = parseLocalDateNoon(dStr).getDate();
+            const dayPlanned = plannedByDate.get(dStr) ?? [];
+            const dayLifts = liftCountByDate.get(dStr) ?? 0;
+
+            return (
+              <button
+                key={dStr}
+                type="button"
+                onClick={() => setSelectedDate(dStr)}
+                className={`rounded-xl py-2 px-1 flex flex-col items-center gap-1 border transition ${
+                  isSelected
+                    ? 'bg-[var(--accent)] border-[var(--accent)] text-white'
+                    : isToday
+                    ? 'bg-[var(--accent-soft)] border-[var(--accent)]/40 text-[var(--text-primary)]'
+                    : 'bg-[var(--bg-surface)] border-transparent text-[var(--text-secondary)]'
+                }`}
+              >
+                <span className="text-[10px] font-semibold">{WEEKDAY_LABELS[idx]}</span>
+                <span className="text-xs font-bold tabular-nums">{dayNum}</span>
+                <div className="flex items-center gap-0.5 h-2">
+                  {dayPlanned.length > 0 && (
+                    <span
+                      className={`h-1.5 w-1.5 rounded-full ${
+                        isSelected
+                          ? 'bg-white'
+                          : dayPlanned.some((w) => w.priority === 'race')
+                          ? 'bg-red-500'
+                          : dayPlanned.some((w) => w.priority === 'long_run' || w.priority === 'key')
+                          ? 'bg-[var(--amber)]'
+                          : 'bg-[var(--accent)]'
+                      }`}
+                    />
+                  )}
+                  {dayLifts > 0 && (
+                    <span
+                      className={`h-1.5 w-1.5 rounded-full ${
+                        isSelected ? 'bg-emerald-200' : 'bg-[var(--emerald)]'
+                      }`}
+                    />
+                  )}
+                </div>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Quick-Add Templates for Selected Day */}
+        <div className="pt-2 border-t border-[var(--border-subtle)] space-y-1.5">
+          <div className="text-[11px] text-[var(--text-secondary)]">
+            Quick add on <span className="font-semibold">{formatShortCalendarDate(selectedDate)}</span>:
+          </div>
+          <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+            {RUN_WORKOUT_TEMPLATES.map((tpl) => (
+              <button
+                key={tpl.id}
+                type="button"
+                onClick={() => handleOpenTemplate(tpl.id)}
+                className="px-2.5 py-1 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[11px] font-semibold shrink-0 hover:border-[var(--accent)]"
+              >
+                + {tpl.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {fitFeedback && (
+        <div className="rounded-xl bg-[var(--accent-soft)] border border-[var(--accent)]/40 px-3 py-2 text-xs font-medium flex items-center justify-between gap-2">
+          <span>{fitFeedback}</span>
+          <button type="button" onClick={() => setFitFeedback(null)} className="underline">
+            OK
+          </button>
+        </div>
+      )}
+
+      {/* Week Workouts List */}
+      <section className="space-y-2.5">
+        {weekWorkouts.length === 0 ? (
+          <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-6 text-center space-y-2">
+            <Footprints className="h-7 w-7 text-[var(--text-muted)] mx-auto" />
+            <div className="text-sm font-bold">No runs scheduled this week</div>
+            <p className="text-xs text-[var(--text-secondary)]">
+              Pick a quick template above or tap Add Run. Upcoming Long Runs, Key workouts, and
+              Races automatically guide your lifting volume in Train.
+            </p>
+          </div>
+        ) : (
+          weekWorkouts.map((pw) => {
+            const isSelectedDay = pw.scheduledDate === selectedDate;
+            const isDone = pw.status === 'completed';
+            const badge = PRIORITY_BADGES[pw.priority ?? 'easy'] ?? PRIORITY_BADGES.easy;
+            const est =
+              pw.estimatedDistanceMeters != null && pw.estimatedDurationSec != null
+                ? {
+                    distanceMeters: pw.estimatedDistanceMeters,
+                    durationSec: pw.estimatedDurationSec,
+                  }
+                : estimateRunWorkoutTotals(pw.steps ?? [], paceProfile);
+
+            return (
+              <div
+                key={pw.id}
+                className={`rounded-2xl border bg-[var(--bg-card)] p-4 space-y-2.5 transition ${
+                  isSelectedDay
+                    ? 'border-[var(--accent)]'
+                    : 'border-[var(--border-subtle)]'
+                } ${isDone ? 'opacity-75' : ''}`}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                      <span className="font-semibold text-[var(--text-secondary)]">
+                        {formatShortCalendarDate(pw.scheduledDate)}
+                      </span>
+                      <span className={`px-2 py-0.5 rounded-full font-bold text-[10px] ${badge.className}`}>
+                        {badge.label}
+                      </span>
+                      {isDone && (
+                        <span className="px-2 py-0.5 rounded-full bg-[var(--emerald-soft)] text-[var(--emerald)] font-bold text-[10px]">
+                          Completed
+                        </span>
+                      )}
+                    </div>
+                    <h3 className="text-sm font-bold mt-1">{pw.title}</h3>
+                    <div className="text-[11px] text-[var(--text-secondary)] tabular-nums">
+                      ~{formatDistanceMeters(est.distanceMeters, unit)} ·{' '}
+                      {formatDuration(est.durationSec)}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onSavePlannedWorkout({
+                          ...pw,
+                          status: isDone ? 'planned' : 'completed',
+                          updatedAt: new Date().toISOString(),
+                        })
+                      }
+                      className={`h-8 w-8 rounded-lg flex items-center justify-center border ${
+                        isDone
+                          ? 'bg-[var(--emerald)] border-[var(--emerald)] text-white'
+                          : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-secondary)]'
+                      }`}
+                      title={isDone ? 'Mark planned' : 'Mark completed'}
+                      aria-label={isDone ? 'Mark planned' : 'Mark completed'}
+                    >
+                      <Check className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleDownloadRunFit(pw)}
+                      className="h-8 px-2 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[11px] font-semibold flex items-center gap-1"
+                      title="Download Garmin/watch .fit workout"
+                    >
+                      <Download className="h-3 w-3 text-[var(--accent)]" />
+                      .fit
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingWorkout(pw);
+                        setShowRunModal(true);
+                      }}
+                      className="h-8 w-8 rounded-lg bg-[var(--bg-surface)] flex items-center justify-center text-[var(--text-secondary)]"
+                      aria-label="Edit planned run"
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onDeletePlannedWorkout(pw.id)}
+                      className="h-8 w-8 rounded-lg bg-[var(--bg-surface)] flex items-center justify-center text-[var(--text-muted)] hover:text-red-400"
+                      aria-label="Delete planned run"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                {pw.steps && pw.steps.length > 0 && (
+                  <div className="space-y-1 pt-1 border-t border-[var(--border-subtle)]">
+                    {pw.steps.map((node) => (
+                      <div key={node.id} className="text-[11px] text-[var(--text-secondary)]">
+                        • {formatStepSummary(node, unit, paceProfile)}
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {pw.notes && (
+                  <p className="text-[11px] italic text-[var(--text-muted)]">{pw.notes}</p>
+                )}
+              </div>
+            );
+          })
+        )}
+      </section>
+
+      {showRunModal && (
+        <RunWorkoutModal
+          initialWorkout={editingWorkout}
+          defaultDate={selectedDate}
+          unit={unit}
+          paceProfile={paceProfile}
+          onSave={(saved) => {
+            onSavePlannedWorkout(saved);
+            setSelectedDate(saved.scheduledDate);
+            setWeekStart(getWeekStartDateString(saved.scheduledDate));
+            setShowRunModal(false);
+            setEditingWorkout(null);
+          }}
+          onClose={() => {
+            setShowRunModal(false);
+            setEditingWorkout(null);
+          }}
+        />
+      )}
+
+      {showZonesModal && (
+        <PaceZonesModal
+          initialProfile={paceProfile}
+          initialUnit={unit}
+          onSave={(nextProfile, nextUnit) => {
+            onSavePaceZones(nextProfile, nextUnit);
+            setShowZonesModal(false);
+          }}
+          onClose={() => setShowZonesModal(false)}
+        />
+      )}
+    </div>
+  );
+}

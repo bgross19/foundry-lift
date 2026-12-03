@@ -36,9 +36,11 @@ import {
   reorderWorkoutExercises,
 } from '../engine/generator';
 import { formatWeightDisplay } from '../engine/progression';
+import { computeHybridLookahead, toLocalDateString } from '../engine/hybridPlan';
 import { computeRunningLegFatigue } from '../engine/strava';
 import { triggerHaptic } from '../lib/audio';
 import { formatRest } from '../lib/format';
+import type { PlannedWorkout } from '../types/running';
 import type {
   ExerciseDef,
   ExercisePreference,
@@ -56,6 +58,7 @@ import { SwapExerciseModal } from '../components/SwapExerciseModal';
 interface Props {
   settings: UserSettings;
   completedWorkouts: Workout[];
+  plannedWorkouts: PlannedWorkout[];
   preferences: Record<string, ExercisePreference>;
   customExercises: ExerciseDef[];
   stravaRuns: StravaRunSummary[];
@@ -87,6 +90,7 @@ const MODIFIERS: Array<{ id: TrainingModifier; label: string; hint: string }> = 
 export function TrainView({
   settings,
   completedWorkouts,
+  plannedWorkouts,
   preferences,
   customExercises,
   stravaRuns,
@@ -120,6 +124,22 @@ export function TrainView({
     [stravaRuns]
   );
 
+  const todayDateStr = toLocalDateString();
+  const hybridLookahead = useMemo(
+    () =>
+      settings.runnerFeaturesEnabled
+        ? computeHybridLookahead(plannedWorkouts, todayDateStr)
+        : {
+            mode: 'none' as const,
+            recommendedModifier: null,
+            event: null,
+            daysUntil: null,
+            reason: null,
+          },
+    [settings.runnerFeaturesEnabled, plannedWorkouts, todayDateStr]
+  );
+
+  const [taperOverrideDate, setTaperOverrideDate] = useState<string | null>(null);
   const [selectedDayKey, setSelectedDayKey] = useState<string>(recommendedDay.key);
   const [variationSeed, setVariationSeed] = useState(0);
   const [editedPreview, setEditedPreview] = useState<Workout | null>(null);
@@ -172,19 +192,42 @@ export function TrainView({
     [completedWorkouts, customExercises, stravaRuns]
   );
 
+  const visibleModifiers = settings.runnerFeaturesEnabled
+    ? MODIFIERS
+    : MODIFIERS.filter((m) => m.id !== 'pre_long_run');
+  const taperAutoDeloadActive =
+    settings.runnerFeaturesEnabled &&
+    hybridLookahead.mode === 'auto_deload' &&
+    taperOverrideDate !== todayDateStr;
+  const effectiveModifier: TrainingModifier =
+    !settings.runnerFeaturesEnabled && settings.trainingModifier === 'pre_long_run'
+      ? 'normal'
+      : taperAutoDeloadActive && settings.trainingModifier === 'normal'
+      ? 'deload'
+      : settings.trainingModifier;
+  const effectiveSettings = useMemo(
+    () =>
+      effectiveModifier === settings.trainingModifier
+        ? settings
+        : { ...settings, trainingModifier: effectiveModifier },
+    [settings, effectiveModifier]
+  );
+  const activeModifierMeta = visibleModifiers.find((m) => m.id === effectiveModifier);
+
   const generatedWorkout = useMemo(() => {
     return generateWorkout({
       splitId: settings.activeSplit,
       dayKey: activeDay.key,
       customMuscles,
-      settings,
+      settings: effectiveSettings,
       completedWorkouts,
       preferences,
       customExercises,
       variationSeed,
     });
   }, [
-    settings,
+    settings.activeSplit,
+    effectiveSettings,
     activeDay.key,
     customMuscles,
     completedWorkouts,
@@ -408,7 +451,7 @@ export function TrainView({
         selected,
         idx,
         completedWorkouts,
-        settings,
+        effectiveSettings,
         idx === 0
       );
       replacement.supersetGroup = base.exercises[idx].supersetGroup;
@@ -420,7 +463,7 @@ export function TrainView({
         selected,
         base.exercises.length,
         completedWorkouts,
-        settings,
+        effectiveSettings,
         false
       );
       setEditedPreview({ ...base, exercises: [...base.exercises, added] });
@@ -440,14 +483,6 @@ export function TrainView({
 
   const targetMuscles =
     settings.activeSplit === 'custom' ? customMuscles : activeDay.targetMuscles;
-  const visibleModifiers = settings.runnerFeaturesEnabled
-    ? MODIFIERS
-    : MODIFIERS.filter((m) => m.id !== 'pre_long_run');
-  const effectiveModifier: TrainingModifier =
-    !settings.runnerFeaturesEnabled && settings.trainingModifier === 'pre_long_run'
-      ? 'normal'
-      : settings.trainingModifier;
-  const activeModifierMeta = visibleModifiers.find((m) => m.id === effectiveModifier);
 
   return (
     <div className="space-y-4 pb-28">
@@ -519,6 +554,43 @@ export function TrainView({
           </button>
         </div>
 
+        {/* Hybrid Upcoming Run / Race Lookahead Banner */}
+        {settings.runnerFeaturesEnabled && hybridLookahead.mode !== 'none' && hybridLookahead.reason && (
+          <div className="mt-3 pt-3 border-t border-[var(--border-subtle)] flex items-center justify-between gap-2 text-[11px]">
+            <div className="text-[var(--text-secondary)]">
+              <span className="font-semibold text-[var(--accent)]">Hybrid Plan:</span>{' '}
+              {hybridLookahead.reason}
+            </div>
+            {hybridLookahead.mode === 'auto_deload' ? (
+              <button
+                onClick={() => {
+                  setEditedPreview(null);
+                  if (taperAutoDeloadActive) {
+                    setTaperOverrideDate(todayDateStr);
+                  } else {
+                    setTaperOverrideDate(null);
+                  }
+                }}
+                className="px-2 py-1 rounded-lg bg-[var(--bg-surface)] text-[var(--text-secondary)] font-semibold shrink-0"
+              >
+                {taperAutoDeloadActive ? 'Override to Normal' : 'Re-apply Deload'}
+              </button>
+            ) : (
+              effectiveModifier === 'normal' && (
+                <button
+                  onClick={() => {
+                    setEditedPreview(null);
+                    onChangeModifier('pre_long_run');
+                  }}
+                  className="px-2 py-1 rounded-lg bg-[var(--amber-soft)] text-[var(--amber)] font-semibold shrink-0"
+                >
+                  Use Pre-Long-Run
+                </button>
+              )
+            )}
+          </div>
+        )}
+
         {/* Strava Running Load Banner */}
         {settings.runnerFeaturesEnabled && runningLoad.summaryText && (
           <div className="mt-3 pt-3 border-t border-[var(--border-subtle)] flex items-center justify-between gap-2 text-[11px]">
@@ -561,6 +633,11 @@ export function TrainView({
                     key={mod.id}
                     onClick={() => {
                       setEditedPreview(null);
+                      if (mod.id === 'normal' && hybridLookahead.mode === 'auto_deload') {
+                        setTaperOverrideDate(todayDateStr);
+                      } else if (mod.id === 'deload') {
+                        setTaperOverrideDate(null);
+                      }
                       onChangeModifier(mod.id);
                     }}
                     className={`py-1.5 rounded-lg text-[11px] font-semibold transition ${
