@@ -207,8 +207,17 @@ describe('progression engine', () => {
     expect(deloadSquat.suggestedWeight).toBe(170);
     expect(deloadSquat.progressionBadge).toBe('hold');
 
+    const disabledPreLongRunSquat = suggestExerciseTargets(squat, squatHistory, {
+      ...DEFAULT_SETTINGS,
+      runnerFeaturesEnabled: false,
+      trainingModifier: 'pre_long_run',
+    });
+    expect(disabledPreLongRunSquat.suggestedWeight).toBeGreaterThanOrEqual(200);
+    expect(disabledPreLongRunSquat.progressionNote).not.toContain('Pre-long-run');
+
     const preLongRunSquat = suggestExerciseTargets(squat, squatHistory, {
       ...DEFAULT_SETTINGS,
+      runnerFeaturesEnabled: true,
       trainingModifier: 'pre_long_run',
     });
     expect(preLongRunSquat.suggestedWeight).toBeLessThan(200);
@@ -219,6 +228,7 @@ describe('progression engine', () => {
     ];
     const preLongRunBench = suggestExerciseTargets(bench, benchHistory, {
       ...DEFAULT_SETTINGS,
+      runnerFeaturesEnabled: true,
       trainingModifier: 'pre_long_run',
     });
     expect(preLongRunBench.suggestedWeight).toBe(190);

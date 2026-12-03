@@ -132,6 +132,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   autoSupersets: true,
   soundEnabled: true,
   lockScreenNotifications: false,
+  runnerFeaturesEnabled: false,
   updatedAt: new Date(0).toISOString(),
 };
 
@@ -350,7 +351,7 @@ export const SPLITS: Record<SplitId, SplitDef> = {
     id: 'full_body',
     name: 'Full Body',
     shortName: 'Full Body',
-    tagline: 'Balanced total-body sessions for busy or high-mileage weeks',
+    tagline: 'Balanced total-body sessions for busy or 2–3 day weeks',
     defaultLifts: 6,
     days: [
       {
@@ -422,7 +423,7 @@ export const MOBILITY_DAY_DEF: SplitDayDef = {
   key: MOBILITY_DAY_KEY,
   label: 'Stretching & Mobility',
   shortLabel: 'Mobility',
-  description: 'Runner & lifter full-body mobility, hip openers, thoracic spine & recovery holds',
+  description: 'Full-body mobility, hip openers, thoracic spine & recovery holds',
   targetMuscles: ['quads', 'hamstrings', 'glutes', 'calves', 'back', 'shoulders'],
   slots: [],
 };

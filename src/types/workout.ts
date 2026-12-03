@@ -117,6 +117,7 @@ export interface UserSettings {
   autoSupersets: boolean;
   soundEnabled: boolean;
   lockScreenNotifications: boolean;
+  runnerFeaturesEnabled: boolean;
   startingWeights?: StartingWeightBaselines | null;
   updatedAt: string;
 }

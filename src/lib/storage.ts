@@ -62,10 +62,16 @@ function writeJson<T>(key: string, value: T): void {
 export function loadSettings(): UserSettings {
   const stored = readJson<Partial<UserSettings> | null>(KEYS.settings, null);
   if (!stored) return { ...DEFAULT_SETTINGS, equipment: { ...DEFAULT_SETTINGS.equipment } };
+  const activeSplit = normalizeSplitId(stored.activeSplit);
+  const runnerFeaturesEnabled =
+    typeof stored.runnerFeaturesEnabled === 'boolean'
+      ? stored.runnerFeaturesEnabled
+      : activeSplit === 'runner' || stored.trainingModifier === 'pre_long_run';
   return {
     ...DEFAULT_SETTINGS,
     ...stored,
-    activeSplit: normalizeSplitId(stored.activeSplit),
+    activeSplit,
+    runnerFeaturesEnabled,
     equipment: {
       ...DEFAULT_SETTINGS.equipment,
       ...(stored.equipment ?? {}),

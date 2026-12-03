@@ -7,6 +7,7 @@ import {
   CloudOff,
   Download,
   ExternalLink,
+  Footprints,
   LogOut,
   Moon,
   Pencil,
@@ -128,6 +129,30 @@ export function SettingsView({
   const [deleteConfirmText, setDeleteConfirmText] = useState('');
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [deleteErr, setDeleteErr] = useState<string | null>(null);
+
+  const handleToggleRunnerFeatures = (enabled: boolean) => {
+    if (enabled) {
+      onUpdateSettings({ runnerFeaturesEnabled: true });
+      if (stravaStatus.connected && stravaRunsCount === 0) {
+        void onRefreshStravaRuns().catch(() => {});
+      }
+      return;
+    }
+
+    const patch: Partial<UserSettings> = { runnerFeaturesEnabled: false };
+    if (settings.trainingModifier === 'pre_long_run') {
+      patch.trainingModifier = 'normal';
+    }
+    if (settings.activeSplit === 'runner') {
+      patch.activeSplit = 'ppl';
+      patch.liftsPerWorkout = SPLITS.ppl.defaultLifts;
+    }
+    onUpdateSettings(patch);
+  };
+
+  const visibleSplits = settings.runnerFeaturesEnabled
+    ? SPLIT_ORDER
+    : SPLIT_ORDER.filter((id) => id !== 'runner');
 
   const handleAuthSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -488,28 +513,32 @@ export function SettingsView({
                   {stravaStatus.athleteName ?? 'Strava Athlete'}
                 </div>
                 <div className="text-[11px] text-[var(--text-muted)]">
-                  {stravaRunsCount} recent run{stravaRunsCount === 1 ? '' : 's'} loaded (7d)
+                  {settings.runnerFeaturesEnabled
+                    ? `${stravaRunsCount} recent run${stravaRunsCount === 1 ? '' : 's'} loaded (7d)`
+                    : 'Ready to upload finished strength & mobility sessions'}
                 </div>
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
-                <button
-                  disabled={stravaBusy}
-                  onClick={async () => {
-                    setStravaBusy(true);
-                    setStravaErr(null);
-                    try {
-                      await onRefreshStravaRuns();
-                    } catch (e) {
-                      setStravaErr(e instanceof Error ? e.message : 'Run sync failed');
-                    } finally {
-                      setStravaBusy(false);
-                    }
-                  }}
-                  className="h-9 px-2.5 rounded-xl bg-[var(--bg-card)] border border-[var(--border-subtle)] text-xs font-semibold flex items-center gap-1"
-                >
-                  <RefreshCw className={`h-3.5 w-3.5 ${stravaBusy ? 'animate-spin' : ''}`} />
-                  Sync Runs
-                </button>
+                {settings.runnerFeaturesEnabled && (
+                  <button
+                    disabled={stravaBusy}
+                    onClick={async () => {
+                      setStravaBusy(true);
+                      setStravaErr(null);
+                      try {
+                        await onRefreshStravaRuns();
+                      } catch (e) {
+                        setStravaErr(e instanceof Error ? e.message : 'Run sync failed');
+                      } finally {
+                        setStravaBusy(false);
+                      }
+                    }}
+                    className="h-9 px-2.5 rounded-xl bg-[var(--bg-card)] border border-[var(--border-subtle)] text-xs font-semibold flex items-center gap-1"
+                  >
+                    <RefreshCw className={`h-3.5 w-3.5 ${stravaBusy ? 'animate-spin' : ''}`} />
+                    Sync Runs
+                  </button>
+                )}
                 <button
                   disabled={stravaBusy}
                   onClick={async () => {
@@ -548,7 +577,9 @@ export function SettingsView({
         ) : (
           <div className="space-y-2.5">
             <p className="text-xs text-[var(--text-secondary)]">
-              Push completed lifts to Strava with full sets & PRs, and pull your runs to adjust leg readiness.
+              {settings.runnerFeaturesEnabled
+                ? 'Push completed lifts to Strava with full sets & PRs, and pull your runs to adjust leg readiness.'
+                : 'Push completed lifts and mobility sessions to Strava with full sets, reps, weights & PRs.'}
             </p>
             <button
               disabled={stravaBusy}
@@ -579,11 +610,45 @@ export function SettingsView({
         {stravaErr && <p className="text-xs text-[var(--amber)]">{stravaErr}</p>}
       </section>
 
+      {/* Optional Runner & Marathon Tools */}
+      <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 space-y-3">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <Footprints className="h-4 w-4 text-[var(--accent)]" />
+            <h3 className="text-sm font-bold">Runner Features</h3>
+          </div>
+          <span
+            className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${
+              settings.runnerFeaturesEnabled
+                ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                : 'bg-[var(--bg-surface)] text-[var(--text-secondary)]'
+            }`}
+          >
+            {settings.runnerFeaturesEnabled ? 'Active' : 'Off'}
+          </span>
+        </div>
+
+        <label className="flex items-center justify-between gap-3 text-xs cursor-pointer">
+          <div>
+            <div className="font-medium">Enable runner &amp; marathon tools</div>
+            <div className="text-[11px] text-[var(--text-muted)]">
+              Adds Pre-Long-Run mode, Runner / Marathon Strength split, and Strava 7-day run leg recovery.
+            </div>
+          </div>
+          <input
+            type="checkbox"
+            checked={settings.runnerFeaturesEnabled}
+            onChange={(e) => handleToggleRunnerFeatures(e.target.checked)}
+            className="h-4 w-4 shrink-0 accent-[var(--accent)]"
+          />
+        </label>
+      </section>
+
       {/* Training Split Selector */}
       <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 space-y-2.5">
         <h3 className="text-sm font-bold">Training Split</h3>
         <div className="space-y-2">
-          {SPLIT_ORDER.map((id) => {
+          {visibleSplits.map((id) => {
             const sp = SPLITS[id];
             const active = settings.activeSplit === id;
             return (
@@ -1053,6 +1118,7 @@ export function SettingsView({
       {editingCustomEx && (
         <CustomExerciseModal
           initialExercise={editingCustomEx === 'new' ? null : editingCustomEx}
+          showRunnerOption={settings.runnerFeaturesEnabled}
           onSave={(ex) => {
             onSaveCustomExercise(ex);
             setEditingCustomEx(null);

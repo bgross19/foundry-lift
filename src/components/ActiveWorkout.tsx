@@ -1429,6 +1429,7 @@ export function ActiveWorkout({
 
       {showCustomModal && (
         <CustomExerciseModal
+          showRunnerOption={settings.runnerFeaturesEnabled}
           onSave={(newEx) => {
             onSaveCustomExercise(newEx);
             setShowCustomModal(false);
