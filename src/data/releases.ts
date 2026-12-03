@@ -10,6 +10,15 @@ export interface ReleaseNote {
  */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '2.9.1',
+    date: '2026-12-03',
+    title: 'Run Distance Input Fix',
+    highlights: [
+      'Fixed step distance validation in the Run Workout Builder so whole numbers (like 5) and custom decimals (like 13.1 or 26.2) save cleanly without rounding prompts.',
+      'Improved empty/partial decimal typing on distance steps while automatically filling sensible defaults when you leave a field blank.',
+    ],
+  },
+  {
     version: '2.9.0',
     date: '2026-12-03',
     title: 'Hybrid Running Plan, Pace Zones & Watch .FIT Export',

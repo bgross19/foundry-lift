@@ -188,12 +188,28 @@ function LeafStepEditor({
           <>
             <input
               type="number"
-              min={0.05}
-              step={step.durationUnit === 'm' ? 50 : 0.25}
-              value={step.durationValue ?? 1}
-              onChange={(e) =>
-                onChange({ ...step, durationValue: Math.max(0.05, Number(e.target.value) || 0) })
-              }
+              min={0.01}
+              step="any"
+              inputMode="decimal"
+              value={step.durationValue ?? ''}
+              onChange={(e) => {
+                if (e.target.value === '') {
+                  onChange({ ...step, durationValue: undefined });
+                  return;
+                }
+                const parsed = Number(e.target.value);
+                if (Number.isFinite(parsed) && parsed >= 0) {
+                  onChange({ ...step, durationValue: parsed });
+                }
+              }}
+              onBlur={() => {
+                if (!step.durationValue || step.durationValue <= 0) {
+                  onChange({
+                    ...step,
+                    durationValue: step.durationUnit === 'm' ? 400 : 1,
+                  });
+                }
+              }}
               className="w-20 h-8 px-2 rounded-lg bg-[var(--bg-input)] border border-[var(--border-subtle)] text-center font-bold tabular-nums"
             />
             <select
@@ -509,9 +525,20 @@ export function RunWorkoutModal({
     ]);
   };
 
+  const sanitizeLeaf = (leaf: RunLeafStep): RunLeafStep =>
+    leaf.durationType === 'distance' && (!leaf.durationValue || leaf.durationValue <= 0)
+      ? { ...leaf, durationValue: leaf.durationUnit === 'm' ? 400 : 1 }
+      : leaf;
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const cleanTitle = title.trim() || 'Planned Run';
+    const sanitizedSteps: RunWorkoutNode[] = steps.map((node) =>
+      node.kind === 'step'
+        ? sanitizeLeaf(node)
+        : { ...node, steps: node.steps.map(sanitizeLeaf) }
+    );
+    const sanitizedTotals = estimateRunWorkoutTotals(sanitizedSteps, paceProfile);
     const now = new Date().toISOString();
     onSave({
       id: initialWorkout?.id ?? `plan-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
@@ -522,9 +549,9 @@ export function RunWorkoutModal({
       status: initialWorkout?.status ?? 'planned',
       runCategory,
       priority,
-      estimatedDistanceMeters: totals.distanceMeters,
-      estimatedDurationSec: totals.durationSec,
-      steps,
+      estimatedDistanceMeters: sanitizedTotals.distanceMeters,
+      estimatedDurationSec: sanitizedTotals.durationSec,
+      steps: sanitizedSteps,
       updatedAt: now,
     });
   };
