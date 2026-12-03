@@ -140,7 +140,7 @@ function applyTrainingModifier(
   }
 
   const isLower = exercise.primaryMuscles.some((m) => LOWER_MUSCLES.includes(m));
-  if (settings.trainingModifier === 'pre_long_run' && isLower) {
+  if (settings.runnerFeaturesEnabled && settings.trainingModifier === 'pre_long_run' && isLower) {
     const scaled =
       suggestion.suggestedWeight > 0
         ? Math.max(floor, roundWeight(suggestion.suggestedWeight * 0.925, step))

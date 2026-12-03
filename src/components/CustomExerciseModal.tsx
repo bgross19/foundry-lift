@@ -12,6 +12,7 @@ import type {
 
 interface Props {
   initialExercise?: ExerciseDef | null;
+  showRunnerOption?: boolean;
   onSave: (exercise: ExerciseDef) => void;
   onClose: () => void;
 }
@@ -33,7 +34,12 @@ const PATTERN_BY_MUSCLE: Record<MuscleGroup, MovementPattern> = {
   neck: 'neck',
 };
 
-export function CustomExerciseModal({ initialExercise, onSave, onClose }: Props) {
+export function CustomExerciseModal({
+  initialExercise,
+  showRunnerOption = false,
+  onSave,
+  onClose,
+}: Props) {
   const [name, setName] = useState(initialExercise?.name ?? '');
   const [category, setCategory] = useState<ExerciseCategory>(
     initialExercise?.category ?? 'compound'
@@ -225,15 +231,17 @@ export function CustomExerciseModal({ initialExercise, onSave, onClose }: Props)
             </div>
           </div>
 
-          <label className="flex items-center justify-between text-xs py-1 cursor-pointer">
-            <span className="font-medium">Runner-friendly (low joint/DOMS stress)</span>
-            <input
-              type="checkbox"
-              checked={runnerFriendly}
-              onChange={(e) => setRunnerFriendly(e.target.checked)}
-              className="h-4 w-4 accent-[var(--accent)]"
-            />
-          </label>
+          {showRunnerOption && (
+            <label className="flex items-center justify-between text-xs py-1 cursor-pointer">
+              <span className="font-medium">Runner-friendly (low joint/DOMS stress)</span>
+              <input
+                type="checkbox"
+                checked={runnerFriendly}
+                onChange={(e) => setRunnerFriendly(e.target.checked)}
+                className="h-4 w-4 accent-[var(--accent)]"
+              />
+            </label>
+          )}
 
           <label className="block space-y-1 text-xs">
             <span className="font-medium text-[var(--text-secondary)]">Form Cue (optional)</span>

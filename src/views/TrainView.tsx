@@ -440,7 +440,14 @@ export function TrainView({
 
   const targetMuscles =
     settings.activeSplit === 'custom' ? customMuscles : activeDay.targetMuscles;
-  const activeModifierMeta = MODIFIERS.find((m) => m.id === settings.trainingModifier);
+  const visibleModifiers = settings.runnerFeaturesEnabled
+    ? MODIFIERS
+    : MODIFIERS.filter((m) => m.id !== 'pre_long_run');
+  const effectiveModifier: TrainingModifier =
+    !settings.runnerFeaturesEnabled && settings.trainingModifier === 'pre_long_run'
+      ? 'normal'
+      : settings.trainingModifier;
+  const activeModifierMeta = visibleModifiers.find((m) => m.id === effectiveModifier);
 
   return (
     <div className="space-y-4 pb-28">
@@ -513,13 +520,13 @@ export function TrainView({
         </div>
 
         {/* Strava Running Load Banner */}
-        {runningLoad.summaryText && (
+        {settings.runnerFeaturesEnabled && runningLoad.summaryText && (
           <div className="mt-3 pt-3 border-t border-[var(--border-subtle)] flex items-center justify-between gap-2 text-[11px]">
             <div className="text-[var(--text-secondary)]">
               <span className="font-semibold text-[#FC4C02]">Powered by Strava · 7d:</span>{' '}
               {runningLoad.summaryText}
             </div>
-            {runningLoad.suggestPreLongRun && settings.trainingModifier === 'normal' && (
+            {runningLoad.suggestPreLongRun && effectiveModifier === 'normal' && (
               <button
                 onClick={() => {
                   setEditedPreview(null);
@@ -533,18 +540,22 @@ export function TrainView({
           </div>
         )}
 
-        {/* Marathon / Recovery Training Modifier */}
+        {/* Session Training Modifier */}
         {!isMobilityDay && (
           <div className="mt-3 pt-3 border-t border-[var(--border-subtle)]">
             <div className="flex items-center justify-between text-[11px] text-[var(--text-secondary)] mb-1.5">
               <span>Session Mode</span>
-              {settings.trainingModifier !== 'normal' && (
+              {effectiveModifier !== 'normal' && (
                 <span className="text-[var(--amber)] font-semibold">Active</span>
               )}
             </div>
-            <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-[var(--bg-surface)] p-1">
-              {MODIFIERS.map((mod) => {
-                const active = settings.trainingModifier === mod.id;
+            <div
+              className={`grid ${
+                visibleModifiers.length === 3 ? 'grid-cols-3' : 'grid-cols-2'
+              } gap-1.5 rounded-xl bg-[var(--bg-surface)] p-1`}
+            >
+              {visibleModifiers.map((mod) => {
+                const active = effectiveModifier === mod.id;
                 return (
                   <button
                     key={mod.id}
@@ -889,6 +900,7 @@ export function TrainView({
 
       {showCustomModal && (
         <CustomExerciseModal
+          showRunnerOption={settings.runnerFeaturesEnabled}
           onSave={(newEx) => {
             onSaveCustomExercise(newEx);
             setShowCustomModal(false);

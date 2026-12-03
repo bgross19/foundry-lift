@@ -138,7 +138,12 @@ describe('workout generator', () => {
     const preRunWorkout = generateWorkout({
       splitId: 'runner',
       dayKey: 'runner_lower',
-      settings: { ...DEFAULT_SETTINGS, trainingModifier: 'pre_long_run', setsPerLift: 3 },
+      settings: {
+        ...DEFAULT_SETTINGS,
+        runnerFeaturesEnabled: true,
+        trainingModifier: 'pre_long_run',
+        setsPerLift: 3,
+      },
       completedWorkouts: [],
       preferences: {},
     });

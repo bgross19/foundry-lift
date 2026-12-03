@@ -195,13 +195,13 @@ export function App() {
     return () => window.clearTimeout(t);
   }, [stravaMessage]);
 
-  const refreshStravaData = useCallback(async (uid: string | null) => {
+  const refreshStravaData = useCallback(async (uid: string | null, includeRuns: boolean) => {
     if (!uid || (typeof navigator !== 'undefined' && !navigator.onLine)) return;
     try {
       const status = await fetchStravaStatus();
       setStravaStatus(status);
       saveStravaStatus(status);
-      if (status.connected) {
+      if (status.connected && includeRuns) {
         const runs = await fetchRecentStravaRuns(7);
         setStravaRuns(runs);
         saveStravaRuns(runs);
@@ -233,7 +233,7 @@ export function App() {
           setWorkouts(merged.workouts);
           setPreferences(merged.preferences);
           setCustomExercises(merged.customExercises);
-          refreshStravaData(uid);
+          refreshStravaData(uid, merged.settings.runnerFeaturesEnabled);
         } else {
           const res = await flushSyncQueue(uid);
           if (res.error) throw new Error(res.error);
@@ -315,9 +315,11 @@ export function App() {
         .then(async (status) => {
           setStravaStatus(status);
           saveStravaStatus(status);
-          const runs = await fetchRecentStravaRuns(7);
-          setStravaRuns(runs);
-          saveStravaRuns(runs);
+          if (loadSettings().runnerFeaturesEnabled) {
+            const runs = await fetchRecentStravaRuns(7);
+            setStravaRuns(runs);
+            saveStravaRuns(runs);
+          }
           setStravaMessage(`Connected to Strava as ${status.athleteName ?? 'Athlete'}!`);
         })
         .catch((err) => {
@@ -655,6 +657,8 @@ export function App() {
     if (userId) runSync(userId, false);
   };
 
+  const effectiveStravaRuns = settings.runnerFeaturesEnabled ? stravaRuns : [];
+
   if (activeDraft && isWorkoutFullscreen) {
     return (
       <ActiveWorkout
@@ -768,7 +772,7 @@ export function App() {
               completedWorkouts={workouts}
               preferences={preferences}
               customExercises={customExercises}
-              stravaRuns={stravaRuns}
+              stravaRuns={effectiveStravaRuns}
               customMuscles={customMuscles}
               onChangeCustomMuscles={(m) => {
                 setCustomMuscles(m);
@@ -803,7 +807,7 @@ export function App() {
               workouts={workouts}
               units={settings.units}
               customExercises={customExercises}
-              stravaRuns={stravaRuns}
+              stravaRuns={effectiveStravaRuns}
             />
           )}
 

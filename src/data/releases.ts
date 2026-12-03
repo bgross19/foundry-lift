@@ -10,6 +10,16 @@ export interface ReleaseNote {
  */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '2.8.0',
+    date: '2026-12-03',
+    title: 'Optional Runner Features in Settings',
+    highlights: [
+      'Running-specific tools (Pre-Long-Run session mode, Runner / Marathon Strength split, and Strava 7-day run leg recovery) are now an optional Runner Features toggle in Settings so non-runners get a cleaner, focused lifting experience.',
+      'Runners can turn Runner Features on anytime in Settings (existing users already on the Runner split or Pre-Long-Run mode stay enabled automatically).',
+      'Strava workout uploads continue working for all lifters whether Runner Features are on or off.',
+    ],
+  },
+  {
     version: '2.7.0',
     date: '2026-12-03',
     title: 'Account Controls, Privacy Policy & Clean Branding',

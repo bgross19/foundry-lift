@@ -358,9 +358,12 @@ export async function pullAndMergeCloud(userId: string): Promise<{
     const remoteTs = new Date(remote.updated_at).getTime();
     const localTs = new Date(localSettings.updatedAt).getTime();
     if (remoteTs >= localTs) {
+      const remoteSplit = normalizeSplitId(remote.active_split);
+      const remoteModifier =
+        (remote.training_modifier as TrainingModifier) ?? DEFAULT_SETTINGS.trainingModifier;
       mergedSettings = {
         ...DEFAULT_SETTINGS,
-        activeSplit: normalizeSplitId(remote.active_split),
+        activeSplit: remoteSplit,
         activeGymProfile:
           (remote.active_gym_profile as GymProfileId) ?? DEFAULT_SETTINGS.activeGymProfile,
         equipment: {
@@ -382,8 +385,7 @@ export async function pullAndMergeCloud(userId: string): Promise<{
         keepScreenAwake: Boolean(
           remote.keep_screen_awake ?? DEFAULT_SETTINGS.keepScreenAwake
         ),
-        trainingModifier:
-          (remote.training_modifier as TrainingModifier) ?? DEFAULT_SETTINGS.trainingModifier,
+        trainingModifier: remoteModifier,
         stravaAutoPost: Boolean(
           remote.strava_auto_post ?? DEFAULT_SETTINGS.stravaAutoPost
         ),
@@ -393,6 +395,10 @@ export async function pullAndMergeCloud(userId: string): Promise<{
         autoSupersets: Boolean(remote.auto_supersets ?? DEFAULT_SETTINGS.autoSupersets),
         soundEnabled: localSettings.soundEnabled,
         lockScreenNotifications: localSettings.lockScreenNotifications,
+        runnerFeaturesEnabled:
+          localSettings.runnerFeaturesEnabled ||
+          remoteSplit === 'runner' ||
+          remoteModifier === 'pre_long_run',
         startingWeights: localSettings.startingWeights ?? null,
         updatedAt: remote.updated_at,
       };

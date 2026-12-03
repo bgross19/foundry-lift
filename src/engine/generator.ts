@@ -60,7 +60,11 @@ export function buildWorkoutExercise(
   let workingSetCount = settings.setsPerLift;
   if (settings.trainingModifier === 'deload') {
     workingSetCount = Math.min(2, settings.setsPerLift);
-  } else if (settings.trainingModifier === 'pre_long_run' && isLower) {
+  } else if (
+    settings.runnerFeaturesEnabled &&
+    settings.trainingModifier === 'pre_long_run' &&
+    isLower
+  ) {
     workingSetCount = Math.min(2, settings.setsPerLift);
   }
 
@@ -264,7 +268,11 @@ export function generateWorkout(params: {
     }
 
     // Pre-long-run low-DOMS bias (unless user explicitly pinned a movement)
-    if (settings.trainingModifier === 'pre_long_run' && !isPinned) {
+    if (
+      settings.runnerFeaturesEnabled &&
+      settings.trainingModifier === 'pre_long_run' &&
+      !isPinned
+    ) {
       if (HIGH_DOMS_EXERCISES.has(ex.id)) score -= 45;
       if (PRE_LONG_RUN_FAVORED.has(ex.id)) score += 28;
     }
