@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
+  Calendar,
   Cloud,
   CloudOff,
   Dumbbell,
@@ -34,6 +35,7 @@ import {
   loadLastSeenRelease,
   loadLastSyncedAt,
   loadOwnerUserId,
+  loadPlannedWorkouts,
   loadPreferences,
   loadSettings,
   loadStravaRuns,
@@ -46,6 +48,7 @@ import {
   saveCustomMuscles,
   saveLastSeenRelease,
   saveOwnerUserId,
+  savePlannedWorkouts,
   savePreferences,
   saveSettings,
   saveStravaRuns,
@@ -69,6 +72,11 @@ import {
   type SyncStatus,
 } from './lib/sync';
 import type {
+  PlannedWorkout,
+  RunDistanceUnit,
+  RunningPaceProfile,
+} from './types/running';
+import type {
   EquipmentKey,
   ExerciseDef,
   ExercisePreference,
@@ -83,11 +91,12 @@ import type {
   Workout,
 } from './types/workout';
 import { HistoryView } from './views/HistoryView';
+import { PlanView } from './views/PlanView';
 import { ProgressView } from './views/ProgressView';
 import { SettingsView } from './views/SettingsView';
 import { TrainView } from './views/TrainView';
 
-type TabId = 'train' | 'history' | 'progress' | 'settings';
+type TabId = 'train' | 'plan' | 'history' | 'progress' | 'settings';
 
 export function App() {
   const [tab, setTab] = useState<TabId>('train');
@@ -101,6 +110,9 @@ export function App() {
   );
   const [customMuscles, setCustomMuscles] = useState<MuscleGroup[]>(
     () => loadCustomMuscles() as MuscleGroup[]
+  );
+  const [plannedWorkouts, setPlannedWorkouts] = useState<PlannedWorkout[]>(() =>
+    loadPlannedWorkouts()
   );
   const [stravaStatus, setStravaStatus] = useState<StravaStatus>(() => loadStravaStatus());
   const [stravaRuns, setStravaRuns] = useState<StravaRunSummary[]>(() => loadStravaRuns());
@@ -154,6 +166,7 @@ export function App() {
     setPreferences({});
     setCustomExercises([]);
     setCustomMuscles(['chest', 'back', 'quads', 'core']);
+    setPlannedWorkouts([]);
     setActiveDraft(null);
     setIsWorkoutFullscreen(false);
     setStravaStatus({
@@ -233,6 +246,7 @@ export function App() {
           setWorkouts(merged.workouts);
           setPreferences(merged.preferences);
           setCustomExercises(merged.customExercises);
+          setPlannedWorkouts(merged.plannedWorkouts);
           refreshStravaData(uid, merged.settings.runnerFeaturesEnabled);
         } else {
           const res = await flushSyncQueue(uid);
@@ -657,7 +671,39 @@ export function App() {
     if (userId) runSync(userId, false);
   };
 
+  const handleSavePlannedWorkout = (item: PlannedWorkout) => {
+    const exists = plannedWorkouts.some((p) => p.id === item.id);
+    const next = (
+      exists
+        ? plannedWorkouts.map((p) => (p.id === item.id ? item : p))
+        : [...plannedWorkouts, item]
+    ).sort((a, b) => a.scheduledDate.localeCompare(b.scheduledDate));
+    setPlannedWorkouts(next);
+    savePlannedWorkouts(next);
+    const q = enqueueSyncOp({ type: 'upsert_planned_workout', payload: item });
+    setPendingSyncCount(q.length);
+    if (userId) runSync(userId, false);
+  };
+
+  const handleDeletePlannedWorkout = (plannedId: string) => {
+    const next = plannedWorkouts.filter((p) => p.id !== plannedId);
+    setPlannedWorkouts(next);
+    savePlannedWorkouts(next);
+    const q = enqueueSyncOp({ type: 'delete_planned_workout', payload: { plannedId } });
+    setPendingSyncCount(q.length);
+    if (userId) runSync(userId, false);
+  };
+
+  const handleSavePaceZones = (
+    profile: RunningPaceProfile | null,
+    runDistanceUnit: RunDistanceUnit
+  ) => {
+    handleUpdateSettings({ runningPaceProfile: profile, runDistanceUnit });
+  };
+
   const effectiveStravaRuns = settings.runnerFeaturesEnabled ? stravaRuns : [];
+  const activeTab: TabId =
+    !settings.runnerFeaturesEnabled && tab === 'plan' ? 'train' : tab;
 
   if (activeDraft && isWorkoutFullscreen) {
     return (
@@ -766,10 +812,11 @@ export function App() {
 
       <main className="flex-1 max-w-xl w-full mx-auto px-4 pt-4">
         <PullToRefresh onRefresh={handlePullToRefresh}>
-          {tab === 'train' && (
+          {activeTab === 'train' && (
             <TrainView
               settings={settings}
               completedWorkouts={workouts}
+              plannedWorkouts={settings.runnerFeaturesEnabled ? plannedWorkouts : []}
               preferences={preferences}
               customExercises={customExercises}
               stravaRuns={effectiveStravaRuns}
@@ -788,7 +835,18 @@ export function App() {
             />
           )}
 
-          {tab === 'history' && (
+          {activeTab === 'plan' && settings.runnerFeaturesEnabled && (
+            <PlanView
+              settings={settings}
+              plannedWorkouts={plannedWorkouts}
+              completedWorkouts={workouts}
+              onSavePlannedWorkout={handleSavePlannedWorkout}
+              onDeletePlannedWorkout={handleDeletePlannedWorkout}
+              onSavePaceZones={handleSavePaceZones}
+            />
+          )}
+
+          {activeTab === 'history' && (
             <HistoryView
               workouts={workouts}
               units={settings.units}
@@ -802,7 +860,7 @@ export function App() {
             />
           )}
 
-          {tab === 'progress' && (
+          {activeTab === 'progress' && (
             <ProgressView
               workouts={workouts}
               units={settings.units}
@@ -811,7 +869,7 @@ export function App() {
             />
           )}
 
-          {tab === 'settings' && (
+          {activeTab === 'settings' && (
             <SettingsView
               settings={settings}
               workouts={workouts}
@@ -912,17 +970,28 @@ export function App() {
       )}
 
       <nav className="fixed bottom-0 inset-x-0 z-30 border-t border-[var(--border-subtle)] bg-[var(--bg-canvas)]/95 backdrop-blur-md safe-bottom">
-        <div className="max-w-xl mx-auto grid grid-cols-4 h-16">
-          {(
-            [
-              { id: 'train', label: 'Train', icon: Dumbbell },
-              { id: 'history', label: 'History', icon: History },
-              { id: 'progress', label: 'Progress', icon: Activity },
-              { id: 'settings', label: 'Settings', icon: SettingsIcon },
-            ] as const
+        <div
+          className={`max-w-xl mx-auto grid ${
+            settings.runnerFeaturesEnabled ? 'grid-cols-5' : 'grid-cols-4'
+          } h-16`}
+        >
+          {(settings.runnerFeaturesEnabled
+            ? ([
+                { id: 'train', label: 'Train', icon: Dumbbell },
+                { id: 'plan', label: 'Plan', icon: Calendar },
+                { id: 'history', label: 'History', icon: History },
+                { id: 'progress', label: 'Progress', icon: Activity },
+                { id: 'settings', label: 'Settings', icon: SettingsIcon },
+              ] as const)
+            : ([
+                { id: 'train', label: 'Train', icon: Dumbbell },
+                { id: 'history', label: 'History', icon: History },
+                { id: 'progress', label: 'Progress', icon: Activity },
+                { id: 'settings', label: 'Settings', icon: SettingsIcon },
+              ] as const)
           ).map((item) => {
             const Icon = item.icon;
-            const active = tab === item.id;
+            const active = activeTab === item.id;
             return (
               <button
                 key={item.id}

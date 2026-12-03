@@ -1,3 +1,5 @@
+import type { RunDistanceUnit, RunningPaceProfile } from './running';
+
 export type EquipmentKey =
   | 'barbell'
   | 'rack'
@@ -118,6 +120,8 @@ export interface UserSettings {
   soundEnabled: boolean;
   lockScreenNotifications: boolean;
   runnerFeaturesEnabled: boolean;
+  runDistanceUnit?: RunDistanceUnit;
+  runningPaceProfile?: RunningPaceProfile | null;
   startingWeights?: StartingWeightBaselines | null;
   updatedAt: string;
 }

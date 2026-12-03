@@ -10,6 +10,17 @@ export interface ReleaseNote {
  */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '2.9.0',
+    date: '2026-12-03',
+    title: 'Hybrid Running Plan, Pace Zones & Watch .FIT Export',
+    highlights: [
+      'When Runner Features are enabled in Settings, a new Plan tab opens a weekly hybrid training calendar alongside a structured Run Workout Builder with Warmup, Repeat blocks (e.g. 6×800m or 4×1K), Pace/HR/RPE targets, and notes.',
+      'Added a Training Pace Zones calculator that builds 5 zones (Easy, Marathon, Threshold, Interval, Repetition) from a recent race time or threshold pace, with manual fine-tuning.',
+      'Download any planned running workout as a standard binary .fit Workout file compatible with GPS watches and training apps.',
+      'Hybrid strength lookahead automatically detects upcoming Long Runs / Key sessions within 48h (1-tap Pre-Long-Run suggestion) and Races within 7 days (automatic Taper Deload with 1-tap override).',
+    ],
+  },
+  {
     version: '2.8.0',
     date: '2026-12-03',
     title: 'Optional Runner Features in Settings',
