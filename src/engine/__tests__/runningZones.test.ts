@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildPaceProfileFromThreshold,
   calculateThresholdPaceFromRace,
+  createStridesRepeatBlock,
   estimateRunWorkoutTotals,
   formatPace,
   getEffectiveRunUnit,
@@ -30,12 +31,58 @@ describe('runningZones & structured workout estimator', () => {
     expect(formatPace(profile.thresholdSecPerKm, 'mi')).toContain('/mi');
   });
 
-  it('parses MM:SS and H:MM:SS clocks cleanly and rejects invalid inputs', () => {
+  it('parses <number>s, MM:SS, and H:MM:SS clocks cleanly and rejects invalid inputs', () => {
+    expect(parseTimeToSec('25s')).toBe(25);
+    expect(parseTimeToSec('90S')).toBe(90);
+    expect(parseTimeToSec('0s')).toBeNull();
     expect(parseTimeToSec('22:30')).toBe(1350);
     expect(parseTimeToSec('1:40:00')).toBe(6000);
     expect(parseTimeToSec('10:75')).toBeNull();
     expect(parseTimeToSec('abc')).toBeNull();
     expect(parseTimeToSec('')).toBeNull();
+  });
+
+  it('builds Strides repeat blocks with 25s stride + 1m recovery and supports distance switching', () => {
+    const profile = buildPaceProfileFromThreshold(270);
+    const strides = createStridesRepeatBlock();
+    expect(strides.kind).toBe('repeat');
+    expect(strides.repeatCount).toBe(4);
+    expect(strides.steps).toHaveLength(2);
+    expect(strides.steps[0]).toMatchObject({
+      label: 'Stride',
+      intensity: 'active',
+      durationType: 'time',
+      durationValue: 25,
+      target: { type: 'pace_zone', paceZone: 'repetition' },
+    });
+    expect(strides.steps[1]).toMatchObject({
+      label: 'Recovery',
+      intensity: 'recovery',
+      durationType: 'time',
+      durationValue: 60,
+      target: { type: 'open' },
+    });
+
+    expect(createStridesRepeatBlock(6).repeatCount).toBe(6);
+
+    const timeEst = estimateRunWorkoutTotals([strides], profile);
+    expect(timeEst.durationSec).toBe(340);
+
+    const distanceStrides = {
+      ...strides,
+      steps: [
+        {
+          ...strides.steps[0],
+          durationType: 'distance' as const,
+          durationValue: 100,
+          durationUnit: 'm' as const,
+        },
+        strides.steps[1],
+      ],
+    };
+    const distEst = estimateRunWorkoutTotals([distanceStrides], profile);
+    expect(distEst.distanceMeters).toBeGreaterThanOrEqual(400);
+    expect(distEst.durationSec).toBeGreaterThan(240);
   });
 
   it('resolves run units from settings and estimates repeat-block distances & durations', () => {

@@ -7,6 +7,7 @@ import type {
   RunLeafStep,
   RunningPaceProfile,
   RunPriority,
+  RunRepeatBlock,
   RunStepDistanceUnit,
   RunWorkoutNode,
 } from '../types/running';
@@ -165,11 +166,16 @@ export function formatRaceClock(totalSec: number): string {
 }
 
 /**
- * Parses `MM:SS` or `H:MM:SS` into total seconds, returning null on invalid input.
+ * Parses `<number>s` (e.g. `25s`), `MM:SS`, or `H:MM:SS` into total seconds, returning null on invalid input.
  */
 export function parseTimeToSec(raw: string): number | null {
   const trimmed = raw.trim();
   if (!trimmed) return null;
+  const secMatch = trimmed.match(/^(\d+(?:\.\d+)?)s$/i);
+  if (secMatch) {
+    const total = Math.round(Number(secMatch[1]));
+    return total > 0 ? total : null;
+  }
   const parts = trimmed.split(':').map((p) => Number(p));
   if (parts.some((n) => !Number.isFinite(n) || n < 0)) return null;
   if (parts.length === 2) {
@@ -571,3 +577,36 @@ export const RUN_WORKOUT_TEMPLATES: RunTemplatePreset[] = [
     ],
   },
 ];
+
+/**
+ * Builds a Strides repeat block: defaults to 25s strides (switchable to distance)
+ * paired with a built-in 1 minute recovery.
+ */
+export function createStridesRepeatBlock(repeatCount = 4): RunRepeatBlock {
+  const count = Math.max(2, Math.min(30, Math.round(repeatCount || 4)));
+  return {
+    kind: 'repeat',
+    id: createRunStepId(),
+    repeatCount: count,
+    steps: [
+      {
+        kind: 'step',
+        id: createRunStepId(),
+        label: 'Stride',
+        intensity: 'active',
+        durationType: 'time',
+        durationValue: 25,
+        target: { type: 'pace_zone', paceZone: 'repetition' },
+      },
+      {
+        kind: 'step',
+        id: createRunStepId(),
+        label: 'Recovery',
+        intensity: 'recovery',
+        durationType: 'time',
+        durationValue: 60,
+        target: { type: 'open' },
+      },
+    ],
+  };
+}

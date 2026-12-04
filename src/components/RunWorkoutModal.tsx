@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
-import { ArrowDown, ArrowUp, Plus, Repeat, Trash2, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, Plus, Repeat, Trash2, X, Zap } from 'lucide-react';
 import {
   createRunStepId,
+  createStridesRepeatBlock,
   displaySecToSecPerKm,
   estimateRunWorkoutTotals,
   formatDistanceMeters,
@@ -88,18 +89,21 @@ function LeafStepEditor({
   const resolvedSlow = step.target.slowSecPerKm ?? Math.round(defaultThrSec * 1.03);
 
   const handleDurationTypeChange = (nextType: RunStepDurationType) => {
+    const isStride = (step.label ?? '').toLowerCase().includes('stride');
     if (nextType === 'distance') {
       onChange({
         ...step,
         durationType: 'distance',
-        durationValue: step.durationType === 'distance' ? step.durationValue ?? 1 : unit === 'km' ? 1 : 1,
-        durationUnit: step.durationUnit ?? unit,
+        durationValue:
+          step.durationType === 'distance' ? step.durationValue ?? 1 : isStride ? 100 : 1,
+        durationUnit:
+          step.durationType === 'distance' ? step.durationUnit ?? unit : isStride ? 'm' : unit,
       });
     } else if (nextType === 'time') {
       onChange({
         ...step,
         durationType: 'time',
-        durationValue: step.durationType === 'time' ? step.durationValue ?? 300 : 300,
+        durationValue: step.durationType === 'time' ? step.durationValue ?? 300 : isStride ? 25 : 300,
       });
     } else {
       onChange({ ...step, durationType: 'open', durationValue: undefined });
@@ -525,6 +529,10 @@ export function RunWorkoutModal({
     ]);
   };
 
+  const addStridesBlock = () => {
+    setSteps([...steps, createStridesRepeatBlock(4)]);
+  };
+
   const sanitizeLeaf = (leaf: RunLeafStep): RunLeafStep =>
     leaf.durationType === 'distance' && (!leaf.durationValue || leaf.durationValue <= 0)
       ? { ...leaf, durationValue: leaf.durationUnit === 'm' ? 400 : 1 }
@@ -685,15 +693,23 @@ export function RunWorkoutModal({
             </div>
 
             <div className="space-y-2">
-              {steps.map((node, idx) => (
-                <div
-                  key={node.id}
-                  className="rounded-xl bg-[var(--bg-surface)] p-2.5 space-y-2 border border-[var(--border-subtle)]"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                      {node.kind === 'repeat' ? `Repeat Block #${idx + 1}` : `Step #${idx + 1}`}
-                    </span>
+              {steps.map((node, idx) => {
+                const isStridesBlock =
+                  node.kind === 'repeat' &&
+                  node.steps.some((s) => (s.label ?? '').toLowerCase().includes('stride'));
+                return (
+                  <div
+                    key={node.id}
+                    className="rounded-xl bg-[var(--bg-surface)] p-2.5 space-y-2 border border-[var(--border-subtle)]"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                        {node.kind === 'repeat'
+                          ? isStridesBlock
+                            ? `Strides #${idx + 1}`
+                            : `Repeat Block #${idx + 1}`
+                          : `Step #${idx + 1}`}
+                      </span>
                     <div className="flex items-center gap-1">
                       <button
                         type="button"
@@ -740,8 +756,12 @@ export function RunWorkoutModal({
                     <div className="space-y-2">
                       <div className="flex items-center justify-between">
                         <label className="flex items-center gap-1.5 font-semibold">
-                          <Repeat className="h-3.5 w-3.5 text-[var(--accent)]" />
-                          <span>Repeat</span>
+                          {isStridesBlock ? (
+                            <Zap className="h-3.5 w-3.5 text-[var(--accent)]" />
+                          ) : (
+                            <Repeat className="h-3.5 w-3.5 text-[var(--accent)]" />
+                          )}
+                          <span>{isStridesBlock ? 'Strides' : 'Repeat'}</span>
                           <input
                             type="number"
                             min={2}
@@ -822,10 +842,11 @@ export function RunWorkoutModal({
                     </div>
                   )}
                 </div>
-              ))}
+                );
+              })}
             </div>
 
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-3 gap-2">
               <button
                 type="button"
                 onClick={() => setSteps([...steps, createDefaultLeaf(unit)])}
@@ -841,6 +862,14 @@ export function RunWorkoutModal({
               >
                 <Repeat className="h-3.5 w-3.5 text-[var(--accent)]" />
                 Add Repeat
+              </button>
+              <button
+                type="button"
+                onClick={addStridesBlock}
+                className="h-9 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] font-semibold flex items-center justify-center gap-1"
+              >
+                <Zap className="h-3.5 w-3.5 text-[var(--accent)]" />
+                Add Strides
               </button>
             </div>
           </div>
