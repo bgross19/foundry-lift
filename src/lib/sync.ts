@@ -490,6 +490,10 @@ export async function pullAndMergeCloud(userId: string): Promise<{
         runDistanceUnit: localSettings.runDistanceUnit,
         runningPaceProfile: localSettings.runningPaceProfile ?? null,
         startingWeights: localSettings.startingWeights ?? null,
+        lineupSwipeLeftAction:
+          localSettings.lineupSwipeLeftAction ?? DEFAULT_SETTINGS.lineupSwipeLeftAction,
+        lineupSwipeRightAction:
+          localSettings.lineupSwipeRightAction ?? DEFAULT_SETTINGS.lineupSwipeRightAction,
         updatedAt: remote.updated_at,
       };
       saveSettings(mergedSettings);

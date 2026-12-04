@@ -68,6 +68,8 @@ export type Units = 'lbs' | 'kg';
 
 export type ThemeMode = 'dark' | 'light';
 
+export type LineupSwipeAction = 'swap' | 'remove' | 'pin' | 'none';
+
 export interface ExerciseDef {
   id: string;
   name: string;
@@ -124,6 +126,8 @@ export interface UserSettings {
   runDistanceUnit?: RunDistanceUnit;
   runningPaceProfile?: RunningPaceProfile | null;
   startingWeights?: StartingWeightBaselines | null;
+  lineupSwipeLeftAction?: LineupSwipeAction;
+  lineupSwipeRightAction?: LineupSwipeAction;
   updatedAt: string;
 }
 

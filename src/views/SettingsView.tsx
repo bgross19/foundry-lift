@@ -30,6 +30,7 @@ import {
 } from '../data/splits';
 import { acceptCoachInvite, revokeCoachLink } from '../lib/coachClient';
 import { downloadFile, workoutsToCsv } from '../lib/format';
+import { LINEUP_SWIPE_OPTIONS, resolveLineupSwipeConfig } from '../lib/lineupSwipe';
 import {
   getNotificationPermission,
   isNotificationSupported,
@@ -44,6 +45,7 @@ import type {
   EquipmentKey,
   ExerciseDef,
   GymProfileId,
+  LineupSwipeAction,
   SplitId,
   StartingWeightBaselines,
   StravaStatus,
@@ -133,6 +135,7 @@ export function SettingsView({
   onApplyStartingWeights,
 }: Props) {
   const notifPermission = getNotificationPermission();
+  const swipeConfig = resolveLineupSwipeConfig(settings);
   const [authMode, setAuthMode] = useState<'signin' | 'signup' | 'reset'>('signin');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -1288,6 +1291,67 @@ export function SettingsView({
               className="h-4 w-4 accent-[var(--accent)]"
             />
           </label>
+        </div>
+
+        <div className="space-y-2 pt-3 border-t border-[var(--border-subtle)] text-xs">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <div className="font-semibold">Today’s Lineup Swipe Actions</div>
+              <div className="text-[11px] text-[var(--text-muted)]">
+                Customize left &amp; right swipes on workout cards in Train
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() =>
+                onUpdateSettings({
+                  lineupSwipeLeftAction: swipeConfig.right,
+                  lineupSwipeRightAction: swipeConfig.left,
+                })
+              }
+              className="px-2.5 py-1 rounded-lg bg-[var(--bg-surface)] text-[11px] font-semibold text-[var(--accent)] shrink-0"
+            >
+              Flip Directions
+            </button>
+          </div>
+          <div className="grid grid-cols-2 gap-2.5">
+            <label className="block space-y-1">
+              <span className="text-[11px] text-[var(--text-secondary)]">Swipe Left</span>
+              <select
+                value={swipeConfig.left}
+                onChange={(e) =>
+                  onUpdateSettings({
+                    lineupSwipeLeftAction: e.target.value as LineupSwipeAction,
+                  })
+                }
+                className="w-full h-9 px-2.5 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)] font-semibold"
+              >
+                {LINEUP_SWIPE_OPTIONS.map((opt) => (
+                  <option key={opt.id} value={opt.id}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="block space-y-1">
+              <span className="text-[11px] text-[var(--text-secondary)]">Swipe Right</span>
+              <select
+                value={swipeConfig.right}
+                onChange={(e) =>
+                  onUpdateSettings({
+                    lineupSwipeRightAction: e.target.value as LineupSwipeAction,
+                  })
+                }
+                className="w-full h-9 px-2.5 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)] font-semibold"
+              >
+                {LINEUP_SWIPE_OPTIONS.map((opt) => (
+                  <option key={opt.id} value={opt.id}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
         </div>
       </section>
 
