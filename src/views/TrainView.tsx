@@ -672,24 +672,6 @@ export function TrainView({
     setRemovedUndo(null);
   };
 
-  const handleRemovePreviewEx = (exRowId: string) => {
-    if (previewWorkout.exercises.length <= 1) return;
-    const removedIdx = previewWorkout.exercises.findIndex((e) => e.id === exRowId);
-    const removedEx = previewWorkout.exercises[removedIdx];
-    const exName = removedEx
-      ? exerciseMap[removedEx.exerciseId]?.name ?? 'Lift'
-      : 'Lift';
-    setEditedPreview({
-      ...previewWorkout,
-      exercises: previewWorkout.exercises
-        .filter((e) => e.id !== exRowId)
-        .map((e, i) => ({ ...e, orderIndex: i })),
-    });
-    if (removedEx && removedIdx !== -1) {
-      setRemovedUndo({ exercise: removedEx, index: removedIdx, name: exName });
-    }
-  };
-
   const targetMuscles =
     settings.activeSplit === 'custom' ? customMuscles : activeDay.targetMuscles;
 
@@ -1220,7 +1202,7 @@ export function TrainView({
                     : ''
                 }`}
               >
-              <div className="flex items-center gap-2 min-w-0">
+              <div className="flex items-center gap-2 min-w-0 flex-1">
                 {previewWorkout.exercises.length > 1 && (
                   <button
                     type="button"
@@ -1245,6 +1227,12 @@ export function TrainView({
                       <span className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-[var(--blue-soft)] text-[var(--blue)] flex items-center gap-1">
                         <Link2 className="h-2.5 w-2.5" />
                         SS {exRow.supersetGroup}
+                      </span>
+                    )}
+                    {isPinned && (
+                      <span className="text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded bg-[var(--amber-soft)] text-[var(--amber)] flex items-center gap-0.5">
+                        <Pin className="h-2.5 w-2.5" />
+                        Pinned
                       </span>
                     )}
                     <span
@@ -1290,38 +1278,6 @@ export function TrainView({
                     </span>
                   </div>
                 </div>
-              </div>
-
-              <div className="flex items-center gap-1 shrink-0">
-                <button
-                  onClick={() =>
-                    onUpdatePreference(exRow.exerciseId, { pinned: !isPinned })
-                  }
-                  className={`h-9 w-8 rounded-xl flex items-center justify-center transition ${
-                    isPinned
-                      ? 'bg-[var(--amber-soft)] text-[var(--amber)]'
-                      : 'bg-[var(--bg-surface)] text-[var(--text-muted)]'
-                  }`}
-                  aria-label="Pin exercise"
-                >
-                  <Pin className="h-3.5 w-3.5" />
-                </button>
-                <button
-                  onClick={() => setSwapModal({ mode: 'swap', targetExRowId: exRow.id })}
-                  className="h-9 w-8 rounded-xl bg-[var(--bg-surface)] text-[var(--text-secondary)] flex items-center justify-center"
-                  aria-label="Swap exercise"
-                >
-                  <ArrowLeftRight className="h-3.5 w-3.5" />
-                </button>
-                {previewWorkout.exercises.length > 1 && (
-                  <button
-                    onClick={() => handleRemovePreviewEx(exRow.id)}
-                    className="h-9 w-8 rounded-xl bg-[var(--bg-surface)] text-[var(--text-muted)] hover:text-red-400 flex items-center justify-center"
-                    aria-label="Remove exercise"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                )}
               </div>
             </div>
             </div>

@@ -10,6 +10,15 @@ export interface ReleaseNote {
  */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '2.12.2',
+    date: '2026-12-04',
+    title: 'Cleaner Today’s Lineup Cards',
+    highlights: [
+      'Removed the redundant Pin, Swap, and Remove buttons from Today’s Lineup cards now that customizable swipe gestures handle those actions cleanly.',
+      'Lift names and target rows now span the full card width with a subtle Pinned badge on staple exercises.',
+    ],
+  },
+  {
     version: '2.12.1',
     date: '2026-12-04',
     title: 'Swipe Action Color Polish',
