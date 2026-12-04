@@ -102,7 +102,7 @@ export function formatLineupSwipeHint(
   if (parts.length === 0) {
     return canReorder
       ? 'Hold & drag any lift (or grip handle) to reorder'
-      : 'Tap Swap or Pin to customize your lineup';
+      : 'Enable swipe actions in Swipes to edit lifts';
   }
 
   const swipeText = `Swipe ${parts.join(' · ')}`;

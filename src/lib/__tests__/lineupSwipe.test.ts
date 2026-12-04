@@ -80,7 +80,7 @@ describe('lineupSwipe helpers', () => {
       'Hold & drag any lift (or grip handle) to reorder'
     );
     expect(formatLineupSwipeHint({ left: 'none', right: 'none' }, false)).toBe(
-      'Tap Swap or Pin to customize your lineup'
+      'Enable swipe actions in Swipes to edit lifts'
     );
   });
 });
