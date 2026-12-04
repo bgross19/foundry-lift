@@ -136,6 +136,12 @@ export const DEFAULT_SETTINGS: UserSettings = {
   coachModeEnabled: false,
   lineupSwipeLeftAction: 'swap',
   lineupSwipeRightAction: 'remove',
+  autoMinimizeCompletedLifts: true,
+  autoStartRestTimer: true,
+  weeklySessionGoal: 3,
+  progressStatCards: ['sessions_7d', 'volume_7d', 'effort_80_20'],
+  defaultConsistencyWeeks: 8,
+  defaultReadinessView: 'bars',
   updatedAt: new Date(0).toISOString(),
 };
 

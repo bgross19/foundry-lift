@@ -1,4 +1,11 @@
 import type { PlannedWorkout } from '../types/running';
+import type {
+  ExerciseDef,
+  MuscleGroup,
+  TrainingModifier,
+  WorkoutExercise,
+} from '../types/workout';
+import type { RunningLegFatigue } from './strava';
 
 export type HybridLookaheadMode = 'none' | 'suggest_pre_long_run' | 'auto_deload';
 
@@ -110,5 +117,89 @@ export function computeHybridLookahead(
     event: null,
     daysUntil: null,
     reason: null,
+  };
+}
+
+const LEG_IMPACT_MUSCLES = new Set<MuscleGroup>([
+  'quads',
+  'hamstrings',
+  'glutes',
+  'calves',
+]);
+
+/**
+ * Returns true if the planned strength workout includes any leg-targeting exercise
+ * that could fatigue muscles needed for a long run or key session.
+ */
+export function workoutHasLegExercises(
+  exercises: WorkoutExercise[],
+  exerciseMap: Record<string, ExerciseDef>
+): boolean {
+  return exercises.some((ex) => {
+    const def = exerciseMap[ex.exerciseId];
+    if (!def) return false;
+    return (
+      def.primaryMuscles.some((m) => LEG_IMPACT_MUSCLES.has(m)) ||
+      def.secondaryMuscles.some((m) => LEG_IMPACT_MUSCLES.has(m))
+    );
+  });
+}
+
+export interface PreLongRunBannerState {
+  showTaperBanner: boolean;
+  showPreLongRunBanner: boolean;
+  combinedReason: string | null;
+  showPassiveStravaSummary: boolean;
+  passiveStravaText: string | null;
+}
+
+/**
+ * Combines Hybrid Plan lookahead & Strava running fatigue into a single deduplicated banner,
+ * and suppresses Pre-Long-Run suggestions when today's workout has no leg exercises.
+ */
+export function buildPreLongRunBannerState(params: {
+  hybridLookahead: HybridLookaheadAdvice;
+  runningLoad: RunningLegFatigue;
+  workoutHasLegs: boolean;
+  effectiveModifier: TrainingModifier;
+}): PreLongRunBannerState {
+  const { hybridLookahead, runningLoad, workoutHasLegs, effectiveModifier } = params;
+
+  if (hybridLookahead.mode === 'auto_deload') {
+    return {
+      showTaperBanner: true,
+      showPreLongRunBanner: false,
+      combinedReason: null,
+      showPassiveStravaSummary: Boolean(runningLoad.summaryText),
+      passiveStravaText: runningLoad.summaryText,
+    };
+  }
+
+  const reasons: string[] = [];
+  if (workoutHasLegs) {
+    if (hybridLookahead.mode === 'suggest_pre_long_run' && hybridLookahead.reason) {
+      reasons.push(hybridLookahead.reason);
+    }
+    if (runningLoad.suggestPreLongRun && runningLoad.summaryText) {
+      reasons.push(`Strava 7d: ${runningLoad.summaryText}`);
+    }
+  }
+
+  if (reasons.length > 0 && effectiveModifier === 'normal') {
+    return {
+      showTaperBanner: false,
+      showPreLongRunBanner: true,
+      combinedReason: reasons.join(' · '),
+      showPassiveStravaSummary: false,
+      passiveStravaText: null,
+    };
+  }
+
+  return {
+    showTaperBanner: false,
+    showPreLongRunBanner: false,
+    combinedReason: null,
+    showPassiveStravaSummary: Boolean(runningLoad.summaryText),
+    passiveStravaText: runningLoad.summaryText,
   };
 }

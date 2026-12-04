@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
   addDaysToDateString,
+  buildPreLongRunBannerState,
   computeHybridLookahead,
   diffDaysDateString,
   getWeekStartDateString,
+  workoutHasLegExercises,
 } from '../hybridPlan';
 import type { PlannedWorkout } from '../../types/running';
+import type { ExerciseDef, WorkoutExercise } from '../../types/workout';
 
 function makeRun(
   overrides: Partial<PlannedWorkout> & { scheduledDate: string }
@@ -91,5 +94,87 @@ describe('hybridPlan calendar & lookahead adaptation', () => {
       '2026-12-03'
     );
     expect(advice.mode).toBe('none');
+  });
+
+  it('combines Pre-Long-Run triggers into a single banner and suppresses it on non-leg days', () => {
+    const exMap: Record<string, ExerciseDef> = {
+      bench: {
+        id: 'bench',
+        name: 'Bench Press',
+        category: 'compound',
+        movementPattern: 'horizontal_push',
+        primaryMuscles: ['chest'],
+        secondaryMuscles: ['triceps'],
+        requiredEquipment: ['barbell'],
+        loadType: 'barbell',
+        runnerFriendly: true,
+        formCue: 'Tight upper back.',
+      },
+      squat: {
+        id: 'squat',
+        name: 'Back Squat',
+        category: 'compound',
+        movementPattern: 'squat',
+        primaryMuscles: ['quads', 'glutes'],
+        secondaryMuscles: ['core'],
+        requiredEquipment: ['barbell', 'rack'],
+        loadType: 'barbell',
+        runnerFriendly: true,
+        formCue: 'Brace core.',
+      },
+    };
+    const makeRow = (exerciseId: string): WorkoutExercise => ({
+      id: exerciseId,
+      exerciseId,
+      orderIndex: 0,
+      supersetGroup: null,
+      targetRepMin: 5,
+      targetRepMax: 8,
+      restSec: 150,
+      effortRating: null,
+      sets: [],
+      updatedAt: '2026-12-04T12:00:00Z',
+    });
+
+    expect(workoutHasLegExercises([makeRow('bench')], exMap)).toBe(false);
+    expect(workoutHasLegExercises([makeRow('bench'), makeRow('squat')], exMap)).toBe(true);
+
+    const lookahead = {
+      mode: 'suggest_pre_long_run' as const,
+      recommendedModifier: 'pre_long_run' as const,
+      event: makeRun({ scheduledDate: '2026-12-05', title: '14 mi Long Run' }),
+      daysUntil: 1,
+      reason: 'Upcoming: "14 mi Long Run" tomorrow',
+    };
+    const runningLoad = {
+      penalties: { quads: 12, hamstrings: 10, glutes: 8, calves: 14 },
+      weeklyMiles: 38.5,
+      recentRunCount: 5,
+      latestHardOrLongRun: null,
+      suggestPreLongRun: true,
+      summaryText: '38.5 mi across 5 runs (7d)',
+    };
+
+    const legState = buildPreLongRunBannerState({
+      hybridLookahead: lookahead,
+      runningLoad,
+      workoutHasLegs: true,
+      effectiveModifier: 'normal',
+    });
+    expect(legState.showPreLongRunBanner).toBe(true);
+    expect(legState.showPassiveStravaSummary).toBe(false);
+    expect(legState.combinedReason).toBe(
+      'Upcoming: "14 mi Long Run" tomorrow · Strava 7d: 38.5 mi across 5 runs (7d)'
+    );
+
+    const upperState = buildPreLongRunBannerState({
+      hybridLookahead: lookahead,
+      runningLoad,
+      workoutHasLegs: false,
+      effectiveModifier: 'normal',
+    });
+    expect(upperState.showPreLongRunBanner).toBe(false);
+    expect(upperState.showPassiveStravaSummary).toBe(true);
+    expect(upperState.passiveStravaText).toBe('38.5 mi across 5 runs (7d)');
   });
 });

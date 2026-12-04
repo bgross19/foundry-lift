@@ -1,5 +1,22 @@
 import { useMemo, useState } from 'react';
-import { Award, Calendar, Check, Clock, Download, ExternalLink, Flame, Pencil, Plus, RotateCcw, Share2, Trash2, X } from 'lucide-react';
+import {
+  Award,
+  Calendar,
+  Check,
+  ChevronDown,
+  ChevronUp,
+  Clock,
+  Download,
+  ExternalLink,
+  Flame,
+  Pencil,
+  Plus,
+  RotateCcw,
+  Search,
+  Share2,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { buildExerciseMap } from '../data/exercises';
 import { formatGymProfileLabel } from '../data/splits';
 import { getDumbbellMode } from '../engine/progression';
@@ -7,9 +24,14 @@ import {
   computeWorkoutVolume,
   formatDateShort,
   formatDuration,
-  formatMonthGroup,
   formatVolume,
 } from '../lib/format';
+import {
+  extractHistoryMonths,
+  filterHistoryWorkouts,
+  formatMonthKeyLabel,
+  getWorkoutMonthKey,
+} from '../lib/historyFilter';
 import type { ExerciseDef, Units, Workout } from '../types/workout';
 
 interface Props {
@@ -43,26 +65,60 @@ export function HistoryView({
   const [postingStrava, setPostingStrava] = useState(false);
   const [stravaError, setStravaError] = useState<string | null>(null);
   const [fitDownloadStatus, setFitDownloadStatus] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedMonth, setSelectedMonth] = useState<string>('all');
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
+  const [showDateFilter, setShowDateFilter] = useState(false);
+  const [collapsedMonths, setCollapsedMonths] = useState<Record<string, boolean>>({});
 
   const exerciseMap = useMemo(
     () => buildExerciseMap(customExercises),
     [customExercises]
   );
 
-  const grouped = useMemo(() => {
-    const sorted = [...workouts]
-      .filter((w) => Boolean(w.completedAt))
-      .sort((a, b) => new Date(b.completedAt!).getTime() - new Date(a.completedAt!).getTime());
+  const totalCompletedCount = useMemo(
+    () => workouts.filter((w) => Boolean(w.completedAt)).length,
+    [workouts]
+  );
 
-    const map = new Map<string, Workout[]>();
-    for (const w of sorted) {
-      const key = formatMonthGroup(w.completedAt ?? w.startedAt);
-      const list = map.get(key) ?? [];
-      list.push(w);
-      map.set(key, list);
+  const monthOptions = useMemo(() => extractHistoryMonths(workouts), [workouts]);
+
+  const filteredWorkouts = useMemo(
+    () =>
+      filterHistoryWorkouts(workouts, exerciseMap, {
+        query: searchQuery,
+        monthKey: selectedMonth,
+        fromDate,
+        toDate,
+      }),
+    [workouts, exerciseMap, searchQuery, selectedMonth, fromDate, toDate]
+  );
+
+  const hasActiveFilter = Boolean(
+    searchQuery.trim() || selectedMonth !== 'all' || fromDate || toDate
+  );
+
+  const clearFilters = () => {
+    setSearchQuery('');
+    setSelectedMonth('all');
+    setFromDate('');
+    setToDate('');
+  };
+
+  const grouped = useMemo(() => {
+    const map = new Map<string, { label: string; items: Workout[] }>();
+    for (const w of filteredWorkouts) {
+      const monthKey = getWorkoutMonthKey(w);
+      const existing = map.get(monthKey);
+      if (existing) {
+        existing.items.push(w);
+      } else {
+        map.set(monthKey, { label: formatMonthKeyLabel(monthKey), items: [w] });
+      }
     }
     return Array.from(map.entries());
-  }, [workouts]);
+  }, [filteredWorkouts]);
 
   const activeDetail = workouts.find((w) => w.id === selectedId) ?? null;
 
@@ -126,26 +182,153 @@ export function HistoryView({
         <div>
           <h2 className="text-xl font-bold">Workout History</h2>
           <p className="text-xs text-[var(--text-secondary)]">
-            {workouts.filter((w) => w.completedAt).length} logged sessions · tap any to inspect or edit
+            {hasActiveFilter
+              ? `${filteredWorkouts.length} of ${totalCompletedCount} sessions match · tap any to inspect`
+              : `${totalCompletedCount} logged sessions · tap any to inspect or edit`}
           </p>
         </div>
       </div>
 
+      {totalCompletedCount > 0 && (
+        <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3 space-y-2">
+          <div className="flex items-center gap-2">
+            <div className="relative flex-1 min-w-0">
+              <Search className="h-3.5 w-3.5 text-[var(--text-muted)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search workouts, lifts, muscles, notes..."
+                className="w-full h-9 pl-8 pr-8 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)] text-xs focus:outline-none focus:border-[var(--accent)]"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  aria-label="Clear search"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowDateFilter((prev) => !prev)}
+              className={`h-9 px-2.5 rounded-xl border text-xs font-semibold flex items-center gap-1 shrink-0 ${
+                showDateFilter || fromDate || toDate
+                  ? 'bg-[var(--accent-soft)] border-[var(--accent)]/40 text-[var(--accent)]'
+                  : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-secondary)]'
+              }`}
+            >
+              <Calendar className="h-3.5 w-3.5" />
+              Dates
+            </button>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <select
+              value={selectedMonth}
+              onChange={(e) => setSelectedMonth(e.target.value)}
+              aria-label="Filter by month"
+              className="flex-1 h-8 px-2.5 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)] text-xs font-semibold"
+            >
+              <option value="all">All Months ({totalCompletedCount})</option>
+              {monthOptions.map((m) => (
+                <option key={m.key} value={m.key}>
+                  {m.label} ({m.count})
+                </option>
+              ))}
+            </select>
+            {hasActiveFilter && (
+              <button
+                type="button"
+                onClick={clearFilters}
+                className="h-8 px-2.5 rounded-xl bg-[var(--bg-surface)] text-xs font-semibold text-[var(--accent)] shrink-0"
+              >
+                Reset
+              </button>
+            )}
+          </div>
+
+          {showDateFilter && (
+            <div className="grid grid-cols-2 gap-2 pt-1 text-[11px]">
+              <label className="space-y-1">
+                <span className="text-[var(--text-muted)] block">From date</span>
+                <input
+                  type="date"
+                  value={fromDate}
+                  onChange={(e) => setFromDate(e.target.value)}
+                  className="w-full h-8 px-2 rounded-lg bg-[var(--bg-input)] border border-[var(--border-subtle)] font-medium"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-[var(--text-muted)] block">To date</span>
+                <input
+                  type="date"
+                  value={toDate}
+                  onChange={(e) => setToDate(e.target.value)}
+                  className="w-full h-8 px-2 rounded-lg bg-[var(--bg-input)] border border-[var(--border-subtle)] font-medium"
+                />
+              </label>
+            </div>
+          )}
+        </div>
+      )}
+
       {grouped.length === 0 ? (
-        <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-8 text-center">
-          <Calendar className="h-8 w-8 text-[var(--text-muted)] mx-auto mb-2" />
-          <div className="font-semibold text-sm">No workouts logged yet</div>
-          <p className="text-xs text-[var(--text-secondary)] mt-1">
-            Finish your first session on the Train tab and it will appear here and sync to the cloud.
+        <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-8 text-center space-y-2">
+          <Calendar className="h-8 w-8 text-[var(--text-muted)] mx-auto" />
+          <div className="font-semibold text-sm">
+            {totalCompletedCount === 0 ? 'No workouts logged yet' : 'No matching workouts'}
+          </div>
+          <p className="text-xs text-[var(--text-secondary)]">
+            {totalCompletedCount === 0
+              ? 'Finish your first session on the Train tab and it will appear here and sync to the cloud.'
+              : 'Try clearing your search or widening the month / date range filter.'}
           </p>
+          {totalCompletedCount > 0 && hasActiveFilter && (
+            <button
+              type="button"
+              onClick={clearFilters}
+              className="mt-1 px-3 py-1.5 rounded-xl bg-[var(--accent)] text-white text-xs font-bold"
+            >
+              Clear Filters
+            </button>
+          )}
         </div>
       ) : (
-        grouped.map(([month, items]) => (
-          <div key={month} className="space-y-2.5">
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)] px-1">
-              {month}
-            </h3>
-            {items.map((w) => {
+        grouped.map(([monthKey, group], monthIdx) => {
+          const isCollapsed = hasActiveFilter
+            ? false
+            : collapsedMonths[monthKey] ?? monthIdx >= 2;
+          return (
+            <div key={monthKey} className="space-y-2.5">
+              <button
+                type="button"
+                onClick={() =>
+                  setCollapsedMonths((prev) => ({
+                    ...prev,
+                    [monthKey]: !isCollapsed,
+                  }))
+                }
+                aria-expanded={!isCollapsed}
+                className="w-full flex items-center justify-between px-1 py-0.5 text-left"
+              >
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+                  {group.label}
+                </h3>
+                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--text-muted)] tabular-nums">
+                  {group.items.length}
+                  {isCollapsed ? (
+                    <ChevronDown className="h-3.5 w-3.5" />
+                  ) : (
+                    <ChevronUp className="h-3.5 w-3.5" />
+                  )}
+                </span>
+              </button>
+              {!isCollapsed &&
+                group.items.map((w) => {
               const prCount = w.exercises.reduce(
                 (acc, e) => acc + e.sets.filter((s) => s.isPr && !s.isWarmup).length,
                 0
@@ -254,7 +437,8 @@ export function HistoryView({
               );
             })}
           </div>
-        ))
+          );
+        })
       )}
 
       {/* Editable Workout Detail Modal */}

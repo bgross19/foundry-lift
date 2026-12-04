@@ -38,7 +38,12 @@ import {
   reorderWorkoutExercises,
 } from '../engine/generator';
 import { formatWeightDisplay } from '../engine/progression';
-import { computeHybridLookahead, toLocalDateString } from '../engine/hybridPlan';
+import {
+  buildPreLongRunBannerState,
+  computeHybridLookahead,
+  toLocalDateString,
+  workoutHasLegExercises,
+} from '../engine/hybridPlan';
 import { computeRunningLegFatigue } from '../engine/strava';
 import { triggerHaptic } from '../lib/audio';
 import { formatRest } from '../lib/format';
@@ -174,7 +179,9 @@ export function TrainView({
   }, [requestedDayKey, split.days, onConsumeRequestedDay]);
   const [variationSeed, setVariationSeed] = useState(0);
   const [editedPreview, setEditedPreview] = useState<Workout | null>(null);
-  const [readinessView, setReadinessView] = useState<'bars' | 'map'>('bars');
+  const [readinessView, setReadinessView] = useState<'bars' | 'map'>(
+    () => settings.defaultReadinessView ?? 'bars'
+  );
   const [swapModal, setSwapModal] = useState<{ mode: 'swap' | 'add'; targetExRowId?: string } | null>(
     null
   );
@@ -313,6 +320,21 @@ export function TrainView({
 
   const previewWorkout = editedPreview ?? generatedWorkout;
   previewWorkoutRef.current = previewWorkout;
+
+  const workoutHasLegs = useMemo(
+    () => workoutHasLegExercises(previewWorkout.exercises, exerciseMap),
+    [previewWorkout.exercises, exerciseMap]
+  );
+  const bannerState = useMemo(
+    () =>
+      buildPreLongRunBannerState({
+        hybridLookahead,
+        runningLoad,
+        workoutHasLegs,
+        effectiveModifier,
+      }),
+    [hybridLookahead, runningLoad, workoutHasLegs, effectiveModifier]
+  );
 
   const handleRegenerate = () => {
     setRemovedUndo(null);
@@ -745,14 +767,15 @@ export function TrainView({
           </button>
         </div>
 
-        {/* Hybrid Upcoming Run / Race Lookahead Banner */}
-        {settings.runnerFeaturesEnabled && hybridLookahead.mode !== 'none' && hybridLookahead.reason && (
-          <div className="mt-3 pt-3 border-t border-[var(--border-subtle)] flex items-center justify-between gap-2 text-[11px]">
-            <div className="text-[var(--text-secondary)]">
-              <span className="font-semibold text-[var(--accent)]">Hybrid Plan:</span>{' '}
-              {hybridLookahead.reason}
-            </div>
-            {hybridLookahead.mode === 'auto_deload' ? (
+        {/* Hybrid Race Taper Banner */}
+        {settings.runnerFeaturesEnabled &&
+          bannerState.showTaperBanner &&
+          hybridLookahead.reason && (
+            <div className="mt-3 pt-3 border-t border-[var(--border-subtle)] flex items-center justify-between gap-2 text-[11px]">
+              <div className="text-[var(--text-secondary)]">
+                <span className="font-semibold text-[var(--accent)]">Hybrid Plan:</span>{' '}
+                {hybridLookahead.reason}
+              </div>
               <button
                 onClick={() => {
                   setEditedPreview(null);
@@ -766,30 +789,18 @@ export function TrainView({
               >
                 {taperAutoDeloadActive ? 'Override to Normal' : 'Re-apply Deload'}
               </button>
-            ) : (
-              effectiveModifier === 'normal' && (
-                <button
-                  onClick={() => {
-                    setEditedPreview(null);
-                    onChangeModifier('pre_long_run');
-                  }}
-                  className="px-2 py-1 rounded-lg bg-[var(--amber-soft)] text-[var(--amber)] font-semibold shrink-0"
-                >
-                  Use Pre-Long-Run
-                </button>
-              )
-            )}
-          </div>
-        )}
-
-        {/* Strava Running Load Banner */}
-        {settings.runnerFeaturesEnabled && runningLoad.summaryText && (
-          <div className="mt-3 pt-3 border-t border-[var(--border-subtle)] flex items-center justify-between gap-2 text-[11px]">
-            <div className="text-[var(--text-secondary)]">
-              <span className="font-semibold text-[#FC4C02]">Powered by Strava · 7d:</span>{' '}
-              {runningLoad.summaryText}
             </div>
-            {runningLoad.suggestPreLongRun && effectiveModifier === 'normal' && (
+          )}
+
+        {/* Combined Leg-Aware Pre-Long-Run Banner */}
+        {settings.runnerFeaturesEnabled &&
+          bannerState.showPreLongRunBanner &&
+          bannerState.combinedReason && (
+            <div className="mt-3 pt-3 border-t border-[var(--border-subtle)] flex items-center justify-between gap-2 text-[11px]">
+              <div className="text-[var(--text-secondary)]">
+                <span className="font-semibold text-[var(--accent)]">Pre-Long-Run Tip:</span>{' '}
+                {bannerState.combinedReason}
+              </div>
               <button
                 onClick={() => {
                   setEditedPreview(null);
@@ -799,9 +810,20 @@ export function TrainView({
               >
                 Use Pre-Long-Run
               </button>
-            )}
-          </div>
-        )}
+            </div>
+          )}
+
+        {/* Passive Strava 7d Summary (when no Pre-Long-Run suggestion needed) */}
+        {settings.runnerFeaturesEnabled &&
+          bannerState.showPassiveStravaSummary &&
+          bannerState.passiveStravaText && (
+            <div className="mt-3 pt-3 border-t border-[var(--border-subtle)] flex items-center justify-between gap-2 text-[11px]">
+              <div className="text-[var(--text-secondary)]">
+                <span className="font-semibold text-[#FC4C02]">Powered by Strava · 7d:</span>{' '}
+                {bannerState.passiveStravaText}
+              </div>
+            </div>
+          )}
 
         {/* Session Training Modifier */}
         {!isMobilityDay && (
@@ -1229,12 +1251,6 @@ export function TrainView({
                         SS {exRow.supersetGroup}
                       </span>
                     )}
-                    {isPinned && (
-                      <span className="text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded bg-[var(--amber-soft)] text-[var(--amber)] flex items-center gap-0.5">
-                        <Pin className="h-2.5 w-2.5" />
-                        Pinned
-                      </span>
-                    )}
                     <span
                       className={`text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded ${
                         def.movementPattern === 'mobility'
@@ -1279,6 +1295,21 @@ export function TrainView({
                   </div>
                 </div>
               </div>
+              <button
+                type="button"
+                onClick={() =>
+                  onUpdatePreference(exRow.exerciseId, { pinned: !isPinned })
+                }
+                className={`h-9 w-8 rounded-xl flex items-center justify-center shrink-0 transition ${
+                  isPinned
+                    ? 'bg-[var(--amber-soft)] text-[var(--amber)]'
+                    : 'bg-[var(--bg-surface)] text-[var(--text-muted)]'
+                }`}
+                aria-label={isPinned ? `Unpin ${def.name}` : `Pin ${def.name}`}
+                title={isPinned ? 'Unpin staple exercise' : 'Pin as staple exercise'}
+              >
+                <Pin className="h-3.5 w-3.5" />
+              </button>
             </div>
             </div>
           );

@@ -10,6 +10,17 @@ export interface ReleaseNote {
  */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '2.13.0',
+    date: '2026-12-04',
+    title: 'Smart Strava Run Matching, Searchable History & Deeper Customization',
+    highlights: [
+      'Planned runs in Plan now automatically match completed Strava runs on the same day, import actual distance, time, pace, heart rate, and elevation, and let you manually link or unlink any run.',
+      'Pre-Long-Run tips on Train now combine multiple triggers into a single banner and stay hidden on non-leg days, while restoring the 1-tap Pin staple button on Today’s Lineup cards.',
+      'Added full search, month/year jump filters, date ranges, and collapsible months to History so older training logs stay fast to browse.',
+      'Flipped the Consistency calendar so Mon–Sun run across the top with your current week at the top, clarified the 30-day 80/20 Effort breakdown on tap, and made Progress cards, weekly goals, auto-minimize, auto-rest, and categorized Settings customizable.',
+    ],
+  },
+  {
     version: '2.12.2',
     date: '2026-12-04',
     title: 'Cleaner Today’s Lineup Cards',

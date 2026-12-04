@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Award, BarChart3, Flame, Search, TrendingUp } from 'lucide-react';
+import { Award, BarChart3, Flame, HelpCircle, Search, SlidersHorizontal, TrendingUp } from 'lucide-react';
 import { buildExerciseMap, getAllExercises } from '../data/exercises';
 import { MUSCLE_LABELS } from '../data/splits';
 import {
@@ -7,9 +7,24 @@ import {
   computeConsistencyStats,
 } from '../engine/freshness';
 import { formatWeightDisplay, getExerciseHistory } from '../engine/progression';
+import { formatDistanceMeters, getEffectiveRunUnit } from '../engine/runningZones';
 import { computeRunningLegFatigue } from '../engine/strava';
 import { formatDateShort, formatRelativeTime, formatVolume } from '../lib/format';
-import type { ExerciseDef, MuscleGroup, StravaRunSummary, Units, Workout } from '../types/workout';
+import {
+  computeProgressMetrics,
+  PROGRESS_STAT_META,
+  PROGRESS_STAT_ORDER,
+  resolveProgressStatCards,
+} from '../lib/progressStats';
+import type {
+  ExerciseDef,
+  MuscleGroup,
+  ProgressStatId,
+  StravaRunSummary,
+  Units,
+  UserSettings,
+  Workout,
+} from '../types/workout';
 import { ConsistencyHeatmap } from '../components/ConsistencyHeatmap';
 import { MuscleMapSvg } from '../components/MuscleMapSvg';
 
@@ -18,6 +33,8 @@ interface Props {
   units: Units;
   customExercises: ExerciseDef[];
   stravaRuns: StravaRunSummary[];
+  settings: UserSettings;
+  onUpdateSettings: (patch: Partial<UserSettings>) => void;
 }
 
 const MUSCLES = Object.keys(MUSCLE_LABELS) as MuscleGroup[];
@@ -99,11 +116,20 @@ function ProgressionChart({
   );
 }
 
-export function ProgressView({ workouts, units, customExercises, stravaRuns }: Props) {
+export function ProgressView({
+  workouts,
+  units,
+  customExercises,
+  stravaRuns,
+  settings,
+  onUpdateSettings,
+}: Props) {
   const [query, setQuery] = useState('');
   const [selectedExId, setSelectedExId] = useState<string | null>(null);
   const [metric, setMetric] = useState<'e1rm' | 'topWeight'>('e1rm');
   const [selectedMuscle, setSelectedMuscle] = useState<MuscleGroup | null>(null);
+  const [showEffortInfo, setShowEffortInfo] = useState(false);
+  const [showStatPicker, setShowStatPicker] = useState(false);
 
   const exerciseMap = useMemo(
     () => buildExerciseMap(customExercises),
@@ -116,31 +142,46 @@ export function ProgressView({ workouts, units, customExercises, stravaRuns }: P
   );
 
   const consistency = useMemo(() => computeConsistencyStats(completed), [completed]);
+  const runUnit = getEffectiveRunUnit(settings);
+  const selectedStatIds = useMemo(
+    () => resolveProgressStatCards(settings.progressStatCards),
+    [settings.progressStatCards]
+  );
 
-  const weeklyStats = useMemo(() => {
-    const sevenDaysAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
-    let sessionsThisWeek = 0;
-    let weeklyVolume = 0;
-    let easyOrTarget = 0;
-    let hard = 0;
+  const metrics = useMemo(
+    () =>
+      computeProgressMetrics({
+        workouts: completed,
+        stravaRuns,
+        currentWeeklyStreak: consistency.currentWeeklyStreak,
+        units,
+        runUnit,
+        weeklySessionGoal: settings.weeklySessionGoal ?? 3,
+      }),
+    [
+      completed,
+      stravaRuns,
+      consistency.currentWeeklyStreak,
+      units,
+      runUnit,
+      settings.weeklySessionGoal,
+    ]
+  );
 
-    for (const w of completed) {
-      const ts = new Date(w.completedAt!).getTime();
-      if (ts >= sevenDaysAgo) {
-        sessionsThisWeek++;
-        weeklyVolume += w.totalVolume;
-      }
-      for (const ex of w.exercises) {
-        if (ex.effortRating === 'hard') hard++;
-        else if (ex.effortRating === 'easy' || ex.effortRating === 'target') easyOrTarget++;
-      }
+  const handleToggleStatCard = (statId: ProgressStatId) => {
+    const current = selectedStatIds;
+    if (current.includes(statId)) {
+      if (current.length <= 1) return;
+      const replacement = PROGRESS_STAT_ORDER.find((id) => !current.includes(id));
+      const next = replacement
+        ? current.map((id) => (id === statId ? replacement : id))
+        : current;
+      onUpdateSettings({ progressStatCards: next });
+      return;
     }
-
-    const totalRated = easyOrTarget + hard;
-    const eightyPct = totalRated > 0 ? Math.round((easyOrTarget / totalRated) * 100) : null;
-
-    return { sessionsThisWeek, weeklyVolume, eightyPct };
-  }, [completed]);
+    const next = [...current.slice(1), statId];
+    onUpdateSettings({ progressStatCards: next });
+  };
 
   const runningLoad = useMemo(() => computeRunningLegFatigue(stravaRuns), [stravaRuns]);
 
@@ -185,40 +226,193 @@ export function ProgressView({ workouts, units, customExercises, stravaRuns }: P
 
   return (
     <div className="space-y-5 pb-28">
-      <div>
-        <h2 className="text-xl font-bold">Progress & Readiness</h2>
-        <p className="text-xs text-[var(--text-secondary)]">
-          16-week consistency, muscle recovery heat map & lift progression
-        </p>
+      <div className="flex items-start justify-between gap-2">
+        <div>
+          <h2 className="text-xl font-bold">Progress & Readiness</h2>
+          <p className="text-xs text-[var(--text-secondary)]">
+            16-week consistency, muscle recovery heat map & lift progression
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => setShowStatPicker((prev) => !prev)}
+          className={`h-8 px-2.5 rounded-xl border text-xs font-semibold flex items-center gap-1 shrink-0 ${
+            showStatPicker
+              ? 'bg-[var(--accent-soft)] border-[var(--accent)]/40 text-[var(--accent)]'
+              : 'bg-[var(--bg-card)] border-[var(--border-subtle)] text-[var(--text-secondary)]'
+          }`}
+        >
+          <SlidersHorizontal className="h-3.5 w-3.5" />
+          Cards
+        </button>
       </div>
+
+      {showStatPicker && (
+        <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3 space-y-2 text-xs">
+          <div className="flex items-center justify-between">
+            <span className="font-semibold text-[var(--text-secondary)]">
+              Top 3 Dashboard Cards (tap to swap)
+            </span>
+            <span className="text-[11px] text-[var(--text-muted)]">3 active</span>
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {PROGRESS_STAT_ORDER.map((id) => {
+              const active = selectedStatIds.includes(id);
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => handleToggleStatCard(id)}
+                  className={`px-2.5 py-1 rounded-lg font-semibold border transition ${
+                    active
+                      ? 'bg-[var(--accent)] border-[var(--accent)] text-white'
+                      : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-secondary)]'
+                  }`}
+                >
+                  {PROGRESS_STAT_META[id].shortLabel}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* Top Summary Cards */}
       <div className="grid grid-cols-3 gap-2.5">
-        <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3">
-          <div className="text-[11px] text-[var(--text-secondary)]">7d Sessions</div>
-          <div className="text-xl font-bold tabular-nums mt-0.5">
-            {weeklyStats.sessionsThisWeek}
-          </div>
-          <div className="text-[10px] text-[var(--emerald)]">Target: 3/wk</div>
-        </div>
-        <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3">
-          <div className="text-[11px] text-[var(--text-secondary)]">7d Volume</div>
-          <div className="text-xl font-bold tabular-nums mt-0.5">
-            {formatVolume(weeklyStats.weeklyVolume, units)}
-          </div>
-          <div className="text-[10px] text-[var(--text-muted)]">Working sets</div>
-        </div>
-        <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3">
-          <div className="text-[11px] text-[var(--text-secondary)]">80/20 Effort</div>
-          <div className="text-xl font-bold tabular-nums mt-0.5">
-            {weeklyStats.eightyPct !== null ? `${weeklyStats.eightyPct}%` : '—'}
-          </div>
-          <div className="text-[10px] text-[var(--text-muted)]">Non-failure</div>
-        </div>
+        {selectedStatIds.map((statId) => {
+          if (statId === 'sessions_7d') {
+            return (
+              <div
+                key={statId}
+                className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3"
+              >
+                <div className="text-[11px] text-[var(--text-secondary)]">7d Sessions</div>
+                <div className="text-xl font-bold tabular-nums mt-0.5">
+                  {metrics.sessions7d}
+                </div>
+                <div className="text-[10px] text-[var(--emerald)]">
+                  Target: {metrics.weeklySessionGoal}/wk
+                </div>
+              </div>
+            );
+          }
+          if (statId === 'volume_7d') {
+            return (
+              <div
+                key={statId}
+                className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3"
+              >
+                <div className="text-[11px] text-[var(--text-secondary)]">7d Volume</div>
+                <div className="text-xl font-bold tabular-nums mt-0.5">
+                  {formatVolume(metrics.volume7d, units)}
+                </div>
+                <div className="text-[10px] text-[var(--text-muted)]">Working sets</div>
+              </div>
+            );
+          }
+          if (statId === 'effort_80_20') {
+            return (
+              <button
+                key={statId}
+                type="button"
+                onClick={() => setShowEffortInfo((prev) => !prev)}
+                aria-expanded={showEffortInfo}
+                className={`text-left rounded-2xl border bg-[var(--bg-card)] p-3 transition ${
+                  showEffortInfo
+                    ? 'border-[var(--accent)]'
+                    : 'border-[var(--border-subtle)]'
+                }`}
+              >
+                <div className="text-[11px] text-[var(--text-secondary)] flex items-center justify-between gap-1">
+                  <span>80/20 Effort</span>
+                  <HelpCircle className="h-3 w-3 text-[var(--text-muted)] shrink-0" />
+                </div>
+                <div className="text-xl font-bold tabular-nums mt-0.5">
+                  {metrics.effort30d.pct !== null ? `${metrics.effort30d.pct}%` : '—'}
+                </div>
+                <div className="text-[10px] text-[var(--text-muted)]">30d · Target 80%</div>
+              </button>
+            );
+          }
+          if (statId === 'weekly_streak') {
+            return (
+              <div
+                key={statId}
+                className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3"
+              >
+                <div className="text-[11px] text-[var(--text-secondary)]">Streak</div>
+                <div className="text-xl font-bold tabular-nums mt-0.5">
+                  {metrics.currentWeeklyStreak}w
+                </div>
+                <div className="text-[10px] text-[var(--emerald)]">
+                  Best: {consistency.longestWeeklyStreak}w
+                </div>
+              </div>
+            );
+          }
+          if (statId === 'working_sets_7d') {
+            return (
+              <div
+                key={statId}
+                className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3"
+              >
+                <div className="text-[11px] text-[var(--text-secondary)]">7d Sets</div>
+                <div className="text-xl font-bold tabular-nums mt-0.5">
+                  {metrics.workingSets7d}
+                </div>
+                <div className="text-[10px] text-[var(--text-muted)]">Completed</div>
+              </div>
+            );
+          }
+          if (statId === 'run_distance_7d') {
+            return (
+              <div
+                key={statId}
+                className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3"
+              >
+                <div className="text-[11px] text-[var(--text-secondary)]">7d Run</div>
+                <div className="text-xl font-bold tabular-nums mt-0.5 truncate">
+                  {formatDistanceMeters(metrics.runDistance7dMeters, runUnit)}
+                </div>
+                <div className="text-[10px] text-[var(--text-muted)]">Strava 7d</div>
+              </div>
+            );
+          }
+          return (
+            <div
+              key={statId}
+              className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3"
+            >
+              <div className="text-[11px] text-[var(--text-secondary)]">30d PRs</div>
+              <div className="text-xl font-bold tabular-nums mt-0.5">{metrics.prs30d}</div>
+              <div className="text-[10px] text-[var(--amber)]">New records</div>
+            </div>
+          );
+        })}
       </div>
 
+      {showEffortInfo && (
+        <div className="rounded-2xl border border-[var(--accent)]/40 bg-[var(--bg-card)] p-3.5 space-y-1.5 text-xs">
+          <div className="font-bold text-[var(--text-primary)]">
+            What 80/20 Effort Measures (Last 30 Days)
+          </div>
+          <p className="text-[var(--text-secondary)]">
+            Tracks the Effort tags you tap during workouts: keeping ~75–85% controlled (Easy or
+            1–2 RIR) and ~20% all-out (Hard) builds strength while protecting your legs and recovery.
+          </p>
+          <div className="text-[11px] font-semibold text-[var(--text-primary)] tabular-nums">
+            {metrics.effort30d.totalRated > 0
+              ? `${metrics.effort30d.controlled} controlled · ${metrics.effort30d.hard} hard (${metrics.effort30d.totalRated} rated exercises)`
+              : 'Tap Easy, 1–2 RIR, or Hard on exercises during a workout to populate this metric.'}
+          </div>
+        </div>
+      )}
+
       {/* Consistency Heatmap */}
-      <ConsistencyHeatmap stats={consistency} />
+      <ConsistencyHeatmap
+        stats={consistency}
+        defaultWeeks={settings.defaultConsistencyWeeks ?? 8}
+      />
 
       {/* Visual Muscle Map + Weekly Sets Breakdown */}
       <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 space-y-3">

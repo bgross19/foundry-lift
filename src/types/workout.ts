@@ -70,6 +70,15 @@ export type ThemeMode = 'dark' | 'light';
 
 export type LineupSwipeAction = 'swap' | 'remove' | 'pin' | 'none';
 
+export type ProgressStatId =
+  | 'sessions_7d'
+  | 'volume_7d'
+  | 'effort_80_20'
+  | 'weekly_streak'
+  | 'working_sets_7d'
+  | 'run_distance_7d'
+  | 'prs_30d';
+
 export interface ExerciseDef {
   id: string;
   name: string;
@@ -128,6 +137,12 @@ export interface UserSettings {
   startingWeights?: StartingWeightBaselines | null;
   lineupSwipeLeftAction?: LineupSwipeAction;
   lineupSwipeRightAction?: LineupSwipeAction;
+  autoMinimizeCompletedLifts?: boolean;
+  autoStartRestTimer?: boolean;
+  weeklySessionGoal?: number;
+  progressStatCards?: ProgressStatId[];
+  defaultConsistencyWeeks?: 8 | 16;
+  defaultReadinessView?: 'bars' | 'map';
   updatedAt: string;
 }
 
