@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { compilePlannedRunToIntervalsDsl } from '../intervalsDsl';
-import { buildPaceProfileFromThreshold, RUN_WORKOUT_TEMPLATES } from '../runningZones';
+import {
+  buildPaceProfileFromThreshold,
+  createStridesRepeatBlock,
+  RUN_WORKOUT_TEMPLATES,
+} from '../runningZones';
 import type { PlannedWorkout } from '../../types/running';
 
 describe('intervalsDsl workout compiler', () => {
@@ -66,5 +70,23 @@ describe('intervalsDsl workout compiler', () => {
     expect(text).toContain('2.5km Z2 Pace');
     expect(text).toContain('20m Z4 Pace');
     expect(text).toContain('1.5km Z2 Pace');
+  });
+
+  it('exports Strides repeat blocks with Strides Nx header, 25s rep, and 1m recovery', () => {
+    const workout: PlannedWorkout = {
+      id: 'w-strides',
+      scheduledDate: '2026-12-08',
+      sport: 'run',
+      title: 'Easy + Strides',
+      notes: '',
+      status: 'planned',
+      steps: [createStridesRepeatBlock(4)],
+      updatedAt: '2026-12-03T12:00:00Z',
+    };
+
+    const text = compilePlannedRunToIntervalsDsl(workout, 'mi', null);
+    expect(text).toContain('Strides 4x');
+    expect(text).toContain('- Stride 25s');
+    expect(text).toContain('- Recovery 1m recovery');
   });
 });

@@ -19,6 +19,24 @@ export const RELEASES: ReleaseNote[] = [
     ],
   },
   {
+    version: '2.11.3',
+    date: '2026-12-04',
+    title: 'Strides Repeat Builder',
+    highlights: [
+      'Added an Add Strides repeat block to the structured run workout builder, defaulting to 4 × 25s fast strides with a built-in 1:00 recovery jog.',
+      'Strides support direct second shorthand (such as 25s) and can be switched to distance reps (defaulting to 100 m) while exporting cleanly to Intervals.icu watch calendars.',
+    ],
+  },
+  {
+    version: '2.11.2',
+    date: '2026-12-04',
+    title: 'Auto-Minimize Completed Lifts',
+    highlights: [
+      'Lifts in an active workout now automatically collapse into a compact summary card once all working sets are completed, scrolling straight to the next unfinished exercise.',
+      'Highlights the next exercise with an Up Next badge and lets you tap any completed lift at any time to expand and edit sets or collapse it back.',
+    ],
+  },
+  {
     version: '2.11.0',
     date: '2026-12-03',
     title: 'Automatic Watch Sync & Native Mobile Foundations',

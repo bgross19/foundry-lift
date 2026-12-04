@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowLeftRight,
@@ -53,6 +53,11 @@ import {
 } from '../lib/notifications';
 import { loadRestTimer, saveRestTimer } from '../lib/storage';
 import { useWakeLock } from '../lib/wakeLock';
+import {
+  findNextIncompleteExerciseId,
+  isExerciseCompleted,
+  summarizeCompletedExercise,
+} from '../lib/workoutFocus';
 import type {
   EffortRating,
   ExerciseDef,
@@ -150,6 +155,8 @@ export function ActiveWorkout({
   const [showFinishModal, setShowFinishModal] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [prBanner, setPrBanner] = useState<string | null>(null);
+  const [expandedCompleted, setExpandedCompleted] = useState<Record<string, boolean>>({});
+  const exerciseRefs = useRef<Record<string, HTMLElement | null>>({});
 
   const wakeLock = useWakeLock(settings.keepScreenAwake);
   const exerciseMap = useMemo(() => buildExerciseMap(customExercises), [customExercises]);
@@ -333,6 +340,17 @@ export function ActiveWorkout({
     });
   };
 
+  const focusNextExercise = (nextExercises: WorkoutExercise[], justCompletedId: string) => {
+    const nextId = findNextIncompleteExerciseId(nextExercises, justCompletedId);
+    if (!nextId) return;
+    window.requestAnimationFrame(() => {
+      exerciseRefs.current[nextId]?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'start',
+      });
+    });
+  };
+
   const handleMoveExercise = (index: number, direction: -1 | 1) => {
     const targetIdx = index + direction;
     if (targetIdx < 0 || targetIdx >= workout.exercises.length) return;
@@ -349,6 +367,8 @@ export function ActiveWorkout({
     autoStartRest = false
   ) => {
     const now = new Date().toISOString();
+    const prevEx = workout.exercises.find((e) => e.id === exRowId);
+    const wasCompleted = prevEx ? isExerciseCompleted(prevEx) : false;
     let triggerRest: { name: string; restSec: number } | null = null;
     let newPrLabel: string | null = null;
 
@@ -408,6 +428,19 @@ export function ActiveWorkout({
     });
 
     touchWorkout(nextExercises);
+    const updatedEx = nextExercises.find((e) => e.id === exRowId);
+    const nowCompleted = updatedEx ? isExerciseCompleted(updatedEx) : false;
+    if (wasCompleted !== nowCompleted) {
+      setExpandedCompleted((prev) => {
+        if (!prev[exRowId]) return prev;
+        const next = { ...prev };
+        delete next[exRowId];
+        return next;
+      });
+      if (!wasCompleted && nowCompleted) {
+        focusNextExercise(nextExercises, exRowId);
+      }
+    }
     if (newPrLabel) {
       setPrBanner(newPrLabel);
       triggerPrHaptic();
@@ -491,6 +524,12 @@ export function ActiveWorkout({
 
   const handleAddSet = (exRowId: string) => {
     const now = new Date().toISOString();
+    setExpandedCompleted((prev) => {
+      if (!prev[exRowId]) return prev;
+      const next = { ...prev };
+      delete next[exRowId];
+      return next;
+    });
     touchWorkout(
       workout.exercises.map((ex) => {
         if (ex.id !== exRowId) return ex;
@@ -514,15 +553,29 @@ export function ActiveWorkout({
 
   const handleDeleteSet = (exRowId: string, setId: string) => {
     const now = new Date().toISOString();
-    touchWorkout(
-      workout.exercises.map((ex) => {
-        if (ex.id !== exRowId || ex.sets.length <= 1) return ex;
-        const filtered = ex.sets
-          .filter((s) => s.id !== setId)
-          .map((s, idx) => ({ ...s, setIndex: idx }));
-        return { ...ex, sets: filtered, updatedAt: now };
-      })
-    );
+    const prevEx = workout.exercises.find((e) => e.id === exRowId);
+    const wasCompleted = prevEx ? isExerciseCompleted(prevEx) : false;
+    const nextExercises = workout.exercises.map((ex) => {
+      if (ex.id !== exRowId || ex.sets.length <= 1) return ex;
+      const filtered = ex.sets
+        .filter((s) => s.id !== setId)
+        .map((s, idx) => ({ ...s, setIndex: idx }));
+      return { ...ex, sets: filtered, updatedAt: now };
+    });
+    touchWorkout(nextExercises);
+    const updatedEx = nextExercises.find((e) => e.id === exRowId);
+    const nowCompleted = updatedEx ? isExerciseCompleted(updatedEx) : false;
+    if (wasCompleted !== nowCompleted) {
+      setExpandedCompleted((prev) => {
+        if (!prev[exRowId]) return prev;
+        const next = { ...prev };
+        delete next[exRowId];
+        return next;
+      });
+      if (!wasCompleted && nowCompleted) {
+        focusNextExercise(nextExercises, exRowId);
+      }
+    }
   };
 
   const handleSwapOrAdd = (selected: ExerciseDef) => {
@@ -633,6 +686,15 @@ export function ActiveWorkout({
       };
     });
   };
+
+  const nextFocusExId = useMemo(
+    () => findNextIncompleteExerciseId(workout.exercises),
+    [workout.exercises]
+  );
+  const hasAnyCompletedExercise = useMemo(
+    () => workout.exercises.some((ex) => isExerciseCompleted(ex)),
+    [workout.exercises]
+  );
 
   return (
     <div className="min-h-screen pb-40">
@@ -808,12 +870,101 @@ export function ActiveWorkout({
             );
 
           let workingNumber = 0;
+          const isCompleted = isExerciseCompleted(exRow);
+          const isMinimized = isCompleted && !expandedCompleted[exRow.id];
+          const isFocusedNext =
+            !isCompleted && hasAnyCompletedExercise && nextFocusExId === exRow.id;
+          const summary = isMinimized
+            ? summarizeCompletedExercise(exRow, def, settings.units, isTimed)
+            : null;
+          const effortLabel =
+            exRow.effortRating === 'easy'
+              ? 'Easy'
+              : exRow.effortRating === 'target'
+              ? '1–2 RIR'
+              : exRow.effortRating === 'hard'
+              ? 'Hard'
+              : null;
+
+          if (isMinimized && summary) {
+            return (
+              <section
+                key={exRow.id}
+                ref={(el) => {
+                  exerciseRefs.current[exRow.id] = el;
+                }}
+                className={`scroll-mt-24 rounded-2xl border bg-[var(--bg-card)]/80 px-3.5 py-2.5 transition ${
+                  exRow.supersetGroup
+                    ? 'border-l-4 border-l-[var(--blue)] border-[var(--emerald)]/35'
+                    : 'border-[var(--emerald)]/35'
+                }`}
+              >
+                <button
+                  type="button"
+                  onClick={() =>
+                    setExpandedCompleted((prev) => ({ ...prev, [exRow.id]: true }))
+                  }
+                  aria-expanded={false}
+                  className="w-full flex items-center justify-between gap-3 text-left"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className="h-7 w-7 rounded-lg bg-[var(--emerald)] text-white flex items-center justify-center shrink-0">
+                      <Check className="h-4 w-4" />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span className="text-sm font-bold truncate">{def.name}</span>
+                        {exRow.supersetGroup && (
+                          <span className="text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-[var(--blue-soft)] text-[var(--blue)] shrink-0">
+                            SS {exRow.supersetGroup}
+                          </span>
+                        )}
+                        {summary.prCount > 0 && (
+                          <span className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-[var(--amber)] text-slate-950 shrink-0">
+                            PR
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-[var(--text-secondary)] tabular-nums">
+                        <span className="text-[var(--emerald)] font-semibold">
+                          {summary.completedSets}/{summary.totalSets} sets
+                        </span>
+                        {summary.bestSetLabel && (
+                          <>
+                            <span>·</span>
+                            <span>Top {summary.bestSetLabel}</span>
+                          </>
+                        )}
+                        {effortLabel && (
+                          <>
+                            <span>·</span>
+                            <span>{effortLabel}</span>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                  <span className="text-[11px] font-medium text-[var(--text-muted)] flex items-center gap-0.5 shrink-0">
+                    Expand
+                    <ChevronDown className="h-3.5 w-3.5" />
+                  </span>
+                </button>
+              </section>
+            );
+          }
 
           return (
             <section
               key={exRow.id}
-              className={`rounded-2xl border bg-[var(--bg-card)] p-4 transition ${
-                exRow.supersetGroup
+              ref={(el) => {
+                exerciseRefs.current[exRow.id] = el;
+              }}
+              className={`scroll-mt-24 rounded-2xl border bg-[var(--bg-card)] p-4 transition ${
+                isFocusedNext
+                  ? exRow.supersetGroup
+                    ? 'border-l-4 border-l-[var(--blue)] border-[var(--accent)]/50'
+                    : 'border-[var(--accent)]/50'
+                  : exRow.supersetGroup
                   ? 'border-l-4 border-l-[var(--blue)] border-[var(--border-subtle)]'
                   : 'border-[var(--border-subtle)]'
               }`}
@@ -821,6 +972,11 @@ export function ActiveWorkout({
               <div className="flex items-start justify-between gap-2 mb-2">
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-1.5 mb-1">
+                    {isFocusedNext && (
+                      <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-[var(--accent)] text-white">
+                        Up Next
+                      </span>
+                    )}
                     {exRow.supersetGroup && (
                       <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-[var(--blue-soft)] text-[var(--blue)]">
                         Superset {exRow.supersetGroup}
@@ -866,6 +1022,19 @@ export function ActiveWorkout({
                 </div>
 
                 <div className="flex items-center gap-1 shrink-0">
+                  {isCompleted && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setExpandedCompleted((prev) => ({ ...prev, [exRow.id]: false }))
+                      }
+                      className="h-8 px-2 rounded-lg bg-[var(--emerald-soft)] text-[var(--emerald)] text-[11px] font-semibold flex items-center gap-0.5"
+                      aria-label="Minimize completed exercise"
+                      title="Minimize completed lift"
+                    >
+                      <ChevronUp className="h-3.5 w-3.5" />
+                    </button>
+                  )}
                   <button
                     onClick={() => handleMoveExercise(idx, -1)}
                     disabled={idx === 0}
