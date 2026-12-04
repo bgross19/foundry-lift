@@ -10,6 +10,15 @@ export interface ReleaseNote {
  */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '2.11.2',
+    date: '2026-12-04',
+    title: 'Auto-Minimize Completed Lifts',
+    highlights: [
+      'Lifts in an active workout now automatically collapse into a compact summary card once all working sets are completed, scrolling straight to the next unfinished exercise.',
+      'Highlights the next exercise with an Up Next badge and lets you tap any completed lift at any time to expand and edit sets or collapse it back.',
+    ],
+  },
+  {
     version: '2.11.0',
     date: '2026-12-03',
     title: 'Automatic Watch Sync & Native Mobile Foundations',
