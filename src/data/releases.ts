@@ -10,6 +10,15 @@ export interface ReleaseNote {
  */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '2.12.0',
+    date: '2026-12-04',
+    title: 'Swipeable Workout Lineup',
+    highlights: [
+      'Today’s Lineup cards now respond to horizontal swipes: swipe left to exchange an exercise or swipe right to remove it from the workout, with a quick Undo banner.',
+      'Added customizable left and right swipe action settings (Exchange, Remove, Pin, or Off) plus a direction flipper right in Today’s Lineup and Settings → Workout Preferences.',
+    ],
+  },
+  {
     version: '2.11.3',
     date: '2026-12-04',
     title: 'Strides Repeat Builder',

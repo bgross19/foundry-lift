@@ -18,6 +18,8 @@ import {
   Play,
   Plus,
   RefreshCw,
+  RotateCcw,
+  SlidersHorizontal,
   Sparkles,
   Trash2,
 } from 'lucide-react';
@@ -40,16 +42,25 @@ import { computeHybridLookahead, toLocalDateString } from '../engine/hybridPlan'
 import { computeRunningLegFatigue } from '../engine/strava';
 import { triggerHaptic } from '../lib/audio';
 import { formatRest } from '../lib/format';
+import {
+  computeSwipeOffset,
+  formatLineupSwipeHint,
+  LINEUP_SWIPE_OPTIONS,
+  resolveLineupSwipeConfig,
+  SWIPE_LOCK_PX,
+} from '../lib/lineupSwipe';
 import type { PlannedWorkout } from '../types/running';
 import type {
   ExerciseDef,
   ExercisePreference,
   GymProfileId,
+  LineupSwipeAction,
   MuscleGroup,
   StravaRunSummary,
   TrainingModifier,
   UserSettings,
   Workout,
+  WorkoutExercise,
 } from '../types/workout';
 import { CustomExerciseModal } from '../components/CustomExerciseModal';
 import { MuscleMapSvg } from '../components/MuscleMapSvg';
@@ -69,6 +80,9 @@ interface Props {
   onQuickSwitchGym: (profile: Exclude<GymProfileId, 'custom'>) => void;
   onChangeModifier: (modifier: TrainingModifier) => void;
   onUpdatePreference: (exerciseId: string, patch: Partial<ExercisePreference>) => void;
+  onUpdateSwipeActions?: (
+    patch: Pick<UserSettings, 'lineupSwipeLeftAction' | 'lineupSwipeRightAction'>
+  ) => void;
   onSaveCustomExercise: (exercise: ExerciseDef) => void;
   onStartWorkout: (workout: Workout) => void;
 }
@@ -103,6 +117,7 @@ export function TrainView({
   onQuickSwitchGym,
   onChangeModifier,
   onUpdatePreference,
+  onUpdateSwipeActions,
   onSaveCustomExercise,
   onStartWorkout,
 }: Props) {
@@ -170,10 +185,37 @@ export function TrainView({
   const renderedOffsetYRef = useRef(0);
   renderedOffsetYRef.current = dragId ? dragOffsetY : 0;
 
+  const [swipeState, setSwipeState] = useState<{
+    id: string;
+    offsetX: number;
+    direction: 'left' | 'right' | null;
+    action: LineupSwipeAction;
+    isBlocked: boolean;
+    isArmed: boolean;
+  } | null>(null);
+  const [showSwipeConfig, setShowSwipeConfig] = useState(false);
+  const [removedUndo, setRemovedUndo] = useState<{
+    exercise: WorkoutExercise;
+    index: number;
+    name: string;
+  } | null>(null);
+
+  const swipeConfig = useMemo(
+    () => resolveLineupSwipeConfig(settings),
+    [settings.lineupSwipeLeftAction, settings.lineupSwipeRightAction]
+  );
+
   const itemRefs = useRef<Map<string, HTMLDivElement>>(new Map());
   const previewWorkoutRef = useRef<Workout>(null as unknown as Workout);
+  const swipeConfigRef = useRef(swipeConfig);
+  swipeConfigRef.current = swipeConfig;
+  const preferencesRef = useRef(preferences);
+  preferencesRef.current = preferences;
+  const exerciseMapRef = useRef(exerciseMap);
+  exerciseMapRef.current = exerciseMap;
 
   const gestureRef = useRef<{
+    mode: 'idle' | 'pending' | 'drag' | 'swipe' | 'scroll';
     holdTimer: number | null;
     pendingId: string | null;
     pointerId: number | null;
@@ -184,7 +226,13 @@ export function TrainView({
     grabOffsetY: number;
     cardHeight: number;
     lastSwapAt: number;
+    swipeId: string | null;
+    swipeOffsetX: number;
+    swipeAction: LineupSwipeAction;
+    swipeArmed: boolean;
+    swipeBlocked: boolean;
   }>({
+    mode: 'idle',
     holdTimer: null,
     pendingId: null,
     pointerId: null,
@@ -195,7 +243,18 @@ export function TrainView({
     grabOffsetY: 0,
     cardHeight: 72,
     lastSwapAt: 0,
+    swipeId: null,
+    swipeOffsetX: 0,
+    swipeAction: 'none',
+    swipeArmed: false,
+    swipeBlocked: false,
   });
+
+  useEffect(() => {
+    if (!removedUndo) return;
+    const t = window.setTimeout(() => setRemovedUndo(null), 5000);
+    return () => window.clearTimeout(t);
+  }, [removedUndo]);
 
   const activeDay =
     selectedDayKey === MOBILITY_DAY_KEY
@@ -256,11 +315,13 @@ export function TrainView({
   previewWorkoutRef.current = previewWorkout;
 
   const handleRegenerate = () => {
+    setRemovedUndo(null);
     setEditedPreview(null);
     setVariationSeed((s) => s + 1);
   };
 
   const handleSelectDay = (dayKey: string) => {
+    setRemovedUndo(null);
     setEditedPreview(null);
     setSelectedDayKey(dayKey);
   };
@@ -296,12 +357,13 @@ export function TrainView({
     setDragOffsetY(nextOffset);
   }, []);
 
-  const endDrag = useCallback(() => {
+  const endGesture = useCallback(() => {
     const g = gestureRef.current;
     if (g.holdTimer !== null) {
       window.clearTimeout(g.holdTimer);
       g.holdTimer = null;
     }
+    g.mode = 'idle';
     g.pendingId = null;
     g.pointerId = null;
     if (g.activeId) {
@@ -310,7 +372,50 @@ export function TrainView({
       setDragId(null);
       setDragOffsetY(0);
     }
+    if (g.swipeId) {
+      g.swipeId = null;
+      g.swipeOffsetX = 0;
+      g.swipeAction = 'none';
+      g.swipeArmed = false;
+      g.swipeBlocked = false;
+      setSwipeState(null);
+    }
   }, []);
+
+  const executeSwipeAction = useCallback(
+    (exRowId: string, action: LineupSwipeAction) => {
+      if (action === 'swap') {
+        triggerHaptic(12);
+        setSwapModal({ mode: 'swap', targetExRowId: exRowId });
+        return;
+      }
+      if (action === 'remove') {
+        const base = previewWorkoutRef.current;
+        if (base.exercises.length <= 1) return;
+        const removedIdx = base.exercises.findIndex((e) => e.id === exRowId);
+        if (removedIdx === -1) return;
+        const removedEx = base.exercises[removedIdx];
+        const exName = exerciseMapRef.current[removedEx.exerciseId]?.name ?? 'Lift';
+        triggerHaptic(20);
+        setEditedPreview({
+          ...base,
+          exercises: base.exercises
+            .filter((e) => e.id !== exRowId)
+            .map((e, i) => ({ ...e, orderIndex: i })),
+        });
+        setRemovedUndo({ exercise: removedEx, index: removedIdx, name: exName });
+        return;
+      }
+      if (action === 'pin') {
+        const exRow = previewWorkoutRef.current.exercises.find((e) => e.id === exRowId);
+        if (!exRow) return;
+        const currentlyPinned = Boolean(preferencesRef.current[exRow.exerciseId]?.pinned);
+        triggerHaptic(14);
+        onUpdatePreference(exRow.exerciseId, { pinned: !currentlyPinned });
+      }
+    },
+    [onUpdatePreference]
+  );
 
   const activateDrag = useCallback((id: string, clientY: number) => {
     const el = itemRefs.current.get(id);
@@ -318,6 +423,7 @@ export function TrainView({
     const rect = el.getBoundingClientRect();
     const g = gestureRef.current;
     g.holdTimer = null;
+    g.mode = 'drag';
     g.pendingId = null;
     g.activeId = id;
     g.grabOffsetY = clientY - rect.top;
@@ -335,22 +441,62 @@ export function TrainView({
     syncDraggedOffset(dragId, gestureRef.current.lastClientY);
   }, [dragId, previewWorkout.exercises, syncDraggedOffset]);
 
-  // Global pointer & touch-scroll lock listeners during hold/drag
+  // Global pointer & touch-scroll lock listeners during hold/drag/swipe
   useEffect(() => {
     const onPointerMove = (e: PointerEvent) => {
       const g = gestureRef.current;
       if (g.pointerId !== null && e.pointerId !== g.pointerId) return;
 
-      if (g.pendingId && !g.activeId) {
-        const dx = Math.abs(e.clientX - g.startX);
-        const dy = Math.abs(e.clientY - g.startY);
-        if (dx > 10 || dy > 10) {
-          endDrag();
+      if (g.mode === 'pending' && g.pendingId) {
+        const dx = e.clientX - g.startX;
+        const dy = e.clientY - g.startY;
+        const absX = Math.abs(dx);
+        const absY = Math.abs(dy);
+
+        if ((absX > 10 || absY > 10) && g.holdTimer !== null) {
+          window.clearTimeout(g.holdTimer);
+          g.holdTimer = null;
         }
+
+        if (absX >= SWIPE_LOCK_PX && absX > absY * 1.35) {
+          const cfg = swipeConfigRef.current;
+          if (cfg.left === 'none' && cfg.right === 'none') {
+            g.mode = 'scroll';
+            g.pendingId = null;
+            return;
+          }
+          g.mode = 'swipe';
+          g.swipeId = g.pendingId;
+          g.pendingId = null;
+          g.swipeArmed = false;
+        } else if (absY >= SWIPE_LOCK_PX && absY >= absX) {
+          g.mode = 'scroll';
+          g.pendingId = null;
+          return;
+        } else {
+          return;
+        }
+      }
+
+      if (g.mode === 'swipe' && g.swipeId) {
+        const canRemove = previewWorkoutRef.current.exercises.length > 1;
+        const res = computeSwipeOffset(
+          e.clientX - g.startX,
+          swipeConfigRef.current,
+          canRemove
+        );
+        if (res.isArmed && !g.swipeArmed) {
+          triggerHaptic(18);
+        }
+        g.swipeOffsetX = res.offsetX;
+        g.swipeAction = res.action;
+        g.swipeArmed = res.isArmed;
+        g.swipeBlocked = res.isBlocked;
+        setSwipeState({ id: g.swipeId, ...res });
         return;
       }
 
-      if (!g.activeId) return;
+      if (g.mode !== 'drag' || !g.activeId) return;
       g.lastClientY = e.clientY;
       syncDraggedOffset(g.activeId, e.clientY);
 
@@ -397,12 +543,28 @@ export function TrainView({
       }
     };
 
-    const onPointerUpOrCancel = () => {
-      endDrag();
+    const onPointerUpOrCancel = (e: PointerEvent) => {
+      const g = gestureRef.current;
+      if (g.mode === 'swipe' && g.swipeId) {
+        const targetId = g.swipeId;
+        const shouldCommit =
+          e.type === 'pointerup' &&
+          g.swipeArmed &&
+          !g.swipeBlocked &&
+          g.swipeAction !== 'none';
+        const action = g.swipeAction;
+        endGesture();
+        if (shouldCommit) {
+          executeSwipeAction(targetId, action);
+        }
+        return;
+      }
+      endGesture();
     };
 
     const onTouchMove = (e: TouchEvent) => {
-      if (gestureRef.current.activeId && e.cancelable) {
+      const mode = gestureRef.current.mode;
+      if ((mode === 'drag' || mode === 'swipe') && e.cancelable) {
         e.preventDefault();
       }
     };
@@ -417,15 +579,18 @@ export function TrainView({
       window.removeEventListener('pointercancel', onPointerUpOrCancel);
       window.removeEventListener('touchmove', onTouchMove);
     };
-  }, [endDrag, reorderByIndex, syncDraggedOffset]);
+  }, [endGesture, executeSwipeAction, reorderByIndex, syncDraggedOffset]);
 
   const startCardHold = (exId: string, e: ReactPointerEvent, immediate: boolean) => {
-    if (previewWorkout.exercises.length <= 1) return;
+    const canReorder = previewWorkout.exercises.length > 1;
+    const hasSwipe = swipeConfig.left !== 'none' || swipeConfig.right !== 'none';
+    if (immediate && !canReorder) return;
+    if (!immediate && !canReorder && !hasSwipe) return;
     if (e.button !== 0 && e.pointerType === 'mouse') return;
     if (!immediate && (e.target as HTMLElement | null)?.closest('button')) return;
 
     const g = gestureRef.current;
-    endDrag();
+    endGesture();
     g.pointerId = e.pointerId;
     g.startX = e.clientX;
     g.startY = e.clientY;
@@ -437,10 +602,13 @@ export function TrainView({
       return;
     }
 
+    g.mode = 'pending';
     g.pendingId = exId;
-    g.holdTimer = window.setTimeout(() => {
-      activateDrag(exId, g.lastClientY);
-    }, 260);
+    if (canReorder) {
+      g.holdTimer = window.setTimeout(() => {
+        activateDrag(exId, g.lastClientY);
+      }, 260);
+    }
   };
 
   const handleGripKeyDown = (idx: number, e: ReactKeyboardEvent) => {
@@ -487,14 +655,39 @@ export function TrainView({
     setSwapModal(null);
   };
 
+  const handleUndoRemove = () => {
+    if (!removedUndo) return;
+    const base = previewWorkout;
+    if (base.exercises.some((e) => e.id === removedUndo.exercise.id)) {
+      setRemovedUndo(null);
+      return;
+    }
+    const next = [...base.exercises];
+    const insertAt = Math.min(Math.max(0, removedUndo.index), next.length);
+    next.splice(insertAt, 0, removedUndo.exercise);
+    setEditedPreview({
+      ...base,
+      exercises: next.map((e, i) => ({ ...e, orderIndex: i })),
+    });
+    setRemovedUndo(null);
+  };
+
   const handleRemovePreviewEx = (exRowId: string) => {
     if (previewWorkout.exercises.length <= 1) return;
+    const removedIdx = previewWorkout.exercises.findIndex((e) => e.id === exRowId);
+    const removedEx = previewWorkout.exercises[removedIdx];
+    const exName = removedEx
+      ? exerciseMap[removedEx.exerciseId]?.name ?? 'Lift'
+      : 'Lift';
     setEditedPreview({
       ...previewWorkout,
       exercises: previewWorkout.exercises
         .filter((e) => e.id !== exRowId)
         .map((e, i) => ({ ...e, orderIndex: i })),
     });
+    if (removedEx && removedIdx !== -1) {
+      setRemovedUndo({ exercise: removedEx, index: removedIdx, name: exName });
+    }
   };
 
   const targetMuscles =
@@ -802,31 +995,124 @@ export function TrainView({
 
       {/* Generated Workout List */}
       <div
-        data-no-ptr={dragId ? 'true' : undefined}
-        className={`space-y-2.5 ${dragId ? 'select-none' : ''}`}
+        data-no-ptr={dragId || swipeState ? 'true' : undefined}
+        className={`space-y-2.5 ${dragId || swipeState ? 'select-none' : ''}`}
       >
-        <div className="flex items-center justify-between px-1">
-          <div>
+        <div className="flex items-center justify-between gap-2 px-1">
+          <div className="min-w-0">
             <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)] flex items-center gap-1.5">
-              <Sparkles className="h-3.5 w-3.5 text-[var(--accent)]" />
-              {isMobilityDay
-                ? 'Today’s Mobility Flow'
-                : 'Today’s Lineup (Compounds → Isolations)'}
+              <Sparkles className="h-3.5 w-3.5 text-[var(--accent)] shrink-0" />
+              <span className="truncate">
+                {isMobilityDay
+                  ? 'Today’s Mobility Flow'
+                  : 'Today’s Lineup (Compounds → Isolations)'}
+              </span>
             </h3>
-            {previewWorkout.exercises.length > 1 && (
-              <p className="text-[10px] text-[var(--text-muted)] mt-0.5 pl-5">
-                Hold &amp; drag any lift (or grip handle) to reorder
-              </p>
-            )}
+            <p className="text-[10px] text-[var(--text-muted)] mt-0.5 pl-5 truncate">
+              {formatLineupSwipeHint(swipeConfig, previewWorkout.exercises.length > 1)}
+            </p>
           </div>
-          <button
-            onClick={() => setSwapModal({ mode: 'add' })}
-            className="text-xs font-semibold text-[var(--accent)] flex items-center gap-1 shrink-0"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            Add Lift
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            {onUpdateSwipeActions && (
+              <button
+                type="button"
+                onClick={() => setShowSwipeConfig((prev) => !prev)}
+                className={`text-xs font-semibold px-2 py-1 rounded-lg flex items-center gap-1 transition ${
+                  showSwipeConfig
+                    ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                    : 'bg-[var(--bg-surface)] text-[var(--text-secondary)]'
+                }`}
+                aria-expanded={showSwipeConfig}
+              >
+                <SlidersHorizontal className="h-3 w-3" />
+                Swipes
+              </button>
+            )}
+            <button
+              onClick={() => setSwapModal({ mode: 'add' })}
+              className="text-xs font-semibold text-[var(--accent)] flex items-center gap-1 shrink-0"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Add Lift
+            </button>
+          </div>
         </div>
+
+        {showSwipeConfig && onUpdateSwipeActions && (
+          <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3 space-y-2 text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-semibold text-[var(--text-secondary)]">
+                Customize Card Swipes
+              </span>
+              <button
+                type="button"
+                onClick={() =>
+                  onUpdateSwipeActions({
+                    lineupSwipeLeftAction: swipeConfig.right,
+                    lineupSwipeRightAction: swipeConfig.left,
+                  })
+                }
+                className="px-2 py-0.5 rounded-lg bg-[var(--bg-surface)] text-[11px] font-semibold text-[var(--accent)]"
+              >
+                Flip
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <label className="space-y-1">
+                <span className="text-[11px] text-[var(--text-muted)]">Swipe Left ←</span>
+                <select
+                  value={swipeConfig.left}
+                  onChange={(e) =>
+                    onUpdateSwipeActions({
+                      lineupSwipeLeftAction: e.target.value as LineupSwipeAction,
+                    })
+                  }
+                  className="w-full h-8 px-2 rounded-lg bg-[var(--bg-input)] border border-[var(--border-subtle)] font-semibold"
+                >
+                  {LINEUP_SWIPE_OPTIONS.map((opt) => (
+                    <option key={opt.id} value={opt.id}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="space-y-1">
+                <span className="text-[11px] text-[var(--text-muted)]">Swipe Right →</span>
+                <select
+                  value={swipeConfig.right}
+                  onChange={(e) =>
+                    onUpdateSwipeActions({
+                      lineupSwipeRightAction: e.target.value as LineupSwipeAction,
+                    })
+                  }
+                  className="w-full h-8 px-2 rounded-lg bg-[var(--bg-input)] border border-[var(--border-subtle)] font-semibold"
+                >
+                  {LINEUP_SWIPE_OPTIONS.map((opt) => (
+                    <option key={opt.id} value={opt.id}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+          </div>
+        )}
+
+        {removedUndo && (
+          <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 py-2 flex items-center justify-between gap-2 text-xs">
+            <span className="text-[var(--text-secondary)] truncate">
+              Removed <strong className="text-[var(--text-primary)]">{removedUndo.name}</strong>
+            </span>
+            <button
+              type="button"
+              onClick={handleUndoRemove}
+              className="px-2.5 py-1 rounded-lg bg-[var(--accent-soft)] text-[var(--accent)] font-semibold flex items-center gap-1 shrink-0"
+            >
+              <RotateCcw className="h-3 w-3" />
+              Undo
+            </button>
+          </div>
+        )}
 
         {previewWorkout.exercises.map((exRow, idx) => {
           const def = exerciseMap[exRow.exerciseId];
@@ -835,35 +1121,105 @@ export function TrainView({
           const firstWorking = workingSets[0];
           const isPinned = Boolean(preferences[exRow.exerciseId]?.pinned);
           const isDragging = dragId === exRow.id;
+          const activeSwipe = swipeState?.id === exRow.id ? swipeState : null;
+          const isSwiping = Boolean(activeSwipe);
+
+          const renderSwipeBadge = () => {
+            if (!activeSwipe || activeSwipe.action === 'none') return null;
+            if (activeSwipe.action === 'swap') {
+              return (
+                <span
+                  className={`flex items-center gap-1.5 text-xs font-bold transition-transform ${
+                    activeSwipe.isArmed ? 'scale-105' : ''
+                  }`}
+                >
+                  <ArrowLeftRight className="h-4 w-4" />
+                  Exchange
+                </span>
+              );
+            }
+            if (activeSwipe.action === 'remove') {
+              return (
+                <span
+                  className={`flex items-center gap-1.5 text-xs font-bold transition-transform ${
+                    activeSwipe.isArmed ? 'scale-105' : ''
+                  }`}
+                >
+                  <Trash2 className="h-4 w-4" />
+                  {activeSwipe.isBlocked ? 'Keep 1 lift' : 'Remove'}
+                </span>
+              );
+            }
+            return (
+              <span
+                className={`flex items-center gap-1.5 text-xs font-bold transition-transform ${
+                  activeSwipe.isArmed ? 'scale-105' : ''
+                }`}
+              >
+                <Pin className="h-4 w-4" />
+                {isPinned ? 'Unpin' : 'Pin'}
+              </span>
+            );
+          };
+
+          const backdropColor = !activeSwipe || activeSwipe.action === 'none'
+            ? ''
+            : activeSwipe.isBlocked
+            ? 'bg-[var(--bg-surface)] text-[var(--text-muted)]'
+            : activeSwipe.action === 'remove'
+            ? 'bg-red-500 text-white'
+            : activeSwipe.action === 'pin'
+            ? 'bg-[var(--amber)] text-slate-950'
+            : 'bg-[var(--accent)] text-white';
 
           return (
             <div
               key={exRow.id}
-              ref={(el) => {
-                if (el) itemRefs.current.set(exRow.id, el);
-                else itemRefs.current.delete(exRow.id);
-              }}
-              onPointerDown={(e) => startCardHold(exRow.id, e, false)}
-              onContextMenu={(e) => {
-                if (gestureRef.current.pendingId || gestureRef.current.activeId) {
-                  e.preventDefault();
-                }
-              }}
-              style={
-                isDragging
-                  ? { transform: `translate3d(0, ${dragOffsetY}px, 0) scale(1.02)` }
-                  : undefined
-              }
-              className={`rounded-2xl border bg-[var(--bg-card)] p-3.5 flex items-center justify-between gap-2 transition-shadow select-none ${
-                exRow.supersetGroup
-                  ? 'border-l-4 border-l-[var(--blue)] border-[var(--border-subtle)]'
-                  : 'border-[var(--border-subtle)]'
-              } ${
-                isDragging
-                  ? 'relative z-20 shadow-2xl border-[var(--accent)] ring-2 ring-[var(--accent)]/35 cursor-grabbing'
-                  : ''
-              }`}
+              className={`relative rounded-2xl ${isDragging ? '' : 'overflow-hidden'}`}
             >
+              {activeSwipe && activeSwipe.direction && activeSwipe.action !== 'none' && (
+                <div
+                  className={`absolute inset-0 flex items-center px-4 ${
+                    activeSwipe.direction === 'left' ? 'justify-end' : 'justify-start'
+                  } ${backdropColor}`}
+                >
+                  {renderSwipeBadge()}
+                </div>
+              )}
+              <div
+                ref={(el) => {
+                  if (el) itemRefs.current.set(exRow.id, el);
+                  else itemRefs.current.delete(exRow.id);
+                }}
+                onPointerDown={(e) => startCardHold(exRow.id, e, false)}
+                onContextMenu={(e) => {
+                  if (
+                    gestureRef.current.pendingId ||
+                    gestureRef.current.activeId ||
+                    gestureRef.current.swipeId
+                  ) {
+                    e.preventDefault();
+                  }
+                }}
+                style={
+                  isDragging
+                    ? { transform: `translate3d(0, ${dragOffsetY}px, 0) scale(1.02)` }
+                    : isSwiping && activeSwipe
+                    ? { transform: `translate3d(${activeSwipe.offsetX}px, 0, 0)` }
+                    : undefined
+                }
+                className={`relative rounded-2xl border bg-[var(--bg-card)] p-3.5 flex items-center justify-between gap-2 touch-pan-y select-none ${
+                  isSwiping ? '' : 'transition-[transform,box-shadow] duration-200 ease-out'
+                } ${
+                  exRow.supersetGroup
+                    ? 'border-l-4 border-l-[var(--blue)] border-[var(--border-subtle)]'
+                    : 'border-[var(--border-subtle)]'
+                } ${
+                  isDragging
+                    ? 'z-20 shadow-2xl border-[var(--accent)] ring-2 ring-[var(--accent)]/35 cursor-grabbing'
+                    : ''
+                }`}
+              >
               <div className="flex items-center gap-2 min-w-0">
                 {previewWorkout.exercises.length > 1 && (
                   <button
@@ -967,6 +1323,7 @@ export function TrainView({
                   </button>
                 )}
               </div>
+            </div>
             </div>
           );
         })}

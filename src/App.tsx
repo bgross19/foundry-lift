@@ -970,6 +970,7 @@ export function App() {
                 handleUpdateSettings({ trainingModifier })
               }
               onUpdatePreference={handleUpdatePreference}
+              onUpdateSwipeActions={(patch) => handleUpdateSettings(patch)}
               onSaveCustomExercise={handleSaveCustomExercise}
               onStartWorkout={handleStartWorkout}
             />

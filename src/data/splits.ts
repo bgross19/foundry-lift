@@ -134,6 +134,8 @@ export const DEFAULT_SETTINGS: UserSettings = {
   lockScreenNotifications: false,
   runnerFeaturesEnabled: false,
   coachModeEnabled: false,
+  lineupSwipeLeftAction: 'swap',
+  lineupSwipeRightAction: 'remove',
   updatedAt: new Date(0).toISOString(),
 };
 
