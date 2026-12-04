@@ -1169,8 +1169,8 @@ export function TrainView({
             : activeSwipe.action === 'remove'
             ? 'bg-red-500 text-white'
             : activeSwipe.action === 'pin'
-            ? 'bg-[var(--amber)] text-slate-950'
-            : 'bg-[var(--accent)] text-white';
+            ? 'bg-[var(--blue)] text-white'
+            : 'bg-amber-400 text-slate-950';
 
           return (
             <div
