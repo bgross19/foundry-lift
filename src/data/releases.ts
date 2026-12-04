@@ -10,6 +10,15 @@ export interface ReleaseNote {
  */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '2.12.1',
+    date: '2026-12-04',
+    title: 'Swipe Action Color Polish',
+    highlights: [
+      'Updated the Today’s Lineup Exchange swipe reveal to bright yellow for clear visual separation from the red Remove swipe.',
+      'Assigned blue styling to the Pin swipe action so every lineup gesture has its own distinct color cue.',
+    ],
+  },
+  {
     version: '2.12.0',
     date: '2026-12-04',
     title: 'Swipeable Workout Lineup',
