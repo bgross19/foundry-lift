@@ -1,0 +1,116 @@
+import { describe, expect, it } from 'vitest';
+import { computeProgressMetrics, resolveProgressStatCards } from '../progressStats';
+import type { Workout } from '../../types/workout';
+
+function makeCompletedWorkout(
+  id: string,
+  daysAgo: number,
+  nowMs: number,
+  effort: 'easy' | 'target' | 'hard',
+  isPr = false
+): Workout {
+  const iso = new Date(nowMs - daysAgo * 24 * 60 * 60 * 1000).toISOString();
+  return {
+    id,
+    splitId: 'ppl',
+    dayKey: 'legs',
+    title: 'Legs',
+    gymProfile: 'school',
+    startedAt: iso,
+    completedAt: iso,
+    durationSec: 2400,
+    totalVolume: 3000,
+    notes: '',
+    cooldownCompleted: false,
+    exercises: [
+      {
+        id: `${id}-ex`,
+        exerciseId: 'back_squat',
+        orderIndex: 0,
+        supersetGroup: null,
+        targetRepMin: 5,
+        targetRepMax: 8,
+        restSec: 150,
+        effortRating: effort,
+        sets: [
+          {
+            id: `${id}-s1`,
+            setIndex: 0,
+            isWarmup: false,
+            weight: 225,
+            reps: 5,
+            completed: true,
+            isPr,
+            completedAt: iso,
+            updatedAt: iso,
+          },
+        ],
+        updatedAt: iso,
+      },
+    ],
+    updatedAt: iso,
+  };
+}
+
+describe('progressStats helpers', () => {
+  it('resolves 3 unique valid stat card IDs with defaults filling gaps', () => {
+    expect(resolveProgressStatCards(null)).toEqual([
+      'sessions_7d',
+      'volume_7d',
+      'effort_80_20',
+    ]);
+    expect(resolveProgressStatCards(['prs_30d', 'prs_30d'])).toEqual([
+      'prs_30d',
+      'sessions_7d',
+      'volume_7d',
+    ]);
+  });
+
+  it('uses a 30-day rolling window for 80/20 Effort and PRs and 7-day window for weekly volume', () => {
+    const nowMs = new Date('2026-12-04T18:00:00Z').getTime();
+    const workouts: Workout[] = [
+      makeCompletedWorkout('w1', 2, nowMs, 'target', true),
+      makeCompletedWorkout('w2', 12, nowMs, 'easy', false),
+      makeCompletedWorkout('w3', 20, nowMs, 'hard', true),
+      // Older than 30d -> excluded from 80/20 effort and 30d PRs
+      makeCompletedWorkout('w-old', 45, nowMs, 'hard', true),
+    ];
+
+    const summary = computeProgressMetrics({
+      workouts,
+      stravaRuns: [
+        {
+          id: 1,
+          name: 'Run',
+          sportType: 'Run',
+          startDate: new Date(nowMs - 2 * 24 * 60 * 60 * 1000).toISOString(),
+          distanceMeters: 8000,
+          movingTimeSec: 2400,
+          elapsedTimeSec: 2400,
+          elevationGainMeters: 20,
+          sufferScore: null,
+          averageHeartrate: null,
+          workoutType: 0,
+        },
+      ],
+      currentWeeklyStreak: 4,
+      units: 'lbs',
+      runUnit: 'mi',
+      weeklySessionGoal: 4,
+      nowMs,
+    });
+
+    expect(summary.sessions7d).toBe(1);
+    expect(summary.volume7d).toBe(3000);
+    expect(summary.workingSets7d).toBe(1);
+    expect(summary.prs30d).toBe(2);
+    expect(summary.runDistance7dMeters).toBe(8000);
+    expect(summary.weeklySessionGoal).toBe(4);
+    expect(summary.effort30d).toEqual({
+      pct: 67,
+      controlled: 2,
+      hard: 1,
+      totalRated: 3,
+    });
+  });
+});

@@ -159,6 +159,8 @@ export function ActiveWorkout({
   const exerciseRefs = useRef<Record<string, HTMLElement | null>>({});
 
   const wakeLock = useWakeLock(settings.keepScreenAwake);
+  const autoMinimizeLifts = settings.autoMinimizeCompletedLifts ?? true;
+  const autoStartRestPref = settings.autoStartRestTimer ?? true;
   const exerciseMap = useMemo(() => buildExerciseMap(customExercises), [customExercises]);
 
   // Live session clock (wall-clock anchored)
@@ -398,7 +400,7 @@ export function ActiveWorkout({
             )} × ${merged.reps}`;
           }
 
-          if (autoStartRest) {
+          if (autoStartRest && autoStartRestPref) {
             const partnerStillPending =
               ex.supersetGroup &&
               workout.exercises.some(
@@ -437,7 +439,7 @@ export function ActiveWorkout({
         delete next[exRowId];
         return next;
       });
-      if (!wasCompleted && nowCompleted) {
+      if (!wasCompleted && nowCompleted && autoMinimizeLifts) {
         focusNextExercise(nextExercises, exRowId);
       }
     }
@@ -572,7 +574,7 @@ export function ActiveWorkout({
         delete next[exRowId];
         return next;
       });
-      if (!wasCompleted && nowCompleted) {
+      if (!wasCompleted && nowCompleted && autoMinimizeLifts) {
         focusNextExercise(nextExercises, exRowId);
       }
     }
@@ -871,9 +873,13 @@ export function ActiveWorkout({
 
           let workingNumber = 0;
           const isCompleted = isExerciseCompleted(exRow);
-          const isMinimized = isCompleted && !expandedCompleted[exRow.id];
+          const isMinimized =
+            autoMinimizeLifts && isCompleted && !expandedCompleted[exRow.id];
           const isFocusedNext =
-            !isCompleted && hasAnyCompletedExercise && nextFocusExId === exRow.id;
+            autoMinimizeLifts &&
+            !isCompleted &&
+            hasAnyCompletedExercise &&
+            nextFocusExId === exRow.id;
           const summary = isMinimized
             ? summarizeCompletedExercise(exRow, def, settings.units, isTimed)
             : null;

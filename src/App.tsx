@@ -80,6 +80,7 @@ import {
   getStravaAuthorizeUrl,
   postWorkoutToStrava,
 } from './lib/stravaClient';
+import { matchStravaRunsToPlannedWorkouts } from './lib/stravaPlanMatch';
 import { getSupabaseClient } from './lib/supabase';
 import {
   enqueueSyncOp,
@@ -269,7 +270,7 @@ export function App() {
       setStravaStatus(status);
       saveStravaStatus(status);
       if (status.connected && includeRuns) {
-        const runs = await fetchRecentStravaRuns(7);
+        const runs = await fetchRecentStravaRuns(30);
         setStravaRuns(runs);
         saveStravaRuns(runs);
       }
@@ -392,7 +393,7 @@ export function App() {
           setStravaStatus(status);
           saveStravaStatus(status);
           if (loadSettings().runnerFeaturesEnabled) {
-            const runs = await fetchRecentStravaRuns(7);
+            const runs = await fetchRecentStravaRuns(30);
             setStravaRuns(runs);
             saveStravaRuns(runs);
           }
@@ -568,10 +569,10 @@ export function App() {
   };
 
   const handleRefreshStravaRuns = async () => {
-    const runs = await fetchRecentStravaRuns(7);
+    const runs = await fetchRecentStravaRuns(30);
     setStravaRuns(runs);
     saveStravaRuns(runs);
-    setStravaMessage(`Synced ${runs.length} Strava run${runs.length === 1 ? '' : 's'} (7d).`);
+    setStravaMessage(`Synced ${runs.length} Strava run${runs.length === 1 ? '' : 's'} (30d).`);
   };
 
   const handleConnectIntervals = async (apiKey: string, athleteId = '0') => {
@@ -811,6 +812,25 @@ export function App() {
   };
 
   const effectiveStravaRuns = settings.runnerFeaturesEnabled ? stravaRuns : [];
+
+  useEffect(() => {
+    if (!settings.runnerFeaturesEnabled || effectiveStravaRuns.length === 0) return;
+    const matches = matchStravaRunsToPlannedWorkouts(plannedWorkouts, effectiveStravaRuns);
+    if (matches.length === 0) return;
+    const matchById = new Map(matches.map((m) => [m.id, m]));
+    const next = plannedWorkouts
+      .map((pw) => matchById.get(pw.id) ?? pw)
+      .sort((a, b) => a.scheduledDate.localeCompare(b.scheduledDate));
+    setPlannedWorkouts(next);
+    savePlannedWorkouts(next);
+    let qLen = 0;
+    for (const m of matches) {
+      qLen = enqueueSyncOp({ type: 'upsert_planned_workout', payload: m }).length;
+    }
+    setPendingSyncCount(qLen);
+    if (userId) runSync(userId, false);
+  }, [settings.runnerFeaturesEnabled, effectiveStravaRuns, plannedWorkouts, userId, runSync]);
+
   const activeTab: TabId =
     !settings.runnerFeaturesEnabled && tab === 'plan'
       ? 'train'
@@ -991,6 +1011,9 @@ export function App() {
                 setTab('train');
               }}
               onPushRunToIntervals={handlePushRunToIntervals}
+              stravaRuns={effectiveStravaRuns}
+              stravaConnected={stravaStatus.connected}
+              onRefreshStravaRuns={handleRefreshStravaRuns}
             />
           )}
 
@@ -1024,6 +1047,8 @@ export function App() {
               units={settings.units}
               customExercises={customExercises}
               stravaRuns={effectiveStravaRuns}
+              settings={settings}
+              onUpdateSettings={handleUpdateSettings}
             />
           )}
 

@@ -6,17 +6,22 @@ import {
   ChevronLeft,
   ChevronRight,
   Download,
+  ExternalLink,
   Footprints,
+  Link2,
   MessageSquare,
   Pencil,
   Play,
   Plus,
+  RefreshCw,
   Trash2,
+  Unlink,
   Users,
   Watch,
 } from 'lucide-react';
 import {
   addDaysToDateString,
+  diffDaysDateString,
   formatShortCalendarDate,
   getWeekStartDateString,
   parseLocalDateNoon,
@@ -32,13 +37,14 @@ import {
   RUN_WORKOUT_TEMPLATES,
 } from '../engine/runningZones';
 import { downloadBinaryFile, formatDuration } from '../lib/format';
+import { formatStravaActualSummary } from '../lib/stravaPlanMatch';
 import type { CoachAthleteLink } from '../types/coach';
 import type {
   PlannedWorkout,
   RunDistanceUnit,
   RunningPaceProfile,
 } from '../types/running';
-import type { UserSettings, Workout } from '../types/workout';
+import type { StravaRunSummary, UserSettings, Workout } from '../types/workout';
 import { PaceZonesModal } from '../components/PaceZonesModal';
 import { RunWorkoutModal } from '../components/RunWorkoutModal';
 
@@ -53,6 +59,9 @@ interface Props {
   onSavePaceZones: (profile: RunningPaceProfile | null, unit: RunDistanceUnit) => void;
   onStartPrescribedLift?: (strengthDayKey?: string) => void;
   onPushRunToIntervals?: (workout: PlannedWorkout) => Promise<void>;
+  stravaRuns?: StravaRunSummary[];
+  stravaConnected?: boolean;
+  onRefreshStravaRuns?: () => Promise<void>;
 }
 
 const WEEKDAY_LABELS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -87,6 +96,9 @@ export function PlanView({
   onSavePaceZones,
   onStartPrescribedLift,
   onPushRunToIntervals,
+  stravaRuns = [],
+  stravaConnected = false,
+  onRefreshStravaRuns,
 }: Props) {
   const todayStr = toLocalDateString();
   const unit = getEffectiveRunUnit(settings);
@@ -102,6 +114,8 @@ export function PlanView({
   const [rpeDraft, setRpeDraft] = useState<number>(6);
   const [commentDraft, setCommentDraft] = useState<string>('');
   const [pushingId, setPushingId] = useState<string | null>(null);
+  const [syncingStrava, setSyncingStrava] = useState(false);
+  const [linkingId, setLinkingId] = useState<string | null>(null);
 
   const weekDates = useMemo(
     () => WEEKDAY_LABELS.map((_, idx) => addDaysToDateString(weekStart, idx)),
@@ -206,17 +220,45 @@ export function PlanView({
             Schedule runs, compute pace zones & export watch `.fit` workouts
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => {
-            setEditingWorkout(null);
-            setShowRunModal(true);
-          }}
-          className="h-9 px-3 rounded-xl bg-[var(--accent)] text-white text-xs font-bold flex items-center gap-1 shrink-0 active:scale-95 transition"
-        >
-          <Plus className="h-3.5 w-3.5" />
-          Add Run
-        </button>
+        <div className="flex items-center gap-1.5 shrink-0">
+          {stravaConnected && onRefreshStravaRuns && (
+            <button
+              type="button"
+              disabled={syncingStrava}
+              onClick={async () => {
+                setSyncingStrava(true);
+                setFitFeedback(null);
+                try {
+                  await onRefreshStravaRuns();
+                } catch (err) {
+                  setFitFeedback(
+                    err instanceof Error ? err.message : 'Strava sync failed'
+                  );
+                } finally {
+                  setSyncingStrava(false);
+                }
+              }}
+              className="h-9 px-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs font-semibold flex items-center gap-1 disabled:opacity-50"
+              title="Sync Strava runs & auto-match planned workouts"
+            >
+              <RefreshCw
+                className={`h-3.5 w-3.5 text-[#FC4C02] ${syncingStrava ? 'animate-spin' : ''}`}
+              />
+              Sync Strava
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              setEditingWorkout(null);
+              setShowRunModal(true);
+            }}
+            className="h-9 px-3 rounded-xl bg-[var(--accent)] text-white text-xs font-bold flex items-center gap-1 active:scale-95 transition"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            Add Run
+          </button>
+        </div>
       </div>
 
       {/* Coach Active Banner */}
@@ -404,6 +446,16 @@ export function PlanView({
                     durationSec: pw.estimatedDurationSec,
                   }
                 : estimateRunWorkoutTotals(pw.steps ?? [], paceProfile);
+            const linkedStravaRun =
+              pw.sport === 'run'
+                ? pw.stravaActual ??
+                  (pw.completedStravaActivityId != null
+                    ? stravaRuns.find((r) => r.id === pw.completedStravaActivityId) ?? null
+                    : null)
+                : null;
+            const actualSummary = linkedStravaRun
+              ? formatStravaActualSummary(linkedStravaRun, unit)
+              : null;
 
             return (
               <div
@@ -580,6 +632,163 @@ export function PlanView({
                     ))}
                   </div>
                 )}
+
+                {pw.sport === 'run' && linkedStravaRun && actualSummary && (
+                  <div className="rounded-xl bg-[#FC4C02]/10 border border-[#FC4C02]/25 px-3 py-2 space-y-1 text-[11px]">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-[#FC4C02] truncate">
+                        Strava · {linkedStravaRun.name}
+                      </span>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <a
+                          href={`https://www.strava.com/activities/${linkedStravaRun.id}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="font-semibold text-[#FC4C02] flex items-center gap-0.5 hover:underline"
+                        >
+                          View
+                          <ExternalLink className="h-3 w-3" />
+                        </a>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onSavePlannedWorkout({
+                              ...pw,
+                              completedStravaActivityId: null,
+                              stravaActual: null,
+                              updatedAt: new Date().toISOString(),
+                            })
+                          }
+                          className="text-[var(--text-muted)] hover:text-red-400 flex items-center gap-0.5 font-medium"
+                          title="Unlink Strava run"
+                        >
+                          <Unlink className="h-3 w-3" />
+                          Unlink
+                        </button>
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[var(--text-secondary)] tabular-nums">
+                      <span className="font-semibold text-[var(--text-primary)]">
+                        {actualSummary.distanceLabel}
+                      </span>
+                      <span>·</span>
+                      <span>{actualSummary.durationLabel}</span>
+                      {actualSummary.paceLabel && (
+                        <>
+                          <span>·</span>
+                          <span>{actualSummary.paceLabel}</span>
+                        </>
+                      )}
+                      {actualSummary.hrLabel && (
+                        <>
+                          <span>·</span>
+                          <span>{actualSummary.hrLabel}</span>
+                        </>
+                      )}
+                      {actualSummary.elevationLabel && (
+                        <>
+                          <span>·</span>
+                          <span>+{actualSummary.elevationLabel}</span>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {pw.sport === 'run' && !linkedStravaRun && pw.completedStravaActivityId != null && (
+                  <div className="rounded-xl bg-[#FC4C02]/10 border border-[#FC4C02]/25 px-3 py-1.5 flex items-center justify-between gap-2 text-[11px]">
+                    <a
+                      href={`https://www.strava.com/activities/${pw.completedStravaActivityId}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="font-semibold text-[#FC4C02] flex items-center gap-1 hover:underline"
+                    >
+                      Linked to Strava Activity #{pw.completedStravaActivityId}
+                      <ExternalLink className="h-3 w-3" />
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onSavePlannedWorkout({
+                          ...pw,
+                          completedStravaActivityId: null,
+                          stravaActual: null,
+                          updatedAt: new Date().toISOString(),
+                        })
+                      }
+                      className="text-[var(--text-muted)] hover:text-red-400 flex items-center gap-0.5 font-medium"
+                    >
+                      <Unlink className="h-3 w-3" />
+                      Unlink
+                    </button>
+                  </div>
+                )}
+
+                {pw.sport === 'run' &&
+                  pw.completedStravaActivityId == null &&
+                  stravaRuns.length > 0 && (
+                    <div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setLinkingId(linkingId === pw.id ? null : pw.id)
+                        }
+                        className="text-[11px] font-semibold text-[#FC4C02] flex items-center gap-1"
+                      >
+                        <Link2 className="h-3 w-3" />
+                        {linkingId === pw.id ? 'Hide Strava runs' : 'Link Strava run'}
+                      </button>
+                      {linkingId === pw.id && (
+                        <div className="mt-1.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] p-2 space-y-1 max-h-40 overflow-y-auto">
+                          {[...stravaRuns]
+                            .sort(
+                              (a, b) =>
+                                Math.abs(
+                                  diffDaysDateString(
+                                    pw.scheduledDate,
+                                    toLocalDateString(new Date(a.startDate))
+                                  )
+                                ) -
+                                Math.abs(
+                                  diffDaysDateString(
+                                    pw.scheduledDate,
+                                    toLocalDateString(new Date(b.startDate))
+                                  )
+                                )
+                            )
+                            .slice(0, 8)
+                            .map((run) => {
+                              const runSum = formatStravaActualSummary(run, unit);
+                              const runDate = toLocalDateString(new Date(run.startDate));
+                              return (
+                                <button
+                                  key={run.id}
+                                  type="button"
+                                  onClick={() => {
+                                    onSavePlannedWorkout({
+                                      ...pw,
+                                      status: 'completed',
+                                      completedStravaActivityId: run.id,
+                                      stravaActual: run,
+                                      updatedAt: new Date().toISOString(),
+                                    });
+                                    setLinkingId(null);
+                                  }}
+                                  className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-[var(--bg-card)] flex items-center justify-between gap-2 text-[11px]"
+                                >
+                                  <span className="truncate font-semibold">
+                                    {runDate} · {run.name}
+                                  </span>
+                                  <span className="text-[var(--text-secondary)] tabular-nums shrink-0">
+                                    {runSum.distanceLabel} ({runSum.durationLabel})
+                                  </span>
+                                </button>
+                              );
+                            })}
+                        </div>
+                      )}
+                    </div>
+                  )}
 
                 {pw.coachComment && (
                   <div className="rounded-xl bg-[var(--accent-soft)]/50 px-2.5 py-1.5 text-[11px]">

@@ -1,8 +1,10 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import {
   Activity,
   Calculator,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Cloud,
   CloudOff,
   Download,
@@ -14,6 +16,7 @@ import {
   Plus,
   RefreshCw,
   ShieldCheck,
+  SlidersHorizontal,
   Sparkles,
   Sun,
   Trash2,
@@ -36,6 +39,11 @@ import {
   isNotificationSupported,
   sendTestLockScreenNotification,
 } from '../lib/notifications';
+import {
+  PROGRESS_STAT_META,
+  PROGRESS_STAT_ORDER,
+  resolveProgressStatCards,
+} from '../lib/progressStats';
 import { getSupabaseClient } from '../lib/supabase';
 import { isSupabaseConfigured } from '../lib/supabaseConfig';
 import type { SyncStatus } from '../lib/sync';
@@ -46,6 +54,7 @@ import type {
   ExerciseDef,
   GymProfileId,
   LineupSwipeAction,
+  ProgressStatId,
   SplitId,
   StartingWeightBaselines,
   StravaStatus,
@@ -90,6 +99,15 @@ interface Props {
   onApplyStartingWeights: (baselines: StartingWeightBaselines | null, units?: Units) => void;
 }
 
+type SettingsCategory = 'all' | 'preferences' | 'training' | 'integrations';
+
+const CATEGORY_TABS: Array<{ id: SettingsCategory; label: string }> = [
+  { id: 'all', label: 'All' },
+  { id: 'preferences', label: 'Preferences' },
+  { id: 'training', label: 'Training' },
+  { id: 'integrations', label: 'Integrations' },
+];
+
 const SPLIT_ORDER: SplitId[] = [
   'ppl',
   'runner',
@@ -100,6 +118,57 @@ const SPLIT_ORDER: SplitId[] = [
 ];
 
 const EQUIPMENT_ORDER = Object.keys(EQUIPMENT_LABELS) as EquipmentKey[];
+
+function SettingsCard({
+  title,
+  subtitle,
+  icon,
+  badge,
+  rightAction,
+  isOpen,
+  onToggle,
+  children,
+}: {
+  title: string;
+  subtitle?: string;
+  icon?: ReactNode;
+  badge?: ReactNode;
+  rightAction?: ReactNode;
+  isOpen: boolean;
+  onToggle: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 space-y-3">
+      <div className="flex items-center justify-between gap-2">
+        <button
+          type="button"
+          onClick={onToggle}
+          aria-expanded={isOpen}
+          className="flex-1 min-w-0 flex items-center justify-between gap-2 text-left"
+        >
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              {icon}
+              <h3 className="text-sm font-bold truncate">{title}</h3>
+              {badge}
+            </div>
+            {subtitle && !isOpen && (
+              <p className="text-[11px] text-[var(--text-muted)] truncate mt-0.5">{subtitle}</p>
+            )}
+          </div>
+          {isOpen ? (
+            <ChevronUp className="h-4 w-4 text-[var(--text-muted)] shrink-0" />
+          ) : (
+            <ChevronDown className="h-4 w-4 text-[var(--text-muted)] shrink-0" />
+          )}
+        </button>
+        {rightAction && <div className="shrink-0">{rightAction}</div>}
+      </div>
+      {isOpen && <div className="space-y-3">{children}</div>}
+    </section>
+  );
+}
 
 export function SettingsView({
   settings,
@@ -136,6 +205,19 @@ export function SettingsView({
 }: Props) {
   const notifPermission = getNotificationPermission();
   const swipeConfig = resolveLineupSwipeConfig(settings);
+  const selectedStatIds = resolveProgressStatCards(settings.progressStatCards);
+
+  const [activeCategory, setActiveCategory] = useState<SettingsCategory>('all');
+  const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({
+    equipment: true,
+    protocol: true,
+    custom_exercises: true,
+    runner: true,
+    strava: true,
+    coach: true,
+    cloud: true,
+  });
+
   const [authMode, setAuthMode] = useState<'signin' | 'signup' | 'reset'>('signin');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -158,6 +240,60 @@ export function SettingsView({
   const [intervalsAthleteIdInput, setIntervalsAthleteIdInput] = useState('');
   const [intervalsBusy, setIntervalsBusy] = useState(false);
   const [intervalsFeedback, setIntervalsFeedback] = useState<string | null>(null);
+
+  const isSectionOpen = (id: string, forceOpen = false): boolean => {
+    if (forceOpen) return true;
+    if (activeCategory !== 'all') {
+      return collapsedSections[id] === false || !(id in collapsedSections)
+        ? true
+        : !collapsedSections[id];
+    }
+    return !collapsedSections[id];
+  };
+
+  const toggleSection = (id: string) => {
+    setCollapsedSections((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
+
+  const selectCategory = (cat: SettingsCategory) => {
+    setActiveCategory(cat);
+    if (cat === 'training') {
+      setCollapsedSections((prev) => ({
+        ...prev,
+        split: false,
+        equipment: false,
+        protocol: false,
+        custom_exercises: false,
+      }));
+    } else if (cat === 'integrations') {
+      setCollapsedSections((prev) => ({
+        ...prev,
+        runner: false,
+        strava: false,
+        coach: false,
+        cloud: false,
+      }));
+    } else if (cat === 'preferences') {
+      setCollapsedSections((prev) => ({
+        ...prev,
+        display_dashboard: false,
+        workout_experience: false,
+      }));
+    }
+  };
+
+  const handleToggleStatCard = (statId: ProgressStatId) => {
+    if (selectedStatIds.includes(statId)) {
+      if (selectedStatIds.length <= 1) return;
+      const replacement = PROGRESS_STAT_ORDER.find((id) => !selectedStatIds.includes(id));
+      if (!replacement) return;
+      onUpdateSettings({
+        progressStatCards: selectedStatIds.map((id) => (id === statId ? replacement : id)),
+      });
+      return;
+    }
+    onUpdateSettings({ progressStatCards: [...selectedStatIds.slice(1), statId] });
+  };
 
   const handleToggleRunnerFeatures = (enabled: boolean) => {
     if (enabled) {
@@ -198,7 +334,9 @@ export function SettingsView({
         const redirectTo = `${window.location.origin}${window.location.pathname}`;
         const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo });
         if (error) throw error;
-        setAuthMessage('Password reset email sent! Open the link on this device to set a new password.');
+        setAuthMessage(
+          'Password reset email sent! Open the link on this device to set a new password.'
+        );
       } else if (authMode === 'signup') {
         const { data, error } = await sb.auth.signUp({ email, password });
         if (error) throw error;
@@ -239,660 +377,856 @@ export function SettingsView({
     }
   };
 
+  const showPrefs = activeCategory === 'all' || activeCategory === 'preferences';
+  const showTraining = activeCategory === 'all' || activeCategory === 'training';
+  const showIntegrations = activeCategory === 'all' || activeCategory === 'integrations';
+
   return (
-    <div className="space-y-5 pb-28">
+    <div className="space-y-4 pb-28">
       <div>
-        <h2 className="text-xl font-bold">Settings & Protocol</h2>
+        <h2 className="text-xl font-bold">Settings &amp; Customization</h2>
         <p className="text-xs text-[var(--text-secondary)]">
-          Splits, gym equipment, custom lifts, training defaults & cloud sync
+          Everyday preferences up top, training protocol in the middle &amp; integrations below
         </p>
       </div>
 
-      {/* Cloud Sync & Auth Card */}
-      <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 space-y-3">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            {userEmail && syncStatus !== 'offline' ? (
-              <Cloud className="h-4 w-4 text-[var(--emerald)]" />
-            ) : (
-              <CloudOff className="h-4 w-4 text-[var(--text-muted)]" />
-            )}
-            <h3 className="text-sm font-bold">Supabase Cloud Sync</h3>
-          </div>
-          <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[var(--bg-surface)] text-[var(--text-secondary)]">
-            {syncStatus === 'syncing'
-              ? 'Syncing...'
-              : syncStatus === 'offline'
-              ? `Offline (${pendingSyncCount} queued)`
-              : userEmail
-              ? pendingSyncCount > 0
-                ? `${pendingSyncCount} pending`
-                : 'Synced'
-              : 'Local only'}
-          </span>
-        </div>
+      {/* Category Filter Pills */}
+      <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+        {CATEGORY_TABS.map((tab) => {
+          const active = activeCategory === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => selectCategory(tab.id)}
+              className={`px-3 py-1.5 rounded-full text-xs font-semibold shrink-0 border transition ${
+                active
+                  ? 'bg-[var(--accent)] border-[var(--accent)] text-white'
+                  : 'bg-[var(--bg-card)] border-[var(--border-subtle)] text-[var(--text-secondary)]'
+              }`}
+            >
+              {tab.label}
+            </button>
+          );
+        })}
+      </div>
 
-        {!isSupabaseConfigured ? (
-          <p className="text-xs text-[var(--text-secondary)]">
-            Running in local-only mode. Add `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`
-            to enable cloud backup.
-          </p>
-        ) : userEmail ? (
-          <div className="space-y-3">
-            <div className="rounded-xl bg-[var(--bg-surface)] p-3 flex items-center justify-between gap-2">
-              <div className="min-w-0">
-                <div className="text-xs font-semibold truncate flex items-center gap-1.5">
-                  <CheckCircle2 className="h-3.5 w-3.5 text-[var(--emerald)] shrink-0" />
-                  {userEmail}
-                </div>
-                <div className="text-[11px] text-[var(--text-muted)] mt-0.5">
-                  {lastSyncedAt
-                    ? `Last synced ${new Date(lastSyncedAt).toLocaleTimeString([], {
-                        hour: 'numeric',
-                        minute: '2-digit',
-                      })}`
-                    : 'Ready to sync'}
-                </div>
+      {/* ================= PREFERENCES & QOL (TOP) ================= */}
+      {showPrefs && (
+        <div className="space-y-3">
+          {activeCategory === 'all' && (
+            <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)] px-1">
+              Preferences &amp; Quality of Life
+            </div>
+          )}
+
+          <SettingsCard
+            title="Display & Dashboard"
+            subtitle={`${settings.theme === 'dark' ? 'Dark' : 'Light'} · ${settings.units.toUpperCase()} · Goal ${
+              settings.weeklySessionGoal ?? 3
+            }/wk`}
+            icon={<SlidersHorizontal className="h-4 w-4 text-[var(--accent)]" />}
+            isOpen={isSectionOpen('display_dashboard')}
+            onToggle={() => toggleSection('display_dashboard')}
+          >
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() =>
+                  onUpdateSettings({ theme: settings.theme === 'dark' ? 'light' : 'dark' })
+                }
+                className="h-11 rounded-xl bg-[var(--bg-surface)] text-xs font-semibold flex items-center justify-center gap-2"
+              >
+                {settings.theme === 'dark' ? (
+                  <>
+                    <Moon className="h-4 w-4 text-[var(--accent)]" />
+                    Dark Gym Mode
+                  </>
+                ) : (
+                  <>
+                    <Sun className="h-4 w-4 text-[var(--amber)]" />
+                    Light Mode
+                  </>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() =>
+                  onUpdateSettings({
+                    units: settings.units === 'lbs' ? 'kg' : 'lbs',
+                    barbellWeight: settings.units === 'lbs' ? 20 : 45,
+                    maxDumbbellWeight: settings.units === 'lbs' ? 36 : 80,
+                  })
+                }
+                className="h-11 rounded-xl bg-[var(--bg-surface)] text-xs font-semibold tabular-nums"
+              >
+                Units: {settings.units.toUpperCase()} ({settings.units === 'lbs' ? '45lb' : '20kg'}{' '}
+                bar)
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1 text-xs">
+              <label className="space-y-1">
+                <span className="text-[11px] text-[var(--text-secondary)] block">
+                  Weekly Goal (sessions)
+                </span>
+                <select
+                  value={settings.weeklySessionGoal ?? 3}
+                  onChange={(e) =>
+                    onUpdateSettings({ weeklySessionGoal: Number(e.target.value) || 3 })
+                  }
+                  className="w-full h-9 px-2.5 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)] font-semibold"
+                >
+                  {[2, 3, 4, 5, 6, 7].map((goal) => (
+                    <option key={goal} value={goal}>
+                      {goal} / week
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="space-y-1">
+                <span className="text-[11px] text-[var(--text-secondary)] block">
+                  Train Readiness Default
+                </span>
+                <select
+                  value={settings.defaultReadinessView ?? 'bars'}
+                  onChange={(e) =>
+                    onUpdateSettings({
+                      defaultReadinessView: e.target.value as 'bars' | 'map',
+                    })
+                  }
+                  className="w-full h-9 px-2.5 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)] font-semibold"
+                >
+                  <option value="bars">Muscle Bars</option>
+                  <option value="map">Muscle Map</option>
+                </select>
+              </label>
+
+              <label className="space-y-1">
+                <span className="text-[11px] text-[var(--text-secondary)] block">
+                  Consistency Grid
+                </span>
+                <select
+                  value={settings.defaultConsistencyWeeks ?? 8}
+                  onChange={(e) =>
+                    onUpdateSettings({
+                      defaultConsistencyWeeks: Number(e.target.value) === 16 ? 16 : 8,
+                    })
+                  }
+                  className="w-full h-9 px-2.5 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)] font-semibold"
+                >
+                  <option value={8}>Recent 8 Weeks</option>
+                  <option value={16}>All 16 Weeks</option>
+                </select>
+              </label>
+            </div>
+
+            <div className="space-y-1.5 pt-2 border-t border-[var(--border-subtle)] text-xs">
+              <div className="flex items-center justify-between">
+                <span className="font-semibold">Progress Dashboard Cards (pick 3)</span>
+                <span className="text-[11px] text-[var(--text-muted)]">3 active</span>
               </div>
-              <div className="flex items-center gap-1.5 shrink-0">
-                <button
-                  onClick={onTriggerSync}
-                  className="h-9 px-3 rounded-xl bg-[var(--bg-card)] border border-[var(--border-subtle)] text-xs font-semibold flex items-center gap-1"
-                >
-                  <RefreshCw className="h-3.5 w-3.5" />
-                  Sync
-                </button>
-                <button
-                  onClick={onSignOut}
-                  className="h-9 w-9 rounded-xl bg-[var(--bg-card)] border border-[var(--border-subtle)] flex items-center justify-center text-[var(--text-secondary)]"
-                  aria-label="Sign out"
-                  title="Sign out and clear local cache"
-                >
-                  <LogOut className="h-3.5 w-3.5" />
-                </button>
+              <div className="flex flex-wrap gap-1.5">
+                {PROGRESS_STAT_ORDER.map((id) => {
+                  const active = selectedStatIds.includes(id);
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => handleToggleStatCard(id)}
+                      className={`px-2.5 py-1 rounded-lg font-semibold border transition ${
+                        active
+                          ? 'bg-[var(--accent)] border-[var(--accent)] text-white'
+                          : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-secondary)]'
+                      }`}
+                    >
+                      {PROGRESS_STAT_META[id].shortLabel}
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
-            {passwordRecoveryMode && (
-              <form
-                onSubmit={handlePasswordUpdate}
-                className="rounded-xl border border-[var(--accent)]/40 bg-[var(--accent-soft)] p-3 space-y-2"
+            <div className="grid grid-cols-2 gap-2.5 pt-2 border-t border-[var(--border-subtle)]">
+              <button
+                type="button"
+                onClick={() =>
+                  downloadFile(
+                    `foundry-backup-${new Date().toISOString().slice(0, 10)}.json`,
+                    JSON.stringify({ settings, workouts, customExercises }, null, 2),
+                    'application/json'
+                  )
+                }
+                className="h-9 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs font-semibold flex items-center justify-center gap-1.5"
               >
-                <div className="flex items-center justify-between text-xs font-semibold">
-                  <span>Set a new password</span>
-                  <button
-                    type="button"
-                    onClick={onDismissPasswordRecovery}
-                    className="text-[var(--text-muted)] underline"
-                  >
-                    Cancel
-                  </button>
+                <Download className="h-3.5 w-3.5" />
+                Export JSON
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  downloadFile(
+                    `foundry-workouts-${new Date().toISOString().slice(0, 10)}.csv`,
+                    workoutsToCsv(workouts, customExercises),
+                    'text/csv'
+                  )
+                }
+                className="h-9 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs font-semibold flex items-center justify-center gap-1.5"
+              >
+                <Download className="h-3.5 w-3.5" />
+                Export CSV
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={onOpenWhatsNew}
+              className="w-full h-9 rounded-xl bg-[var(--bg-surface)] text-xs font-semibold flex items-center justify-center gap-1.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+            >
+              <Sparkles className="h-3.5 w-3.5 text-[var(--accent)]" />
+              What&apos;s New (v{LATEST_RELEASE.version})
+            </button>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <a
+                href="./privacy.html"
+                target="_blank"
+                rel="noreferrer"
+                className="h-9 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center justify-center gap-1.5"
+              >
+                <ShieldCheck className="h-3.5 w-3.5 text-[var(--emerald)]" />
+                Privacy Policy
+              </a>
+              <a
+                href="./support.html"
+                target="_blank"
+                rel="noreferrer"
+                className="h-9 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center justify-center gap-1.5"
+              >
+                <ExternalLink className="h-3.5 w-3.5 text-[var(--accent)]" />
+                Help &amp; Support
+              </a>
+            </div>
+          </SettingsCard>
+
+          <SettingsCard
+            title="Workout Experience & Swipes"
+            subtitle="Auto-minimize lifts, rest timer, awake screen & swipe controls"
+            isOpen={isSectionOpen('workout_experience')}
+            onToggle={() => toggleSection('workout_experience')}
+          >
+            <div className="space-y-2.5 text-xs">
+              <label className="flex items-center justify-between gap-3 cursor-pointer">
+                <div>
+                  <div className="font-medium">Auto-minimize completed lifts</div>
+                  <div className="text-[11px] text-[var(--text-muted)]">
+                    Collapse finished exercises and focus the next lift during workouts
+                  </div>
                 </div>
                 <input
-                  type="password"
-                  required
-                  minLength={6}
-                  value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
-                  placeholder="New password (6+ chars)"
-                  className="w-full h-9 px-3 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] text-xs"
+                  type="checkbox"
+                  checked={settings.autoMinimizeCompletedLifts ?? true}
+                  onChange={(e) =>
+                    onUpdateSettings({ autoMinimizeCompletedLifts: e.target.checked })
+                  }
+                  className="h-4 w-4 shrink-0 accent-[var(--accent)]"
                 />
-                <button
-                  type="submit"
-                  disabled={authBusy}
-                  className="w-full h-9 rounded-lg bg-[var(--accent)] text-white text-xs font-bold"
-                >
-                  Update Password
-                </button>
-              </form>
-            )}
-            {authMessage && <p className="text-xs text-[var(--emerald)]">{authMessage}</p>}
+              </label>
 
-            <div className="pt-2 border-t border-[var(--border-subtle)]">
-              {!confirmDeleteAcct ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setConfirmDeleteAcct(true);
-                    setDeleteConfirmText('');
-                    setDeleteErr(null);
-                  }}
-                  className="text-[11px] font-semibold text-red-500 hover:underline flex items-center gap-1"
-                >
-                  <Trash2 className="h-3 w-3" />
-                  Delete Account & All Data
-                </button>
-              ) : (
-                <div className="rounded-xl border border-red-500/35 bg-red-500/10 p-3 space-y-2 text-xs">
-                  <div className="font-bold text-red-500">
-                    Permanently delete your account?
+              <label className="flex items-center justify-between gap-3 cursor-pointer">
+                <div>
+                  <div className="font-medium">Auto-start rest timer on set check</div>
+                  <div className="text-[11px] text-[var(--text-muted)]">
+                    Automatically start countdown when completing working sets
                   </div>
-                  <p className="text-[11px] text-[var(--text-secondary)]">
-                    This permanently deletes your cloud backups, workouts, settings, and Strava
-                    link. Type <span className="font-bold">DELETE</span> to confirm.
-                  </p>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={settings.autoStartRestTimer ?? true}
+                  onChange={(e) =>
+                    onUpdateSettings({ autoStartRestTimer: e.target.checked })
+                  }
+                  className="h-4 w-4 shrink-0 accent-[var(--accent)]"
+                />
+              </label>
+
+              <label className="flex items-center justify-between cursor-pointer">
+                <span>Keep screen awake during active workouts</span>
+                <input
+                  type="checkbox"
+                  checked={settings.keepScreenAwake}
+                  onChange={(e) => onUpdateSettings({ keepScreenAwake: e.target.checked })}
+                  className="h-4 w-4 accent-[var(--accent)]"
+                />
+              </label>
+
+              <div className="space-y-1.5">
+                <label className="flex items-center justify-between cursor-pointer">
+                  <div>
+                    <div>Show timer &amp; workout on lock screen</div>
+                    <div className="text-[11px] text-[var(--text-muted)]">
+                      {!isNotificationSupported()
+                        ? 'Not supported on this browser'
+                        : notifPermission === 'denied'
+                        ? 'Blocked in browser site settings — allow Notifications to enable'
+                        : 'Persistent rest countdown (+30s / Skip) & rest-done alert'}
+                    </div>
+                  </div>
                   <input
-                    type="text"
-                    value={deleteConfirmText}
-                    onChange={(e) => setDeleteConfirmText(e.target.value)}
-                    placeholder="Type DELETE"
-                    className="w-full h-9 px-3 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] text-xs font-semibold"
+                    type="checkbox"
+                    disabled={!isNotificationSupported()}
+                    checked={settings.lockScreenNotifications && notifPermission === 'granted'}
+                    onChange={() => onToggleLockScreenNotifications()}
+                    className="h-4 w-4 accent-[var(--accent)]"
                   />
-                  {deleteErr && <p className="text-[11px] text-red-500">{deleteErr}</p>}
-                  <div className="flex gap-2">
-                    <button
-                      type="button"
-                      disabled={deleteBusy}
-                      onClick={() => {
-                        setConfirmDeleteAcct(false);
-                        setDeleteConfirmText('');
-                        setDeleteErr(null);
-                      }}
-                      className="flex-1 h-9 rounded-lg bg-[var(--bg-surface)] font-semibold"
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      type="button"
-                      disabled={deleteBusy || deleteConfirmText.trim() !== 'DELETE'}
-                      onClick={async () => {
-                        setDeleteBusy(true);
-                        setDeleteErr(null);
-                        try {
-                          await onDeleteAccount();
-                          setConfirmDeleteAcct(false);
-                          setDeleteConfirmText('');
-                        } catch (err) {
-                          setDeleteErr(
-                            err instanceof Error ? err.message : 'Account deletion failed'
-                          );
-                        } finally {
-                          setDeleteBusy(false);
-                        }
-                      }}
-                      className="flex-1 h-9 rounded-lg bg-red-600 text-white font-bold disabled:opacity-45"
-                    >
-                      {deleteBusy ? 'Deleting...' : 'Permanently Delete'}
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
-        ) : (
-          <form onSubmit={handleAuthSubmit} className="space-y-2.5">
-            <p className="text-xs text-[var(--text-secondary)]">
-              Sign in once per device to back up & sync workouts across your phone and computer.
-            </p>
-            <div className="flex rounded-xl bg-[var(--bg-surface)] p-1 text-xs font-semibold">
-              <button
-                type="button"
-                onClick={() => {
-                  setAuthMode('signin');
-                  setAuthMessage(null);
-                }}
-                className={`flex-1 py-1.5 rounded-lg ${
-                  authMode === 'signin' ? 'bg-[var(--bg-card)] shadow-xs' : 'text-[var(--text-secondary)]'
-                }`}
-              >
-                Sign In
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setAuthMode('signup');
-                  setAuthMessage(null);
-                }}
-                className={`flex-1 py-1.5 rounded-lg ${
-                  authMode === 'signup' ? 'bg-[var(--bg-card)] shadow-xs' : 'text-[var(--text-secondary)]'
-                }`}
-              >
-                Create Account
-              </button>
-            </div>
-            <input
-              type="email"
-              required
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="you@example.com"
-              className="w-full h-10 px-3 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)] text-sm"
-            />
-            {authMode !== 'reset' && (
-              <input
-                type="password"
-                required
-                minLength={6}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="Password (6+ chars)"
-                className="w-full h-10 px-3 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)] text-sm"
-              />
-            )}
-            {authMessage && <p className="text-xs text-[var(--amber)]">{authMessage}</p>}
-            <button
-              type="submit"
-              disabled={authBusy}
-              className="w-full h-10 rounded-xl bg-[var(--accent)] text-white text-xs font-bold disabled:opacity-60"
-            >
-              {authBusy
-                ? 'Working...'
-                : authMode === 'reset'
-                ? 'Send Password Reset Email'
-                : authMode === 'signup'
-                ? 'Create Sync Account'
-                : 'Sign In & Sync'}
-            </button>
-            <div className="text-center">
-              {authMode === 'reset' ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAuthMode('signin');
-                    setAuthMessage(null);
-                  }}
-                  className="text-[11px] text-[var(--text-secondary)] underline"
-                >
-                  Back to Sign In
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAuthMode('reset');
-                    setAuthMessage(null);
-                  }}
-                  className="text-[11px] text-[var(--text-secondary)] underline"
-                >
-                  Forgot password?
-                </button>
-              )}
-            </div>
-          </form>
-        )}
-      </section>
-
-      {/* Strava Two-Way Integration */}
-      <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 space-y-3">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <Activity className="h-4 w-4 text-[#FC4C02]" />
-            <h3 className="text-sm font-bold">Strava Integration</h3>
-          </div>
-          <span
-            className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${
-              stravaStatus.connected
-                ? 'bg-[#FC4C02]/15 text-[#FC4C02]'
-                : 'bg-[var(--bg-surface)] text-[var(--text-secondary)]'
-            }`}
-          >
-            {stravaStatus.connected ? 'Connected' : 'Not connected'}
-          </span>
-        </div>
-
-        {!userEmail ? (
-          <p className="text-xs text-[var(--text-secondary)]">
-            Sign in to Supabase Cloud Sync above first to connect your Strava account.
-          </p>
-        ) : stravaStatus.connected ? (
-          <div className="space-y-3">
-            <div className="rounded-xl bg-[var(--bg-surface)] p-3 flex items-center justify-between gap-2">
-              <div className="min-w-0">
-                <div className="text-xs font-semibold truncate">
-                  {stravaStatus.athleteName ?? 'Strava Athlete'}
-                </div>
-                <div className="text-[11px] text-[var(--text-muted)]">
-                  {settings.runnerFeaturesEnabled
-                    ? `${stravaRunsCount} recent run${stravaRunsCount === 1 ? '' : 's'} loaded (7d)`
-                    : 'Ready to upload finished strength & mobility sessions'}
-                </div>
-              </div>
-              <div className="flex items-center gap-1.5 shrink-0">
-                {settings.runnerFeaturesEnabled && (
+                </label>
+                {settings.lockScreenNotifications && notifPermission === 'granted' && (
                   <button
-                    disabled={stravaBusy}
-                    onClick={async () => {
-                      setStravaBusy(true);
-                      setStravaErr(null);
-                      try {
-                        await onRefreshStravaRuns();
-                      } catch (e) {
-                        setStravaErr(e instanceof Error ? e.message : 'Run sync failed');
-                      } finally {
-                        setStravaBusy(false);
-                      }
-                    }}
-                    className="h-9 px-2.5 rounded-xl bg-[var(--bg-card)] border border-[var(--border-subtle)] text-xs font-semibold flex items-center gap-1"
+                    type="button"
+                    onClick={() => sendTestLockScreenNotification()}
+                    className="px-2.5 py-1 rounded-lg bg-[var(--bg-surface)] text-[11px] font-semibold text-[var(--accent)]"
                   >
-                    <RefreshCw className={`h-3.5 w-3.5 ${stravaBusy ? 'animate-spin' : ''}`} />
-                    Sync Runs
+                    Send Test Lock-Screen Notification
                   </button>
                 )}
+              </div>
+
+              <label className="flex items-center justify-between cursor-pointer">
+                <span>Rest timer audio chime</span>
+                <input
+                  type="checkbox"
+                  checked={settings.soundEnabled}
+                  onChange={(e) => onUpdateSettings({ soundEnabled: e.target.checked })}
+                  className="h-4 w-4 accent-[var(--accent)]"
+                />
+              </label>
+            </div>
+
+            <div className="space-y-2 pt-3 border-t border-[var(--border-subtle)] text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <div className="font-semibold">Today’s Lineup Swipe Actions</div>
+                  <div className="text-[11px] text-[var(--text-muted)]">
+                    Customize left &amp; right swipes on workout cards in Train
+                  </div>
+                </div>
                 <button
-                  disabled={stravaBusy}
-                  onClick={async () => {
-                    setStravaBusy(true);
-                    setStravaErr(null);
-                    try {
-                      await onDisconnectStrava();
-                    } catch (e) {
-                      setStravaErr(e instanceof Error ? e.message : 'Disconnect failed');
-                    } finally {
-                      setStravaBusy(false);
-                    }
-                  }}
-                  className="h-9 px-2.5 rounded-xl bg-[var(--bg-card)] border border-[var(--border-subtle)] text-xs text-[var(--text-secondary)]"
+                  type="button"
+                  onClick={() =>
+                    onUpdateSettings({
+                      lineupSwipeLeftAction: swipeConfig.right,
+                      lineupSwipeRightAction: swipeConfig.left,
+                    })
+                  }
+                  className="px-2.5 py-1 rounded-lg bg-[var(--bg-surface)] text-[11px] font-semibold text-[var(--accent)] shrink-0"
                 >
-                  Disconnect
+                  Flip Directions
                 </button>
               </div>
-            </div>
-
-            <label className="flex items-center justify-between text-xs cursor-pointer">
-              <div>
-                <div className="font-medium">Auto-post finished lifts to Strava</div>
-                <div className="text-[11px] text-[var(--text-muted)]">
-                  Leave off if your GPS watch already uploads strength sessions
-                </div>
+              <div className="grid grid-cols-2 gap-2.5">
+                <label className="block space-y-1">
+                  <span className="text-[11px] text-[var(--text-secondary)]">Swipe Left</span>
+                  <select
+                    value={swipeConfig.left}
+                    onChange={(e) =>
+                      onUpdateSettings({
+                        lineupSwipeLeftAction: e.target.value as LineupSwipeAction,
+                      })
+                    }
+                    className="w-full h-9 px-2.5 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)] font-semibold"
+                  >
+                    {LINEUP_SWIPE_OPTIONS.map((opt) => (
+                      <option key={opt.id} value={opt.id}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="block space-y-1">
+                  <span className="text-[11px] text-[var(--text-secondary)]">Swipe Right</span>
+                  <select
+                    value={swipeConfig.right}
+                    onChange={(e) =>
+                      onUpdateSettings({
+                        lineupSwipeRightAction: e.target.value as LineupSwipeAction,
+                      })
+                    }
+                    className="w-full h-9 px-2.5 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)] font-semibold"
+                  >
+                    {LINEUP_SWIPE_OPTIONS.map((opt) => (
+                      <option key={opt.id} value={opt.id}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
               </div>
-              <input
-                type="checkbox"
-                checked={settings.stravaAutoPost}
-                onChange={(e) => onUpdateSettings({ stravaAutoPost: e.target.checked })}
-                className="h-4 w-4 accent-[#FC4C02]"
-              />
-            </label>
-          </div>
-        ) : (
-          <div className="space-y-2.5">
-            <p className="text-xs text-[var(--text-secondary)]">
-              {settings.runnerFeaturesEnabled
-                ? 'Push completed lifts to Strava with full sets & PRs, and pull your runs to adjust leg readiness.'
-                : 'Push completed lifts and mobility sessions to Strava with full sets, reps, weights & PRs.'}
-            </p>
-            <button
-              disabled={stravaBusy}
-              onClick={async () => {
-                setStravaBusy(true);
-                setStravaErr(null);
-                try {
-                  await onConnectStrava();
-                } catch (e) {
-                  setStravaErr(e instanceof Error ? e.message : 'Strava connect failed');
-                  setStravaBusy(false);
-                }
-              }}
-              className="w-full h-10 rounded-xl bg-[#FC4C02] text-white text-xs font-bold flex items-center justify-center gap-2 disabled:opacity-60"
-            >
-              <svg viewBox="0 0 24 24" className="h-3.5 w-3.5 fill-current" aria-hidden="true">
-                <path d="M15.387 17.944l-2.089-4.116h-3.065L15.387 24l5.15-10.172h-3.066m-7.008-5.599l2.836 5.598h4.172L10.463 0l-7 13.828h4.169" />
-              </svg>
-              <span>{stravaBusy ? 'Connecting...' : 'Connect with Strava'}</span>
-            </button>
-          </div>
-        )}
-
-        <div className="pt-1 flex items-center justify-end text-[10px] font-semibold tracking-wide text-[#FC4C02]">
-          Powered by Strava
+            </div>
+          </SettingsCard>
         </div>
+      )}
 
-        {stravaErr && <p className="text-xs text-[var(--amber)]">{stravaErr}</p>}
-      </section>
+      {/* ================= TRAINING PROTOCOL & GEAR ================= */}
+      {showTraining && (
+        <div className="space-y-3">
+          {activeCategory === 'all' && (
+            <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)] px-1 pt-1">
+              Training Split, Equipment &amp; Protocol
+            </div>
+          )}
 
-      {/* Optional Runner & Marathon Tools */}
-      <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 space-y-3">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <Footprints className="h-4 w-4 text-[var(--accent)]" />
-            <h3 className="text-sm font-bold">Runner Features</h3>
-          </div>
-          <span
-            className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${
-              settings.runnerFeaturesEnabled
-                ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
-                : 'bg-[var(--bg-surface)] text-[var(--text-secondary)]'
-            }`}
+          <SettingsCard
+            title="Training Split"
+            subtitle={SPLITS[settings.activeSplit].name}
+            isOpen={isSectionOpen('split')}
+            onToggle={() => toggleSection('split')}
           >
-            {settings.runnerFeaturesEnabled ? 'Active' : 'Off'}
-          </span>
-        </div>
-
-        <label className="flex items-center justify-between gap-3 text-xs cursor-pointer">
-          <div>
-            <div className="font-medium">Enable runner &amp; marathon tools</div>
-            <div className="text-[11px] text-[var(--text-muted)]">
-              Adds the Plan calendar tab, Pre-Long-Run mode, Runner split &amp; Strava run recovery.
-            </div>
-          </div>
-          <input
-            type="checkbox"
-            checked={settings.runnerFeaturesEnabled}
-            onChange={(e) => handleToggleRunnerFeatures(e.target.checked)}
-            className="h-4 w-4 shrink-0 accent-[var(--accent)]"
-          />
-        </label>
-
-        {settings.runnerFeaturesEnabled && (
-          <div className="pt-2 border-t border-[var(--border-subtle)] flex items-center justify-between text-xs">
-            <div>
-              <div className="font-medium">Running Distance Unit</div>
-              <div className="text-[11px] text-[var(--text-muted)]">
-                Track interval meters stay selectable per step
-              </div>
-            </div>
-            <div className="flex rounded-xl bg-[var(--bg-surface)] p-1 font-semibold">
-              {(['mi', 'km'] as const).map((ru) => {
-                const current = getEffectiveRunUnit(settings);
+            <div className="space-y-2">
+              {visibleSplits.map((id) => {
+                const sp = SPLITS[id];
+                const active = settings.activeSplit === id;
                 return (
                   <button
-                    key={ru}
+                    key={id}
                     type="button"
-                    onClick={() => onUpdateSettings({ runDistanceUnit: ru })}
-                    className={`px-2.5 py-1 rounded-lg transition ${
-                      current === ru
-                        ? 'bg-[var(--accent)] text-white'
-                        : 'text-[var(--text-secondary)]'
+                    onClick={() =>
+                      onUpdateSettings({
+                        activeSplit: id,
+                        liftsPerWorkout: sp.defaultLifts,
+                      })
+                    }
+                    className={`w-full text-left rounded-xl p-3 border transition ${
+                      active
+                        ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
+                        : 'border-[var(--border-subtle)] bg-[var(--bg-surface)]/60'
                     }`}
                   >
-                    {ru === 'mi' ? 'Miles' : 'km'}
+                    <div className="flex items-center justify-between">
+                      <span className="text-sm font-semibold">{sp.name}</span>
+                      {active && (
+                        <span className="text-[10px] font-bold uppercase text-[var(--accent)]">
+                          Active
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs text-[var(--text-secondary)] mt-0.5">{sp.tagline}</p>
                   </button>
                 );
               })}
             </div>
-          </div>
-        )}
+          </SettingsCard>
 
-        {settings.runnerFeaturesEnabled && userEmail && (
-          <div className="pt-3 border-t border-[var(--border-subtle)] space-y-2.5 text-xs">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-1.5 font-bold">
-                <Watch className="h-3.5 w-3.5 text-[var(--accent)]" />
-                <span>Watch Sync (Intervals.icu)</span>
+          <SettingsCard
+            title="Gym Equipment"
+            subtitle={`${
+              settings.activeGymProfile === 'custom'
+                ? 'Custom'
+                : GYM_PROFILE_PRESETS[settings.activeGymProfile].label
+            } · ${EQUIPMENT_ORDER.filter((k) => settings.equipment[k]).length} items`}
+            isOpen={isSectionOpen('equipment')}
+            onToggle={() => toggleSection('equipment')}
+          >
+            <div className="flex flex-wrap gap-1.5">
+              {(['school', 'commercial', 'home'] as const).map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() => onSelectGymPreset(preset)}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition ${
+                    settings.activeGymProfile === preset
+                      ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
+                      : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
+                  }`}
+                >
+                  {GYM_PROFILE_PRESETS[preset].label}
+                </button>
+              ))}
+            </div>
+
+            <label className="flex items-center justify-between gap-3 rounded-xl bg-[var(--bg-surface)] p-3 text-xs">
+              <div>
+                <div className="font-semibold">
+                  Max Dumbbell Weight ({settings.units} per hand)
+                </div>
+                <div className="text-[var(--text-muted)]">
+                  Per-dumbbell rack cap (weight of one dumbbell, 0 = no cap)
+                </div>
               </div>
+              <input
+                type="number"
+                min={0}
+                step={5}
+                value={settings.maxDumbbellWeight}
+                onChange={(e) =>
+                  onUpdateSettings({
+                    maxDumbbellWeight: Math.max(0, Number(e.target.value) || 0),
+                  })
+                }
+                className="w-20 h-9 px-2 rounded-lg bg-[var(--bg-input)] border border-[var(--border-subtle)] text-center font-bold tabular-nums"
+              />
+            </label>
+
+            <div className="divide-y divide-[var(--border-subtle)]">
+              {EQUIPMENT_ORDER.map((eqKey) => {
+                const enabled = settings.equipment[eqKey];
+                return (
+                  <label
+                    key={eqKey}
+                    className="flex items-center justify-between py-2.5 text-xs cursor-pointer"
+                  >
+                    <span className="font-medium">{EQUIPMENT_LABELS[eqKey]}</span>
+                    <input
+                      type="checkbox"
+                      checked={enabled}
+                      onChange={() => onToggleEquipment(eqKey)}
+                      className="h-4 w-4 accent-[var(--accent)]"
+                    />
+                  </label>
+                );
+              })}
+            </div>
+          </SettingsCard>
+
+          <SettingsCard
+            title="Training Protocol Targets"
+            subtitle={`${settings.liftsPerWorkout} lifts · ${settings.setsPerLift} sets · ${settings.compoundRepMin}–${settings.compoundRepMax} / ${settings.isolationRepMin}–${settings.isolationRepMax} reps`}
+            isOpen={isSectionOpen('protocol')}
+            onToggle={() => toggleSection('protocol')}
+          >
+            <div className="grid grid-cols-2 gap-3 text-xs">
+              <label className="space-y-1">
+                <span className="text-[var(--text-secondary)] block">Lifts / Workout</span>
+                <input
+                  type="number"
+                  min={4}
+                  max={10}
+                  value={settings.liftsPerWorkout}
+                  onChange={(e) =>
+                    onUpdateSettings({
+                      liftsPerWorkout: Math.max(4, Math.min(10, Number(e.target.value) || 6)),
+                    })
+                  }
+                  className="w-full h-10 px-3 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)] font-semibold tabular-nums"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-[var(--text-secondary)] block">Sets / Lift</span>
+                <input
+                  type="number"
+                  min={2}
+                  max={5}
+                  value={settings.setsPerLift}
+                  onChange={(e) =>
+                    onUpdateSettings({
+                      setsPerLift: Math.max(2, Math.min(5, Number(e.target.value) || 3)),
+                    })
+                  }
+                  className="w-full h-10 px-3 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)] font-semibold tabular-nums"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-[var(--text-secondary)] block">Compound Reps</span>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="number"
+                    value={settings.compoundRepMin}
+                    onChange={(e) =>
+                      onUpdateSettings({
+                        compoundRepMin: Math.max(3, Number(e.target.value) || 5),
+                      })
+                    }
+                    className="w-full h-10 px-2 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)] text-center font-semibold tabular-nums"
+                  />
+                  <span>–</span>
+                  <input
+                    type="number"
+                    value={settings.compoundRepMax}
+                    onChange={(e) =>
+                      onUpdateSettings({
+                        compoundRepMax: Math.max(5, Number(e.target.value) || 8),
+                      })
+                    }
+                    className="w-full h-10 px-2 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)] text-center font-semibold tabular-nums"
+                  />
+                </div>
+              </label>
+              <label className="space-y-1">
+                <span className="text-[var(--text-secondary)] block">Isolation Reps</span>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="number"
+                    value={settings.isolationRepMin}
+                    onChange={(e) =>
+                      onUpdateSettings({
+                        isolationRepMin: Math.max(6, Number(e.target.value) || 8),
+                      })
+                    }
+                    className="w-full h-10 px-2 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)] text-center font-semibold tabular-nums"
+                  />
+                  <span>–</span>
+                  <input
+                    type="number"
+                    value={settings.isolationRepMax}
+                    onChange={(e) =>
+                      onUpdateSettings({
+                        isolationRepMax: Math.max(8, Number(e.target.value) || 12),
+                      })
+                    }
+                    className="w-full h-10 px-2 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)] text-center font-semibold tabular-nums"
+                  />
+                </div>
+              </label>
+              <label className="space-y-1">
+                <span className="text-[var(--text-secondary)] block">Compound Rest (sec)</span>
+                <input
+                  type="number"
+                  step={15}
+                  value={settings.compoundRestSec}
+                  onChange={(e) =>
+                    onUpdateSettings({
+                      compoundRestSec: Math.max(30, Number(e.target.value) || 150),
+                    })
+                  }
+                  className="w-full h-10 px-3 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)] font-semibold tabular-nums"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-[var(--text-secondary)] block">Isolation Rest (sec)</span>
+                <input
+                  type="number"
+                  step={15}
+                  value={settings.isolationRestSec}
+                  onChange={(e) =>
+                    onUpdateSettings({
+                      isolationRestSec: Math.max(30, Number(e.target.value) || 75),
+                    })
+                  }
+                  className="w-full h-10 px-3 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)] font-semibold tabular-nums"
+                />
+              </label>
+            </div>
+
+            <div className="space-y-2.5 pt-2 border-t border-[var(--border-subtle)] text-xs">
+              <label className="flex items-center justify-between cursor-pointer">
+                <span>Auto-generate warmup sets on compound opener</span>
+                <input
+                  type="checkbox"
+                  checked={settings.autoWarmups}
+                  onChange={(e) => onUpdateSettings({ autoWarmups: e.target.checked })}
+                  className="h-4 w-4 accent-[var(--accent)]"
+                />
+              </label>
+              <label className="flex items-center justify-between cursor-pointer">
+                <span>Auto-pair trailing isolation exercises as supersets</span>
+                <input
+                  type="checkbox"
+                  checked={settings.autoSupersets}
+                  onChange={(e) => onUpdateSettings({ autoSupersets: e.target.checked })}
+                  className="h-4 w-4 accent-[var(--accent)]"
+                />
+              </label>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setShowEstimator(true)}
+              className="w-full h-10 rounded-xl bg-[var(--bg-surface)] text-xs font-semibold flex items-center justify-between px-3 text-[var(--text-primary)]"
+            >
+              <span className="flex items-center gap-2">
+                <Calculator className="h-3.5 w-3.5 text-[var(--accent)]" />
+                Estimate Starting Weights
+              </span>
+              <span className="text-[11px] font-medium text-[var(--emerald)]">
+                {settings.startingWeights ? 'Custom estimates active' : 'Default'}
+              </span>
+            </button>
+          </SettingsCard>
+
+          <SettingsCard
+            title="Custom Exercises"
+            subtitle={`${customExercises.length} custom lift${
+              customExercises.length === 1 ? '' : 's'
+            }`}
+            rightAction={
+              <button
+                type="button"
+                onClick={() => setEditingCustomEx('new')}
+                className="h-8 px-2.5 rounded-xl bg-[var(--accent)] text-white text-xs font-semibold flex items-center gap-1"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                New
+              </button>
+            }
+            isOpen={isSectionOpen('custom_exercises')}
+            onToggle={() => toggleSection('custom_exercises')}
+          >
+            {customExercises.length === 0 ? (
+              <div className="rounded-xl bg-[var(--bg-surface)] p-3 text-xs text-[var(--text-secondary)] text-center">
+                No custom exercises yet.
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {customExercises.map((ex) => (
+                  <div
+                    key={ex.id}
+                    className="rounded-xl bg-[var(--bg-surface)] px-3 py-2.5 flex items-center justify-between gap-2"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold truncate">{ex.name}</div>
+                      <div className="text-[11px] text-[var(--text-muted)]">
+                        {ex.category} · {ex.primaryMuscles.map((m) => MUSCLE_LABELS[m]).join(', ')}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setEditingCustomEx(ex)}
+                        className="h-8 w-8 rounded-lg bg-[var(--bg-card)] flex items-center justify-center text-[var(--text-secondary)]"
+                        aria-label="Edit custom exercise"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onDeleteCustomExercise(ex.id)}
+                        className="h-8 w-8 rounded-lg bg-[var(--bg-card)] flex items-center justify-center text-[var(--text-muted)] hover:text-red-400"
+                        aria-label="Delete custom exercise"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </SettingsCard>
+        </div>
+      )}
+
+      {/* ================= INTEGRATIONS & CLOUD (BOTTOM) ================= */}
+      {showIntegrations && (
+        <div className="space-y-3">
+          {activeCategory === 'all' && (
+            <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)] px-1 pt-1">
+              Integrations, Runner &amp; Account
+            </div>
+          )}
+
+          <SettingsCard
+            title="Runner Features & Watch Sync"
+            subtitle={
+              settings.runnerFeaturesEnabled
+                ? `Active (${getEffectiveRunUnit(settings)}) · ${
+                    intervalsStatus.connected ? 'Watch sync linked' : 'Watch sync optional'
+                  }`
+                : 'Off'
+            }
+            icon={<Footprints className="h-4 w-4 text-[var(--accent)]" />}
+            badge={
               <span
                 className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${
-                  intervalsStatus.connected
-                    ? 'bg-[var(--emerald-soft)] text-[var(--emerald)]'
+                  settings.runnerFeaturesEnabled
+                    ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
                     : 'bg-[var(--bg-surface)] text-[var(--text-secondary)]'
                 }`}
               >
-                {intervalsStatus.connected ? 'Connected' : 'Optional'}
+                {settings.runnerFeaturesEnabled ? 'Active' : 'Off'}
               </span>
-            </div>
-
-            {intervalsStatus.connected ? (
-              <div className="rounded-xl bg-[var(--bg-surface)] p-2.5 flex items-center justify-between gap-2">
-                <div className="min-w-0">
-                  <div className="font-semibold truncate">
-                    {intervalsStatus.athleteName || 'Intervals.icu Athlete'}
-                  </div>
-                  <div className="text-[11px] text-[var(--text-muted)] truncate">
-                    ID {intervalsStatus.athleteId ?? '0'} · 1-tap Watch push active in Plan
-                  </div>
+            }
+            isOpen={isSectionOpen('runner')}
+            onToggle={() => toggleSection('runner')}
+          >
+            <label className="flex items-center justify-between gap-3 text-xs cursor-pointer">
+              <div>
+                <div className="font-medium">Enable runner &amp; marathon tools</div>
+                <div className="text-[11px] text-[var(--text-muted)]">
+                  Adds the Plan calendar tab, Pre-Long-Run mode, Runner split &amp; Strava run
+                  recovery.
                 </div>
-                <button
-                  type="button"
-                  disabled={intervalsBusy}
-                  onClick={async () => {
-                    setIntervalsBusy(true);
-                    setIntervalsFeedback(null);
-                    try {
-                      await onDisconnectIntervals();
-                      setIntervalsFeedback('Disconnected Intervals.icu watch sync.');
-                    } catch (err) {
-                      setIntervalsFeedback(
-                        err instanceof Error ? err.message : 'Disconnect failed'
-                      );
-                    } finally {
-                      setIntervalsBusy(false);
-                    }
-                  }}
-                  className="h-8 px-2.5 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[11px] text-[var(--text-secondary)]"
-                >
-                  Disconnect
-                </button>
               </div>
-            ) : (
-              <form
-                onSubmit={async (e) => {
-                  e.preventDefault();
-                  if (!intervalsApiKeyInput.trim()) return;
-                  setIntervalsBusy(true);
-                  setIntervalsFeedback(null);
-                  try {
-                    await onConnectIntervals(
-                      intervalsApiKeyInput.trim(),
-                      intervalsAthleteIdInput.trim() || '0'
-                    );
-                    setIntervalsApiKeyInput('');
-                    setIntervalsAthleteIdInput('');
-                    setIntervalsFeedback('Watch Sync connected via Intervals.icu!');
-                  } catch (err) {
-                    setIntervalsFeedback(
-                      err instanceof Error ? err.message : 'Could not verify API key'
-                    );
-                  } finally {
-                    setIntervalsBusy(false);
-                  }
-                }}
-                className="space-y-2"
-              >
-                <p className="text-[11px] text-[var(--text-muted)]">
-                  Push planned workouts straight to Garmin / COROS / Wahoo watches via{' '}
-                  <a
-                    href="https://intervals.icu/settings"
-                    target="_blank"
-                    rel="noreferrer"
-                    className="underline text-[var(--accent)]"
-                  >
-                    Intervals.icu Settings → Developer Settings
-                  </a>
-                  .
-                </p>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
-                  <input
-                    type="password"
-                    required
-                    value={intervalsApiKeyInput}
-                    onChange={(e) => setIntervalsApiKeyInput(e.target.value)}
-                    placeholder="Intervals API Key"
-                    className="sm:col-span-2 h-9 px-2.5 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)] font-mono"
-                  />
-                  <input
-                    type="text"
-                    value={intervalsAthleteIdInput}
-                    onChange={(e) => setIntervalsAthleteIdInput(e.target.value)}
-                    placeholder="Athlete ID (0)"
-                    className="h-9 px-2.5 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)]"
-                  />
+              <input
+                type="checkbox"
+                checked={settings.runnerFeaturesEnabled}
+                onChange={(e) => handleToggleRunnerFeatures(e.target.checked)}
+                className="h-4 w-4 shrink-0 accent-[var(--accent)]"
+              />
+            </label>
+
+            {settings.runnerFeaturesEnabled && (
+              <div className="pt-2 border-t border-[var(--border-subtle)] flex items-center justify-between text-xs">
+                <div>
+                  <div className="font-medium">Running Distance Unit</div>
+                  <div className="text-[11px] text-[var(--text-muted)]">
+                    Track interval meters stay selectable per step
+                  </div>
                 </div>
-                <button
-                  type="submit"
-                  disabled={intervalsBusy || !intervalsApiKeyInput.trim()}
-                  className="w-full h-9 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] font-bold disabled:opacity-45"
-                >
-                  {intervalsBusy ? 'Verifying...' : 'Connect Watch Sync'}
-                </button>
-              </form>
-            )}
-            {intervalsFeedback && (
-              <p className="text-[11px] text-[var(--accent)]">{intervalsFeedback}</p>
-            )}
-          </div>
-        )}
-      </section>
-
-      {/* Coaching & Team Connection */}
-      <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 space-y-3">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <Users className="h-4 w-4 text-[var(--accent)]" />
-            <h3 className="text-sm font-bold">Coaching &amp; Team</h3>
-          </div>
-          {settings.coachModeEnabled && userEmail && (
-            <button
-              type="button"
-              onClick={onOpenCoachWorkspace}
-              className="px-2.5 py-1 rounded-lg bg-[var(--accent)] text-white text-[11px] font-bold"
-            >
-              Open Coach Workspace →
-            </button>
-          )}
-        </div>
-
-        <label className="flex items-center justify-between gap-3 text-xs cursor-pointer">
-          <div>
-            <div className="font-medium">Enable Coach Workspace</div>
-            <div className="text-[11px] text-[var(--text-muted)]">
-              Manage athlete rosters, squads, multi-week hybrid templates &amp; compliance
-            </div>
-          </div>
-          <input
-            type="checkbox"
-            checked={Boolean(settings.coachModeEnabled)}
-            onChange={(e) => onUpdateSettings({ coachModeEnabled: e.target.checked })}
-            className="h-4 w-4 shrink-0 accent-[var(--accent)]"
-          />
-        </label>
-
-        {userEmail && (
-          <div className="pt-2 border-t border-[var(--border-subtle)] space-y-2.5 text-xs">
-            {athleteCoachLinks.length > 0 && (
-              <div className="space-y-1.5">
-                <div className="text-[11px] font-semibold text-[var(--text-secondary)]">
-                  Connected Coaches
+                <div className="flex rounded-xl bg-[var(--bg-surface)] p-1 font-semibold">
+                  {(['mi', 'km'] as const).map((ru) => {
+                    const current = getEffectiveRunUnit(settings);
+                    return (
+                      <button
+                        key={ru}
+                        type="button"
+                        onClick={() => onUpdateSettings({ runDistanceUnit: ru })}
+                        className={`px-2.5 py-1 rounded-lg transition ${
+                          current === ru
+                            ? 'bg-[var(--accent)] text-white'
+                            : 'text-[var(--text-secondary)]'
+                        }`}
+                      >
+                        {ru === 'mi' ? 'Miles' : 'km'}
+                      </button>
+                    );
+                  })}
                 </div>
-                {athleteCoachLinks.map((link) => (
-                  <div
-                    key={link.id}
-                    className="rounded-xl bg-[var(--bg-surface)] px-3 py-2 flex items-center justify-between gap-2"
+              </div>
+            )}
+
+            {settings.runnerFeaturesEnabled && userEmail && (
+              <div className="pt-3 border-t border-[var(--border-subtle)] space-y-2.5 text-xs">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-1.5 font-bold">
+                    <Watch className="h-3.5 w-3.5 text-[var(--accent)]" />
+                    <span>Watch Sync (Intervals.icu)</span>
+                  </div>
+                  <span
+                    className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${
+                      intervalsStatus.connected
+                        ? 'bg-[var(--emerald-soft)] text-[var(--emerald)]'
+                        : 'bg-[var(--bg-surface)] text-[var(--text-secondary)]'
+                    }`}
                   >
+                    {intervalsStatus.connected ? 'Connected' : 'Optional'}
+                  </span>
+                </div>
+
+                {intervalsStatus.connected ? (
+                  <div className="rounded-xl bg-[var(--bg-surface)] p-2.5 flex items-center justify-between gap-2">
                     <div className="min-w-0">
                       <div className="font-semibold truncate">
-                        {link.coachProfile?.displayName || 'Connected Coach'}
+                        {intervalsStatus.athleteName || 'Intervals.icu Athlete'}
                       </div>
-                      {link.coachProfile?.organization && (
-                        <div className="text-[11px] text-[var(--text-muted)] truncate">
-                          {link.coachProfile.organization}
-                        </div>
-                      )}
+                      <div className="text-[11px] text-[var(--text-muted)] truncate">
+                        ID {intervalsStatus.athleteId ?? '0'} · 1-tap Watch push active in Plan
+                      </div>
                     </div>
                     <button
                       type="button"
-                      disabled={coachBusy}
+                      disabled={intervalsBusy}
                       onClick={async () => {
-                        setCoachBusy(true);
-                        setCoachFeedback(null);
+                        setIntervalsBusy(true);
+                        setIntervalsFeedback(null);
                         try {
-                          await revokeCoachLink(link.id);
-                          await onRefreshCoachLinks();
-                          setCoachFeedback('Disconnected from coach.');
+                          await onDisconnectIntervals();
+                          setIntervalsFeedback('Disconnected Intervals.icu watch sync.');
                         } catch (err) {
-                          setCoachFeedback(
+                          setIntervalsFeedback(
                             err instanceof Error ? err.message : 'Disconnect failed'
                           );
                         } finally {
-                          setCoachBusy(false);
+                          setIntervalsBusy(false);
                         }
                       }}
                       className="h-8 px-2.5 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[11px] text-[var(--text-secondary)]"
@@ -900,570 +1234,638 @@ export function SettingsView({
                       Disconnect
                     </button>
                   </div>
-                ))}
+                ) : (
+                  <form
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      if (!intervalsApiKeyInput.trim()) return;
+                      setIntervalsBusy(true);
+                      setIntervalsFeedback(null);
+                      try {
+                        await onConnectIntervals(
+                          intervalsApiKeyInput.trim(),
+                          intervalsAthleteIdInput.trim() || '0'
+                        );
+                        setIntervalsApiKeyInput('');
+                        setIntervalsAthleteIdInput('');
+                        setIntervalsFeedback('Watch Sync connected via Intervals.icu!');
+                      } catch (err) {
+                        setIntervalsFeedback(
+                          err instanceof Error ? err.message : 'Could not verify API key'
+                        );
+                      } finally {
+                        setIntervalsBusy(false);
+                      }
+                    }}
+                    className="space-y-2"
+                  >
+                    <p className="text-[11px] text-[var(--text-muted)]">
+                      Push planned workouts straight to Garmin / COROS / Wahoo watches via{' '}
+                      <a
+                        href="https://intervals.icu/settings"
+                        target="_blank"
+                        rel="noreferrer"
+                        className="underline text-[var(--accent)]"
+                      >
+                        Intervals.icu Settings → Developer Settings
+                      </a>
+                      .
+                    </p>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
+                      <input
+                        type="password"
+                        required
+                        value={intervalsApiKeyInput}
+                        onChange={(e) => setIntervalsApiKeyInput(e.target.value)}
+                        placeholder="Intervals API Key"
+                        className="sm:col-span-2 h-9 px-2.5 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)] font-mono"
+                      />
+                      <input
+                        type="text"
+                        value={intervalsAthleteIdInput}
+                        onChange={(e) => setIntervalsAthleteIdInput(e.target.value)}
+                        placeholder="Athlete ID (0)"
+                        className="h-9 px-2.5 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)]"
+                      />
+                    </div>
+                    <button
+                      type="submit"
+                      disabled={intervalsBusy || !intervalsApiKeyInput.trim()}
+                      className="w-full h-9 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] font-bold disabled:opacity-45"
+                    >
+                      {intervalsBusy ? 'Verifying...' : 'Connect Watch Sync'}
+                    </button>
+                  </form>
+                )}
+                {intervalsFeedback && (
+                  <p className="text-[11px] text-[var(--accent)]">{intervalsFeedback}</p>
+                )}
+              </div>
+            )}
+          </SettingsCard>
+
+          <SettingsCard
+            title="Strava Integration"
+            subtitle={
+              stravaStatus.connected
+                ? stravaStatus.athleteName ?? 'Connected'
+                : 'Two-way sync for runs & strength sessions'
+            }
+            icon={<Activity className="h-4 w-4 text-[#FC4C02]" />}
+            badge={
+              <span
+                className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${
+                  stravaStatus.connected
+                    ? 'bg-[#FC4C02]/15 text-[#FC4C02]'
+                    : 'bg-[var(--bg-surface)] text-[var(--text-secondary)]'
+                }`}
+              >
+                {stravaStatus.connected ? 'Connected' : 'Not connected'}
+              </span>
+            }
+            isOpen={isSectionOpen('strava')}
+            onToggle={() => toggleSection('strava')}
+          >
+            {!userEmail ? (
+              <p className="text-xs text-[var(--text-secondary)]">
+                Sign in to Supabase Cloud Sync below first to connect your Strava account.
+              </p>
+            ) : stravaStatus.connected ? (
+              <div className="space-y-3">
+                <div className="rounded-xl bg-[var(--bg-surface)] p-3 flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold truncate">
+                      {stravaStatus.athleteName ?? 'Strava Athlete'}
+                    </div>
+                    <div className="text-[11px] text-[var(--text-muted)]">
+                      {settings.runnerFeaturesEnabled
+                        ? `${stravaRunsCount} recent run${
+                            stravaRunsCount === 1 ? '' : 's'
+                          } loaded (30d)`
+                        : 'Ready to upload finished strength & mobility sessions'}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {settings.runnerFeaturesEnabled && (
+                      <button
+                        type="button"
+                        disabled={stravaBusy}
+                        onClick={async () => {
+                          setStravaBusy(true);
+                          setStravaErr(null);
+                          try {
+                            await onRefreshStravaRuns();
+                          } catch (e) {
+                            setStravaErr(e instanceof Error ? e.message : 'Run sync failed');
+                          } finally {
+                            setStravaBusy(false);
+                          }
+                        }}
+                        className="h-9 px-2.5 rounded-xl bg-[var(--bg-card)] border border-[var(--border-subtle)] text-xs font-semibold flex items-center gap-1"
+                      >
+                        <RefreshCw
+                          className={`h-3.5 w-3.5 ${stravaBusy ? 'animate-spin' : ''}`}
+                        />
+                        Sync Runs
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      disabled={stravaBusy}
+                      onClick={async () => {
+                        setStravaBusy(true);
+                        setStravaErr(null);
+                        try {
+                          await onDisconnectStrava();
+                        } catch (e) {
+                          setStravaErr(
+                            e instanceof Error ? e.message : 'Disconnect failed'
+                          );
+                        } finally {
+                          setStravaBusy(false);
+                        }
+                      }}
+                      className="h-9 px-2.5 rounded-xl bg-[var(--bg-card)] border border-[var(--border-subtle)] text-xs text-[var(--text-secondary)]"
+                    >
+                      Disconnect
+                    </button>
+                  </div>
+                </div>
+
+                <label className="flex items-center justify-between text-xs cursor-pointer">
+                  <div>
+                    <div className="font-medium">Auto-post finished lifts to Strava</div>
+                    <div className="text-[11px] text-[var(--text-muted)]">
+                      Leave off if your GPS watch already uploads strength sessions
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={settings.stravaAutoPost}
+                    onChange={(e) => onUpdateSettings({ stravaAutoPost: e.target.checked })}
+                    className="h-4 w-4 accent-[#FC4C02]"
+                  />
+                </label>
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                <p className="text-xs text-[var(--text-secondary)]">
+                  {settings.runnerFeaturesEnabled
+                    ? 'Push completed lifts to Strava with full sets & PRs, and pull your runs to match Plan workouts & adjust leg readiness.'
+                    : 'Push completed lifts and mobility sessions to Strava with full sets, reps, weights & PRs.'}
+                </p>
+                <button
+                  type="button"
+                  disabled={stravaBusy}
+                  onClick={async () => {
+                    setStravaBusy(true);
+                    setStravaErr(null);
+                    try {
+                      await onConnectStrava();
+                    } catch (e) {
+                      setStravaErr(e instanceof Error ? e.message : 'Strava connect failed');
+                      setStravaBusy(false);
+                    }
+                  }}
+                  className="w-full h-10 rounded-xl bg-[#FC4C02] text-white text-xs font-bold flex items-center justify-center gap-2 disabled:opacity-60"
+                >
+                  <svg
+                    viewBox="0 0 24 24"
+                    className="h-3.5 w-3.5 fill-current"
+                    aria-hidden="true"
+                  >
+                    <path d="M15.387 17.944l-2.089-4.116h-3.065L15.387 24l5.15-10.172h-3.066m-7.008-5.599l2.836 5.598h4.172L10.463 0l-7 13.828h4.169" />
+                  </svg>
+                  <span>{stravaBusy ? 'Connecting...' : 'Connect with Strava'}</span>
+                </button>
               </div>
             )}
 
-            <form
-              onSubmit={async (e) => {
-                e.preventDefault();
-                if (!inviteCodeInput.trim()) return;
-                setCoachBusy(true);
-                setCoachFeedback(null);
-                try {
-                  await acceptCoachInvite(inviteCodeInput, athleteDisplayName);
-                  setInviteCodeInput('');
-                  setAthleteDisplayName('');
-                  await onRefreshCoachLinks();
-                  setCoachFeedback('Connected! Prescribed runs & lifts now appear in Plan.');
-                } catch (err) {
-                  setCoachFeedback(
-                    err instanceof Error ? err.message : 'Invalid invite code'
-                  );
-                } finally {
-                  setCoachBusy(false);
-                }
-              }}
-              className="space-y-2"
-            >
-              <div className="text-[11px] font-semibold text-[var(--text-secondary)]">
-                Join a Coach via Invite Code
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                <input
-                  type="text"
-                  value={inviteCodeInput}
-                  onChange={(e) => setInviteCodeInput(e.target.value.toUpperCase())}
-                  placeholder="Code (e.g. FND-4K9M)"
-                  className="h-9 px-3 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)] font-mono font-bold uppercase"
-                />
-                <input
-                  type="text"
-                  value={athleteDisplayName}
-                  onChange={(e) => setAthleteDisplayName(e.target.value)}
-                  placeholder="Your Name (optional)"
-                  className="h-9 px-3 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)]"
-                />
-              </div>
-              <button
-                type="submit"
-                disabled={coachBusy || !inviteCodeInput.trim()}
-                className="w-full h-9 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] font-bold disabled:opacity-45"
-              >
-                {coachBusy ? 'Connecting...' : 'Join Coach'}
-              </button>
-              {coachFeedback && (
-                <p className="text-[11px] text-[var(--accent)]">{coachFeedback}</p>
-              )}
-            </form>
-          </div>
-        )}
-      </section>
-
-      {/* Training Split Selector */}
-      <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 space-y-2.5">
-        <h3 className="text-sm font-bold">Training Split</h3>
-        <div className="space-y-2">
-          {visibleSplits.map((id) => {
-            const sp = SPLITS[id];
-            const active = settings.activeSplit === id;
-            return (
-              <button
-                key={id}
-                onClick={() =>
-                  onUpdateSettings({
-                    activeSplit: id,
-                    liftsPerWorkout: sp.defaultLifts,
-                  })
-                }
-                className={`w-full text-left rounded-xl p-3 border transition ${
-                  active
-                    ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
-                    : 'border-[var(--border-subtle)] bg-[var(--bg-surface)]/60'
-                }`}
-              >
-                <div className="flex items-center justify-between">
-                  <span className="text-sm font-semibold">{sp.name}</span>
-                  {active && (
-                    <span className="text-[10px] font-bold uppercase text-[var(--accent)]">
-                      Active
-                    </span>
-                  )}
-                </div>
-                <p className="text-xs text-[var(--text-secondary)] mt-0.5">{sp.tagline}</p>
-              </button>
-            );
-          })}
-        </div>
-      </section>
-
-      {/* Gym Profile & Equipment Toggles */}
-      <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-sm font-bold">Gym Equipment</h3>
-          <div className="flex flex-wrap gap-1.5">
-            {(['school', 'commercial', 'home'] as const).map((preset) => (
-              <button
-                key={preset}
-                onClick={() => onSelectGymPreset(preset)}
-                className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition ${
-                  settings.activeGymProfile === preset
-                    ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
-                    : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
-                }`}
-              >
-                {GYM_PROFILE_PRESETS[preset].label}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <label className="flex items-center justify-between gap-3 rounded-xl bg-[var(--bg-surface)] p-3 text-xs">
-          <div>
-            <div className="font-semibold">
-              Max Dumbbell Weight ({settings.units} per hand)
+            <div className="pt-1 flex items-center justify-end text-[10px] font-semibold tracking-wide text-[#FC4C02]">
+              Powered by Strava
             </div>
-            <div className="text-[var(--text-muted)]">
-              Per-dumbbell rack cap (weight of one dumbbell, 0 = no cap)
-            </div>
-          </div>
-          <input
-            type="number"
-            min={0}
-            step={5}
-            value={settings.maxDumbbellWeight}
-            onChange={(e) =>
-              onUpdateSettings({
-                maxDumbbellWeight: Math.max(0, Number(e.target.value) || 0),
-              })
+
+            {stravaErr && <p className="text-xs text-[var(--amber)]">{stravaErr}</p>}
+          </SettingsCard>
+
+          <SettingsCard
+            title="Coaching & Team"
+            subtitle={
+              settings.coachModeEnabled
+                ? 'Coach workspace enabled'
+                : athleteCoachLinks.length > 0
+                ? `${athleteCoachLinks.length} connected coach`
+                : 'Coach rosters & athlete invite codes'
             }
-            className="w-20 h-9 px-2 rounded-lg bg-[var(--bg-input)] border border-[var(--border-subtle)] text-center font-bold tabular-nums"
-          />
-        </label>
-
-        <div className="divide-y divide-[var(--border-subtle)]">
-          {EQUIPMENT_ORDER.map((eqKey) => {
-            const enabled = settings.equipment[eqKey];
-            return (
-              <label
-                key={eqKey}
-                className="flex items-center justify-between py-2.5 text-xs cursor-pointer"
-              >
-                <span className="font-medium">{EQUIPMENT_LABELS[eqKey]}</span>
-                <input
-                  type="checkbox"
-                  checked={enabled}
-                  onChange={() => onToggleEquipment(eqKey)}
-                  className="h-4 w-4 accent-[var(--accent)]"
-                />
-              </label>
-            );
-          })}
-        </div>
-      </section>
-
-      {/* Custom Exercises Manager */}
-      <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 space-y-3">
-        <div className="flex items-center justify-between">
-          <div>
-            <h3 className="text-sm font-bold">Custom Exercises</h3>
-            <p className="text-[11px] text-[var(--text-secondary)]">
-              Add specialty lifts to your generator & swap library
-            </p>
-          </div>
-          <button
-            onClick={() => setEditingCustomEx('new')}
-            className="h-8 px-3 rounded-xl bg-[var(--accent)] text-white text-xs font-semibold flex items-center gap-1"
+            icon={<Users className="h-4 w-4 text-[var(--accent)]" />}
+            rightAction={
+              settings.coachModeEnabled && userEmail ? (
+                <button
+                  type="button"
+                  onClick={onOpenCoachWorkspace}
+                  className="px-2.5 py-1 rounded-lg bg-[var(--accent)] text-white text-[11px] font-bold"
+                >
+                  Coach →
+                </button>
+              ) : undefined
+            }
+            isOpen={isSectionOpen('coach')}
+            onToggle={() => toggleSection('coach')}
           >
-            <Plus className="h-3.5 w-3.5" />
-            New
-          </button>
-        </div>
-
-        {customExercises.length === 0 ? (
-          <div className="rounded-xl bg-[var(--bg-surface)] p-3 text-xs text-[var(--text-secondary)] text-center">
-            No custom exercises yet.
-          </div>
-        ) : (
-          <div className="space-y-2">
-            {customExercises.map((ex) => (
-              <div
-                key={ex.id}
-                className="rounded-xl bg-[var(--bg-surface)] px-3 py-2.5 flex items-center justify-between gap-2"
-              >
-                <div className="min-w-0">
-                  <div className="text-xs font-semibold truncate">{ex.name}</div>
-                  <div className="text-[11px] text-[var(--text-muted)]">
-                    {ex.category} · {ex.primaryMuscles.map((m) => MUSCLE_LABELS[m]).join(', ')}
-                  </div>
-                </div>
-                <div className="flex items-center gap-1 shrink-0">
-                  <button
-                    onClick={() => setEditingCustomEx(ex)}
-                    className="h-8 w-8 rounded-lg bg-[var(--bg-card)] flex items-center justify-center text-[var(--text-secondary)]"
-                    aria-label="Edit custom exercise"
-                  >
-                    <Pencil className="h-3.5 w-3.5" />
-                  </button>
-                  <button
-                    onClick={() => onDeleteCustomExercise(ex.id)}
-                    className="h-8 w-8 rounded-lg bg-[var(--bg-card)] flex items-center justify-center text-[var(--text-muted)] hover:text-red-400"
-                    aria-label="Delete custom exercise"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
-
-      {/* Protocol Parameters */}
-      <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 space-y-3">
-        <h3 className="text-sm font-bold">Training Protocol Targets</h3>
-
-        <div className="grid grid-cols-2 gap-3 text-xs">
-          <label className="space-y-1">
-            <span className="text-[var(--text-secondary)] block">Lifts / Workout</span>
-            <input
-              type="number"
-              min={4}
-              max={10}
-              value={settings.liftsPerWorkout}
-              onChange={(e) =>
-                onUpdateSettings({
-                  liftsPerWorkout: Math.max(4, Math.min(10, Number(e.target.value) || 6)),
-                })
-              }
-              className="w-full h-10 px-3 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)] font-semibold tabular-nums"
-            />
-          </label>
-          <label className="space-y-1">
-            <span className="text-[var(--text-secondary)] block">Sets / Lift</span>
-            <input
-              type="number"
-              min={2}
-              max={5}
-              value={settings.setsPerLift}
-              onChange={(e) =>
-                onUpdateSettings({
-                  setsPerLift: Math.max(2, Math.min(5, Number(e.target.value) || 3)),
-                })
-              }
-              className="w-full h-10 px-3 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)] font-semibold tabular-nums"
-            />
-          </label>
-          <label className="space-y-1">
-            <span className="text-[var(--text-secondary)] block">Compound Reps</span>
-            <div className="flex items-center gap-1.5">
-              <input
-                type="number"
-                value={settings.compoundRepMin}
-                onChange={(e) =>
-                  onUpdateSettings({ compoundRepMin: Math.max(3, Number(e.target.value) || 5) })
-                }
-                className="w-full h-10 px-2 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)] text-center font-semibold tabular-nums"
-              />
-              <span>–</span>
-              <input
-                type="number"
-                value={settings.compoundRepMax}
-                onChange={(e) =>
-                  onUpdateSettings({ compoundRepMax: Math.max(5, Number(e.target.value) || 8) })
-                }
-                className="w-full h-10 px-2 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)] text-center font-semibold tabular-nums"
-              />
-            </div>
-          </label>
-          <label className="space-y-1">
-            <span className="text-[var(--text-secondary)] block">Isolation Reps</span>
-            <div className="flex items-center gap-1.5">
-              <input
-                type="number"
-                value={settings.isolationRepMin}
-                onChange={(e) =>
-                  onUpdateSettings({ isolationRepMin: Math.max(6, Number(e.target.value) || 8) })
-                }
-                className="w-full h-10 px-2 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)] text-center font-semibold tabular-nums"
-              />
-              <span>–</span>
-              <input
-                type="number"
-                value={settings.isolationRepMax}
-                onChange={(e) =>
-                  onUpdateSettings({ isolationRepMax: Math.max(8, Number(e.target.value) || 12) })
-                }
-                className="w-full h-10 px-2 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)] text-center font-semibold tabular-nums"
-              />
-            </div>
-          </label>
-          <label className="space-y-1">
-            <span className="text-[var(--text-secondary)] block">Compound Rest (sec)</span>
-            <input
-              type="number"
-              step={15}
-              value={settings.compoundRestSec}
-              onChange={(e) =>
-                onUpdateSettings({ compoundRestSec: Math.max(30, Number(e.target.value) || 150) })
-              }
-              className="w-full h-10 px-3 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)] font-semibold tabular-nums"
-            />
-          </label>
-          <label className="space-y-1">
-            <span className="text-[var(--text-secondary)] block">Isolation Rest (sec)</span>
-            <input
-              type="number"
-              step={15}
-              value={settings.isolationRestSec}
-              onChange={(e) =>
-                onUpdateSettings({ isolationRestSec: Math.max(30, Number(e.target.value) || 75) })
-              }
-              className="w-full h-10 px-3 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)] font-semibold tabular-nums"
-            />
-          </label>
-        </div>
-
-        <div className="space-y-2.5 pt-2 border-t border-[var(--border-subtle)] text-xs">
-          <label className="flex items-center justify-between cursor-pointer">
-            <span>Keep screen awake during active workouts</span>
-            <input
-              type="checkbox"
-              checked={settings.keepScreenAwake}
-              onChange={(e) => onUpdateSettings({ keepScreenAwake: e.target.checked })}
-              className="h-4 w-4 accent-[var(--accent)]"
-            />
-          </label>
-          <div className="space-y-1.5">
-            <label className="flex items-center justify-between cursor-pointer">
+            <label className="flex items-center justify-between gap-3 text-xs cursor-pointer">
               <div>
-                <div>Show timer & workout on lock screen</div>
+                <div className="font-medium">Enable Coach Workspace</div>
                 <div className="text-[11px] text-[var(--text-muted)]">
-                  {!isNotificationSupported()
-                    ? 'Not supported on this browser'
-                    : notifPermission === 'denied'
-                    ? 'Blocked in browser site settings — allow Notifications to enable'
-                    : 'Persistent rest countdown (+30s / Skip) & rest-done alert'}
+                  Manage athlete rosters, squads, multi-week hybrid templates &amp; compliance
                 </div>
               </div>
               <input
                 type="checkbox"
-                disabled={!isNotificationSupported()}
-                checked={settings.lockScreenNotifications && notifPermission === 'granted'}
-                onChange={() => onToggleLockScreenNotifications()}
-                className="h-4 w-4 accent-[var(--accent)]"
+                checked={Boolean(settings.coachModeEnabled)}
+                onChange={(e) => onUpdateSettings({ coachModeEnabled: e.target.checked })}
+                className="h-4 w-4 shrink-0 accent-[var(--accent)]"
               />
             </label>
-            {settings.lockScreenNotifications && notifPermission === 'granted' && (
-              <button
-                type="button"
-                onClick={() => sendTestLockScreenNotification()}
-                className="px-2.5 py-1 rounded-lg bg-[var(--bg-surface)] text-[11px] font-semibold text-[var(--accent)]"
-              >
-                Send Test Lock-Screen Notification
-              </button>
-            )}
-          </div>
-          <label className="flex items-center justify-between cursor-pointer">
-            <span>Auto-generate warmup sets on compound opener</span>
-            <input
-              type="checkbox"
-              checked={settings.autoWarmups}
-              onChange={(e) => onUpdateSettings({ autoWarmups: e.target.checked })}
-              className="h-4 w-4 accent-[var(--accent)]"
-            />
-          </label>
-          <label className="flex items-center justify-between cursor-pointer">
-            <span>Auto-pair trailing isolation exercises as supersets</span>
-            <input
-              type="checkbox"
-              checked={settings.autoSupersets}
-              onChange={(e) => onUpdateSettings({ autoSupersets: e.target.checked })}
-              className="h-4 w-4 accent-[var(--accent)]"
-            />
-          </label>
-          <label className="flex items-center justify-between cursor-pointer">
-            <span>Rest timer audio chime</span>
-            <input
-              type="checkbox"
-              checked={settings.soundEnabled}
-              onChange={(e) => onUpdateSettings({ soundEnabled: e.target.checked })}
-              className="h-4 w-4 accent-[var(--accent)]"
-            />
-          </label>
-        </div>
 
-        <div className="space-y-2 pt-3 border-t border-[var(--border-subtle)] text-xs">
-          <div className="flex items-center justify-between gap-2">
-            <div>
-              <div className="font-semibold">Today’s Lineup Swipe Actions</div>
-              <div className="text-[11px] text-[var(--text-muted)]">
-                Customize left &amp; right swipes on workout cards in Train
+            {userEmail && (
+              <div className="pt-2 border-t border-[var(--border-subtle)] space-y-2.5 text-xs">
+                {athleteCoachLinks.length > 0 && (
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] font-semibold text-[var(--text-secondary)]">
+                      Connected Coaches
+                    </div>
+                    {athleteCoachLinks.map((link) => (
+                      <div
+                        key={link.id}
+                        className="rounded-xl bg-[var(--bg-surface)] px-3 py-2 flex items-center justify-between gap-2"
+                      >
+                        <div className="min-w-0">
+                          <div className="font-semibold truncate">
+                            {link.coachProfile?.displayName || 'Connected Coach'}
+                          </div>
+                          {link.coachProfile?.organization && (
+                            <div className="text-[11px] text-[var(--text-muted)] truncate">
+                              {link.coachProfile.organization}
+                            </div>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          disabled={coachBusy}
+                          onClick={async () => {
+                            setCoachBusy(true);
+                            setCoachFeedback(null);
+                            try {
+                              await revokeCoachLink(link.id);
+                              await onRefreshCoachLinks();
+                              setCoachFeedback('Disconnected from coach.');
+                            } catch (err) {
+                              setCoachFeedback(
+                                err instanceof Error ? err.message : 'Disconnect failed'
+                              );
+                            } finally {
+                              setCoachBusy(false);
+                            }
+                          }}
+                          className="h-8 px-2.5 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[11px] text-[var(--text-secondary)]"
+                        >
+                          Disconnect
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    if (!inviteCodeInput.trim()) return;
+                    setCoachBusy(true);
+                    setCoachFeedback(null);
+                    try {
+                      await acceptCoachInvite(inviteCodeInput, athleteDisplayName);
+                      setInviteCodeInput('');
+                      setAthleteDisplayName('');
+                      await onRefreshCoachLinks();
+                      setCoachFeedback('Connected! Prescribed runs & lifts now appear in Plan.');
+                    } catch (err) {
+                      setCoachFeedback(
+                        err instanceof Error ? err.message : 'Invalid invite code'
+                      );
+                    } finally {
+                      setCoachBusy(false);
+                    }
+                  }}
+                  className="space-y-2"
+                >
+                  <div className="text-[11px] font-semibold text-[var(--text-secondary)]">
+                    Join a Coach via Invite Code
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                    <input
+                      type="text"
+                      value={inviteCodeInput}
+                      onChange={(e) => setInviteCodeInput(e.target.value.toUpperCase())}
+                      placeholder="Code (e.g. FND-4K9M)"
+                      className="h-9 px-3 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)] font-mono font-bold uppercase"
+                    />
+                    <input
+                      type="text"
+                      value={athleteDisplayName}
+                      onChange={(e) => setAthleteDisplayName(e.target.value)}
+                      placeholder="Your Name (optional)"
+                      className="h-9 px-3 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)]"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={coachBusy || !inviteCodeInput.trim()}
+                    className="w-full h-9 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] font-bold disabled:opacity-45"
+                  >
+                    {coachBusy ? 'Connecting...' : 'Join Coach'}
+                  </button>
+                  {coachFeedback && (
+                    <p className="text-[11px] text-[var(--accent)]">{coachFeedback}</p>
+                  )}
+                </form>
               </div>
-            </div>
-            <button
-              type="button"
-              onClick={() =>
-                onUpdateSettings({
-                  lineupSwipeLeftAction: swipeConfig.right,
-                  lineupSwipeRightAction: swipeConfig.left,
-                })
-              }
-              className="px-2.5 py-1 rounded-lg bg-[var(--bg-surface)] text-[11px] font-semibold text-[var(--accent)] shrink-0"
-            >
-              Flip Directions
-            </button>
-          </div>
-          <div className="grid grid-cols-2 gap-2.5">
-            <label className="block space-y-1">
-              <span className="text-[11px] text-[var(--text-secondary)]">Swipe Left</span>
-              <select
-                value={swipeConfig.left}
-                onChange={(e) =>
-                  onUpdateSettings({
-                    lineupSwipeLeftAction: e.target.value as LineupSwipeAction,
-                  })
-                }
-                className="w-full h-9 px-2.5 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)] font-semibold"
-              >
-                {LINEUP_SWIPE_OPTIONS.map((opt) => (
-                  <option key={opt.id} value={opt.id}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="block space-y-1">
-              <span className="text-[11px] text-[var(--text-secondary)]">Swipe Right</span>
-              <select
-                value={swipeConfig.right}
-                onChange={(e) =>
-                  onUpdateSettings({
-                    lineupSwipeRightAction: e.target.value as LineupSwipeAction,
-                  })
-                }
-                className="w-full h-9 px-2.5 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)] font-semibold"
-              >
-                {LINEUP_SWIPE_OPTIONS.map((opt) => (
-                  <option key={opt.id} value={opt.id}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
-        </div>
-      </section>
-
-      {/* Appearance, Units & Export */}
-      <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 space-y-3">
-        <h3 className="text-sm font-bold">Display & Data</h3>
-
-        <div className="grid grid-cols-2 gap-2.5">
-          <button
-            onClick={() =>
-              onUpdateSettings({ theme: settings.theme === 'dark' ? 'light' : 'dark' })
-            }
-            className="h-11 rounded-xl bg-[var(--bg-surface)] text-xs font-semibold flex items-center justify-center gap-2"
-          >
-            {settings.theme === 'dark' ? (
-              <>
-                <Moon className="h-4 w-4 text-[var(--accent)]" />
-                Dark Gym Mode
-              </>
-            ) : (
-              <>
-                <Sun className="h-4 w-4 text-[var(--amber)]" />
-                Light Mode
-              </>
             )}
-          </button>
+          </SettingsCard>
 
-          <button
-            onClick={() =>
-              onUpdateSettings({
-                units: settings.units === 'lbs' ? 'kg' : 'lbs',
-                barbellWeight: settings.units === 'lbs' ? 20 : 45,
-                maxDumbbellWeight: settings.units === 'lbs' ? 36 : 80,
-              })
-            }
-            className="h-11 rounded-xl bg-[var(--bg-surface)] text-xs font-semibold tabular-nums"
-          >
-            Units: {settings.units.toUpperCase()} ({settings.units === 'lbs' ? '45lb' : '20kg'} bar)
-          </button>
-        </div>
-
-        <div className="grid grid-cols-2 gap-2.5 pt-1">
-          <button
-            onClick={() =>
-              downloadFile(
-                `foundry-backup-${new Date().toISOString().slice(0, 10)}.json`,
-                JSON.stringify({ settings, workouts, customExercises }, null, 2),
-                'application/json'
+          <SettingsCard
+            title="Cloud Sync & Account"
+            subtitle={userEmail ?? 'Local device backup & account management'}
+            icon={
+              userEmail && syncStatus !== 'offline' ? (
+                <Cloud className="h-4 w-4 text-[var(--emerald)]" />
+              ) : (
+                <CloudOff className="h-4 w-4 text-[var(--text-muted)]" />
               )
             }
-            className="h-10 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs font-semibold flex items-center justify-center gap-1.5"
-          >
-            <Download className="h-3.5 w-3.5" />
-            Export JSON
-          </button>
-          <button
-            onClick={() =>
-              downloadFile(
-                `foundry-workouts-${new Date().toISOString().slice(0, 10)}.csv`,
-                workoutsToCsv(workouts, customExercises),
-                'text/csv'
-              )
+            badge={
+              <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[var(--bg-surface)] text-[var(--text-secondary)]">
+                {syncStatus === 'syncing'
+                  ? 'Syncing...'
+                  : syncStatus === 'offline'
+                  ? `Offline (${pendingSyncCount} queued)`
+                  : userEmail
+                  ? pendingSyncCount > 0
+                    ? `${pendingSyncCount} pending`
+                    : 'Synced'
+                  : 'Local only'}
+              </span>
             }
-            className="h-10 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs font-semibold flex items-center justify-center gap-1.5"
+            isOpen={isSectionOpen('cloud', passwordRecoveryMode)}
+            onToggle={() => toggleSection('cloud')}
           >
-            <Download className="h-3.5 w-3.5" />
-            Export CSV
-          </button>
+            {!isSupabaseConfigured ? (
+              <p className="text-xs text-[var(--text-secondary)]">
+                Running in local-only mode. Add `VITE_SUPABASE_URL` and
+                `VITE_SUPABASE_PUBLISHABLE_KEY` to enable cloud backup.
+              </p>
+            ) : userEmail ? (
+              <div className="space-y-3">
+                <div className="rounded-xl bg-[var(--bg-surface)] p-3 flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold truncate flex items-center gap-1.5">
+                      <CheckCircle2 className="h-3.5 w-3.5 text-[var(--emerald)] shrink-0" />
+                      {userEmail}
+                    </div>
+                    <div className="text-[11px] text-[var(--text-muted)] mt-0.5">
+                      {lastSyncedAt
+                        ? `Last synced ${new Date(lastSyncedAt).toLocaleTimeString([], {
+                            hour: 'numeric',
+                            minute: '2-digit',
+                          })}`
+                        : 'Ready to sync'}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={onTriggerSync}
+                      className="h-9 px-3 rounded-xl bg-[var(--bg-card)] border border-[var(--border-subtle)] text-xs font-semibold flex items-center gap-1"
+                    >
+                      <RefreshCw className="h-3.5 w-3.5" />
+                      Sync
+                    </button>
+                    <button
+                      type="button"
+                      onClick={onSignOut}
+                      className="h-9 w-9 rounded-xl bg-[var(--bg-card)] border border-[var(--border-subtle)] flex items-center justify-center text-[var(--text-secondary)]"
+                      aria-label="Sign out"
+                      title="Sign out and clear local cache"
+                    >
+                      <LogOut className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                {passwordRecoveryMode && (
+                  <form
+                    onSubmit={handlePasswordUpdate}
+                    className="rounded-xl border border-[var(--accent)]/40 bg-[var(--accent-soft)] p-3 space-y-2"
+                  >
+                    <div className="flex items-center justify-between text-xs font-semibold">
+                      <span>Set a new password</span>
+                      <button
+                        type="button"
+                        onClick={onDismissPasswordRecovery}
+                        className="text-[var(--text-muted)] underline"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                    <input
+                      type="password"
+                      required
+                      minLength={6}
+                      value={newPassword}
+                      onChange={(e) => setNewPassword(e.target.value)}
+                      placeholder="New password (6+ chars)"
+                      className="w-full h-9 px-3 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] text-xs"
+                    />
+                    <button
+                      type="submit"
+                      disabled={authBusy}
+                      className="w-full h-9 rounded-lg bg-[var(--accent)] text-white text-xs font-bold"
+                    >
+                      Update Password
+                    </button>
+                  </form>
+                )}
+                {authMessage && <p className="text-xs text-[var(--emerald)]">{authMessage}</p>}
+
+                <div className="pt-2 border-t border-[var(--border-subtle)]">
+                  {!confirmDeleteAcct ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setConfirmDeleteAcct(true);
+                        setDeleteConfirmText('');
+                        setDeleteErr(null);
+                      }}
+                      className="text-[11px] font-semibold text-red-500 hover:underline flex items-center gap-1"
+                    >
+                      <Trash2 className="h-3 w-3" />
+                      Delete Account &amp; All Data
+                    </button>
+                  ) : (
+                    <div className="rounded-xl border border-red-500/35 bg-red-500/10 p-3 space-y-2 text-xs">
+                      <div className="font-bold text-red-500">
+                        Permanently delete your account?
+                      </div>
+                      <p className="text-[11px] text-[var(--text-secondary)]">
+                        This permanently deletes your cloud backups, workouts, settings, and Strava
+                        link. Type <span className="font-bold">DELETE</span> to confirm.
+                      </p>
+                      <input
+                        type="text"
+                        value={deleteConfirmText}
+                        onChange={(e) => setDeleteConfirmText(e.target.value)}
+                        placeholder="Type DELETE"
+                        className="w-full h-9 px-3 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] text-xs font-semibold"
+                      />
+                      {deleteErr && <p className="text-[11px] text-red-500">{deleteErr}</p>}
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          disabled={deleteBusy}
+                          onClick={() => {
+                            setConfirmDeleteAcct(false);
+                            setDeleteConfirmText('');
+                            setDeleteErr(null);
+                          }}
+                          className="flex-1 h-9 rounded-lg bg-[var(--bg-surface)] font-semibold"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          disabled={deleteBusy || deleteConfirmText.trim() !== 'DELETE'}
+                          onClick={async () => {
+                            setDeleteBusy(true);
+                            setDeleteErr(null);
+                            try {
+                              await onDeleteAccount();
+                              setConfirmDeleteAcct(false);
+                              setDeleteConfirmText('');
+                            } catch (err) {
+                              setDeleteErr(
+                                err instanceof Error ? err.message : 'Account deletion failed'
+                              );
+                            } finally {
+                              setDeleteBusy(false);
+                            }
+                          }}
+                          className="flex-1 h-9 rounded-lg bg-red-600 text-white font-bold disabled:opacity-45"
+                        >
+                          {deleteBusy ? 'Deleting...' : 'Permanently Delete'}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            ) : (
+              <form onSubmit={handleAuthSubmit} className="space-y-2.5">
+                <p className="text-xs text-[var(--text-secondary)]">
+                  Sign in once per device to back up &amp; sync workouts across your phone and
+                  computer.
+                </p>
+                <div className="flex rounded-xl bg-[var(--bg-surface)] p-1 text-xs font-semibold">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAuthMode('signin');
+                      setAuthMessage(null);
+                    }}
+                    className={`flex-1 py-1.5 rounded-lg ${
+                      authMode === 'signin'
+                        ? 'bg-[var(--bg-card)] shadow-xs'
+                        : 'text-[var(--text-secondary)]'
+                    }`}
+                  >
+                    Sign In
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAuthMode('signup');
+                      setAuthMessage(null);
+                    }}
+                    className={`flex-1 py-1.5 rounded-lg ${
+                      authMode === 'signup'
+                        ? 'bg-[var(--bg-card)] shadow-xs'
+                        : 'text-[var(--text-secondary)]'
+                    }`}
+                  >
+                    Create Account
+                  </button>
+                </div>
+                <input
+                  type="email"
+                  required
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="you@example.com"
+                  className="w-full h-10 px-3 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)] text-sm"
+                />
+                {authMode !== 'reset' && (
+                  <input
+                    type="password"
+                    required
+                    minLength={6}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="Password (6+ chars)"
+                    className="w-full h-10 px-3 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)] text-sm"
+                  />
+                )}
+                {authMessage && <p className="text-xs text-[var(--amber)]">{authMessage}</p>}
+                <button
+                  type="submit"
+                  disabled={authBusy}
+                  className="w-full h-10 rounded-xl bg-[var(--accent)] text-white text-xs font-bold disabled:opacity-60"
+                >
+                  {authBusy
+                    ? 'Working...'
+                    : authMode === 'reset'
+                    ? 'Send Password Reset Email'
+                    : authMode === 'signup'
+                    ? 'Create Sync Account'
+                    : 'Sign In & Sync'}
+                </button>
+                <div className="text-center">
+                  {authMode === 'reset' ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAuthMode('signin');
+                        setAuthMessage(null);
+                      }}
+                      className="text-[11px] text-[var(--text-secondary)] underline"
+                    >
+                      Back to Sign In
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAuthMode('reset');
+                        setAuthMessage(null);
+                      }}
+                      className="text-[11px] text-[var(--text-secondary)] underline"
+                    >
+                      Forgot password?
+                    </button>
+                  )}
+                </div>
+              </form>
+            )}
+          </SettingsCard>
         </div>
-
-        <button
-          onClick={() => setShowEstimator(true)}
-          className="w-full h-10 rounded-xl bg-[var(--bg-surface)] text-xs font-semibold flex items-center justify-between px-3 text-[var(--text-primary)]"
-        >
-          <span className="flex items-center gap-2">
-            <Calculator className="h-3.5 w-3.5 text-[var(--accent)]" />
-            Estimate Starting Weights
-          </span>
-          <span className="text-[11px] font-medium text-[var(--emerald)]">
-            {settings.startingWeights ? 'Custom estimates active' : 'Default'}
-          </span>
-        </button>
-
-        <button
-          onClick={onOpenWhatsNew}
-          className="w-full h-10 rounded-xl bg-[var(--bg-surface)] text-xs font-semibold flex items-center justify-center gap-1.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-        >
-          <Sparkles className="h-3.5 w-3.5 text-[var(--accent)]" />
-          What&apos;s New (v{LATEST_RELEASE.version})
-        </button>
-
-        <div className="grid grid-cols-2 gap-2.5">
-          <a
-            href="./privacy.html"
-            target="_blank"
-            rel="noreferrer"
-            className="h-9 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center justify-center gap-1.5"
-          >
-            <ShieldCheck className="h-3.5 w-3.5 text-[var(--emerald)]" />
-            Privacy Policy
-          </a>
-          <a
-            href="./support.html"
-            target="_blank"
-            rel="noreferrer"
-            className="h-9 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center justify-center gap-1.5"
-          >
-            <ExternalLink className="h-3.5 w-3.5 text-[var(--accent)]" />
-            Help &amp; Support
-          </a>
-        </div>
-      </section>
+      )}
 
       {showEstimator && (
         <div

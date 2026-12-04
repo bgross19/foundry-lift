@@ -494,6 +494,18 @@ export async function pullAndMergeCloud(userId: string): Promise<{
           localSettings.lineupSwipeLeftAction ?? DEFAULT_SETTINGS.lineupSwipeLeftAction,
         lineupSwipeRightAction:
           localSettings.lineupSwipeRightAction ?? DEFAULT_SETTINGS.lineupSwipeRightAction,
+        autoMinimizeCompletedLifts:
+          localSettings.autoMinimizeCompletedLifts ?? DEFAULT_SETTINGS.autoMinimizeCompletedLifts,
+        autoStartRestTimer:
+          localSettings.autoStartRestTimer ?? DEFAULT_SETTINGS.autoStartRestTimer,
+        weeklySessionGoal:
+          localSettings.weeklySessionGoal ?? DEFAULT_SETTINGS.weeklySessionGoal,
+        progressStatCards:
+          localSettings.progressStatCards ?? DEFAULT_SETTINGS.progressStatCards,
+        defaultConsistencyWeeks:
+          localSettings.defaultConsistencyWeeks ?? DEFAULT_SETTINGS.defaultConsistencyWeeks,
+        defaultReadinessView:
+          localSettings.defaultReadinessView ?? DEFAULT_SETTINGS.defaultReadinessView,
         updatedAt: remote.updated_at,
       };
       saveSettings(mergedSettings);
@@ -632,8 +644,14 @@ export async function pullAndMergeCloud(userId: string): Promise<{
 
   // Merge planned workouts
   const localPlanned = loadPlannedWorkouts();
+  const localPlannedById = new Map(localPlanned.map((lp) => [lp.id, lp]));
   const plannedMap = new Map<string, PlannedWorkout>();
   for (const row of plannedRes.data ?? []) {
+    const completedStravaActivityId =
+      row.completed_strava_activity_id != null
+        ? Number(row.completed_strava_activity_id)
+        : null;
+    const localMatch = localPlannedById.get(row.id);
     plannedMap.set(row.id, {
       id: row.id,
       scheduledDate: String(row.scheduled_date).slice(0, 10),
@@ -650,9 +668,11 @@ export async function pullAndMergeCloud(userId: string): Promise<{
       steps: Array.isArray(row.steps) ? (row.steps as RunWorkoutNode[]) : [],
       strengthDayKey: row.strength_day_key ?? undefined,
       completedWorkoutId: row.completed_workout_id ?? null,
-      completedStravaActivityId:
-        row.completed_strava_activity_id != null
-          ? Number(row.completed_strava_activity_id)
+      completedStravaActivityId,
+      stravaActual:
+        completedStravaActivityId != null &&
+        localMatch?.completedStravaActivityId === completedStravaActivityId
+          ? localMatch.stravaActual ?? null
           : null,
       intervalsEventId:
         row.intervals_event_id != null ? Number(row.intervals_event_id) : null,
