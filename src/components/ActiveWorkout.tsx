@@ -46,6 +46,7 @@ import {
 } from '../lib/audio';
 import { computeWorkoutVolume, formatDuration, formatRest } from '../lib/format';
 import { isTimedExercise } from '../lib/liftDetail';
+import { getMobilityPoseMedia } from '../lib/mobilityMedia';
 import {
   buildWorkoutNotificationPayload,
   clearWorkoutNotifications,
@@ -1029,6 +1030,7 @@ export function ActiveWorkout({
           const firstWorkingWeight = workingSets[0]?.weight ?? settings.barbellWeight;
           const isBodyweightPlus = def.loadType === 'bodyweight_plus';
           const isMobilityEx = def.movementPattern === 'mobility';
+          const poseMedia = getMobilityPoseMedia(def.id);
           const dbMode = getDumbbellMode(def);
           const isTimed = isTimedExercise(def);
           const nextUncompletedSet = workingSets.find((s) => !s.completed);
@@ -1195,63 +1197,80 @@ export function ActiveWorkout({
               } ${supersetFocusId === exRow.id ? 'ring-2 ring-[var(--blue)]/60' : ''}`}
             >
               <div className="flex items-start justify-between gap-2 mb-2">
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-1.5 mb-1">
-                    {isFocusedNext && (
-                      <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-[var(--accent)] text-white">
-                        Up Next
-                      </span>
-                    )}
-                    {exRow.supersetGroup && (
-                      <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-[var(--blue-soft)] text-[var(--blue)]">
-                        Superset {exRow.supersetGroup}
-                      </span>
-                    )}
-                    <span
-                      className={`text-[10px] font-semibold uppercase px-2 py-0.5 rounded ${
-                        isMobilityEx
-                          ? 'bg-[var(--emerald-soft)] text-[var(--emerald)]'
-                          : def.category === 'compound'
-                          ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
-                          : 'bg-[var(--bg-surface)] text-[var(--text-secondary)]'
-                      }`}
+                <div className="flex items-start gap-2.5 min-w-0">
+                  {poseMedia && (
+                    <button
+                      type="button"
+                      onClick={() => setDetailExRowId(exRow.id)}
+                      className="h-12 w-16 rounded-lg overflow-hidden border border-[var(--border-subtle)] bg-[#F4F6FA] shrink-0 hover:border-[var(--accent)] transition"
+                      title={`View ${def.name} reference pose`}
                     >
-                      {isMobilityEx
-                        ? `mobility · ${exRow.targetRepMin}–${exRow.targetRepMax}s · ${formatRest(
-                            exRow.restSec
-                          )}`
-                        : `${def.category} · ${exRow.targetRepMin}–${exRow.targetRepMax} reps · ${formatRest(
-                            exRow.restSec
-                          )}`}
-                    </span>
-                    {dbMode && (
-                      <span className="text-[10px] font-semibold uppercase px-2 py-0.5 rounded bg-[var(--amber-soft)] text-[var(--amber)]">
-                        {dbMode === 'single' ? 'Single DB' : 'Each Hand'}
+                      <img
+                        src={poseMedia.src}
+                        alt={poseMedia.alt}
+                        loading="lazy"
+                        className="h-full w-full object-cover block"
+                      />
+                    </button>
+                  )}
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5 mb-1">
+                      {isFocusedNext && (
+                        <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-[var(--accent)] text-white">
+                          Up Next
+                        </span>
+                      )}
+                      {exRow.supersetGroup && (
+                        <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-[var(--blue-soft)] text-[var(--blue)]">
+                          Superset {exRow.supersetGroup}
+                        </span>
+                      )}
+                      <span
+                        className={`text-[10px] font-semibold uppercase px-2 py-0.5 rounded ${
+                          isMobilityEx
+                            ? 'bg-[var(--emerald-soft)] text-[var(--emerald)]'
+                            : def.category === 'compound'
+                            ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                            : 'bg-[var(--bg-surface)] text-[var(--text-secondary)]'
+                        }`}
+                      >
+                        {isMobilityEx
+                          ? `mobility · ${exRow.targetRepMin}–${exRow.targetRepMax}s · ${formatRest(
+                              exRow.restSec
+                            )}`
+                          : `${def.category} · ${exRow.targetRepMin}–${exRow.targetRepMax} reps · ${formatRest(
+                              exRow.restSec
+                            )}`}
                       </span>
+                      {dbMode && (
+                        <span className="text-[10px] font-semibold uppercase px-2 py-0.5 rounded bg-[var(--amber-soft)] text-[var(--amber)]">
+                          {dbMode === 'single' ? 'Single DB' : 'Each Hand'}
+                        </span>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setDetailExRowId(exRow.id)}
+                      className="group flex items-center gap-1.5 text-left hover:text-[var(--accent)] transition"
+                      title="Inspect form cues & history"
+                    >
+                      <h3 className="text-base font-bold leading-snug">{def.name}</h3>
+                      <Info className="h-3.5 w-3.5 text-[var(--text-muted)] group-hover:text-[var(--accent)] shrink-0" />
+                    </button>
+                    {exRow.progressionNote && (
+                      <p
+                        className={`text-xs mt-0.5 ${
+                          exRow.progressionBadge === 'up_weight'
+                            ? 'text-[var(--emerald)]'
+                            : exRow.progressionBadge === 'up_reps'
+                            ? 'text-[var(--blue)]'
+                            : 'text-[var(--text-secondary)]'
+                        }`}
+                      >
+                        {exRow.progressionNote}
+                      </p>
                     )}
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setDetailExRowId(exRow.id)}
-                    className="group flex items-center gap-1.5 text-left hover:text-[var(--accent)] transition"
-                    title="Inspect form cues & history"
-                  >
-                    <h3 className="text-base font-bold leading-snug">{def.name}</h3>
-                    <Info className="h-3.5 w-3.5 text-[var(--text-muted)] group-hover:text-[var(--accent)] shrink-0" />
-                  </button>
-                  {exRow.progressionNote && (
-                    <p
-                      className={`text-xs mt-0.5 ${
-                        exRow.progressionBadge === 'up_weight'
-                          ? 'text-[var(--emerald)]'
-                          : exRow.progressionBadge === 'up_reps'
-                          ? 'text-[var(--blue)]'
-                          : 'text-[var(--text-secondary)]'
-                      }`}
-                    >
-                      {exRow.progressionNote}
-                    </p>
-                  )}
                 </div>
 
                 <div className="flex items-center gap-1 shrink-0">
@@ -1364,7 +1383,17 @@ export function ActiveWorkout({
               </div>
 
               {cueOpen && (
-                <div className="mb-3 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)] p-3 space-y-2">
+                <div className="mb-3 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)] p-3 space-y-2.5">
+                  {poseMedia && (
+                    <figure className="rounded-lg overflow-hidden border border-[var(--border-subtle)] bg-[#F4F6FA]">
+                      <img
+                        src={poseMedia.src}
+                        alt={poseMedia.alt}
+                        loading="lazy"
+                        className="w-full aspect-[3/2] object-cover block"
+                      />
+                    </figure>
+                  )}
                   <p className="text-xs text-[var(--text-secondary)]">
                     <span className="font-semibold text-[var(--text-primary)]">Form cue: </span>
                     {def.formCue}

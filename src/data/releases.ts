@@ -10,6 +10,15 @@ export interface ReleaseNote {
  */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '2.19.0',
+    date: '2026-12-05',
+    title: 'Visual Reference Illustrations for All Mobility Workouts',
+    highlights: [
+      'Added bespoke minimalist athletic reference illustrations for all 10 Stretching & Mobility movements, cached locally for offline use in any gym or hotel room.',
+      'Mobility poses appear inline on Today’s Mobility Flow lineup cards, as quick tappable thumbnails and expandable Cue & Note guides during active sessions, and inside the Lift Detail modal.',
+    ],
+  },
+  {
     version: '2.18.1',
     date: '2026-12-05',
     title: 'Separate Compound & Isolation Set Targets (2 Sets Default for Isolations)',
