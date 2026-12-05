@@ -318,4 +318,143 @@ describe('workout generator', () => {
       }
     }
   });
+
+  it('supports defaultLineupMode repeat vs shuffle including Shuffle override and equipment fallback', () => {
+    const baseWorkout = generateWorkout({
+      splitId: 'ppl',
+      dayKey: 'push',
+      settings: {
+        ...DEFAULT_SETTINGS,
+        activeGymProfile: 'commercial',
+        equipment: { ...COMMERCIAL_GYM_EQUIPMENT },
+        liftsPerWorkout: 5,
+      },
+      completedWorkouts: [],
+      preferences: {},
+    });
+
+    const prevExerciseIds = [
+      'db_incline_press',
+      'bb_ohp',
+      'cable_chest_fly',
+      'cable_lateral_raise',
+      'cable_tricep_pushdown',
+    ];
+    const completedPush = {
+      ...baseWorkout,
+      id: 'prev-push-1',
+      completedAt: new Date(Date.now() - 4 * 86400_000).toISOString(),
+      exercises: prevExerciseIds.map((exId, idx) => ({
+        ...baseWorkout.exercises[idx],
+        id: `prev-ex-${idx}`,
+        exerciseId: exId,
+        orderIndex: idx,
+        supersetGroup: idx === 2 || idx === 3 ? 'B' : null,
+        sets: baseWorkout.exercises[idx].sets.map((s) => ({
+          ...s,
+          weight: s.isWarmup ? 65 : 115,
+          reps: 8,
+          completed: true,
+          completedAt: new Date(Date.now() - 4 * 86400_000).toISOString(),
+        })),
+      })),
+    };
+
+    const repeatSettings: UserSettings = {
+      ...DEFAULT_SETTINGS,
+      activeGymProfile: 'commercial',
+      equipment: { ...COMMERCIAL_GYM_EQUIPMENT },
+      liftsPerWorkout: 5,
+      defaultLineupMode: 'repeat',
+    };
+
+    // 1. Repeat mode with variationSeed=0 repeats exact order + superset pairing with fresh sets
+    const repeated = generateWorkout({
+      splitId: 'ppl',
+      dayKey: 'push',
+      settings: repeatSettings,
+      completedWorkouts: [completedPush],
+      preferences: {},
+      variationSeed: 0,
+    });
+    expect(repeated.exercises.map((e) => e.exerciseId)).toEqual(prevExerciseIds);
+    expect(repeated.exercises[2].supersetGroup).toBe('B');
+    expect(repeated.exercises[3].supersetGroup).toBe('B');
+    expect(repeated.exercises.every((e) => e.sets.every((s) => !s.completed))).toBe(true);
+
+    // 2. Clicking Shuffle (variationSeed > 0) rotates away from last week even in Repeat mode
+    const shuffledFromRepeat = generateWorkout({
+      splitId: 'ppl',
+      dayKey: 'push',
+      settings: repeatSettings,
+      completedWorkouts: [completedPush],
+      preferences: {},
+      variationSeed: 1,
+    });
+    expect(shuffledFromRepeat.exercises.map((e) => e.exerciseId)).not.toEqual(prevExerciseIds);
+
+    // 3. Equipment drop in Repeat mode filters out unavailable lifts, clears orphaned supersets, and backfills
+    const homeMixed = {
+      ...completedPush,
+      id: 'prev-push-mixed',
+      exercises: [
+        { ...completedPush.exercises[0], exerciseId: 'db_incline_press', supersetGroup: null },
+        { ...completedPush.exercises[1], exerciseId: 'bb_ohp', supersetGroup: null },
+        { ...completedPush.exercises[2], exerciseId: 'db_lateral_raise', supersetGroup: 'B' },
+        { ...completedPush.exercises[3], exerciseId: 'cable_tricep_pushdown', supersetGroup: 'B' },
+        { ...completedPush.exercises[4], exerciseId: 'weighted_pushup', supersetGroup: null },
+      ],
+    };
+    const homeRepeat = generateWorkout({
+      splitId: 'ppl',
+      dayKey: 'push',
+      settings: {
+        ...repeatSettings,
+        activeGymProfile: 'home',
+        equipment: HOME_GYM_EQUIPMENT,
+      },
+      completedWorkouts: [homeMixed],
+      preferences: {},
+      variationSeed: 0,
+    });
+    expect(homeRepeat.exercises.length).toBe(5);
+    expect(homeRepeat.exercises.some((ex) => ex.exerciseId === 'db_lateral_raise')).toBe(true);
+    expect(homeRepeat.exercises.some((ex) => ex.exerciseId === 'bb_ohp')).toBe(false);
+    expect(
+      homeRepeat.exercises.find((ex) => ex.exerciseId === 'db_lateral_raise')?.supersetGroup
+    ).toBeNull();
+
+    // And full equipment drop to zero-equipment falls back cleanly to Body Weight Push lifts
+    const travelRepeat = generateWorkout({
+      splitId: 'ppl',
+      dayKey: 'push',
+      settings: {
+        ...repeatSettings,
+        activeGymProfile: 'bodyweight',
+        equipment: BODYWEIGHT_GYM_EQUIPMENT,
+      },
+      completedWorkouts: [completedPush],
+      preferences: {},
+      variationSeed: 0,
+    });
+    expect(travelRepeat.exercises.length).toBe(5);
+    for (const ex of travelRepeat.exercises) {
+      const def = EXERCISE_MAP[ex.exerciseId];
+      expect(def.requiredEquipment.every((eq) => eq === 'bodyweight')).toBe(true);
+    }
+
+    // 4. Default 'shuffle' mode avoids repeating exact prior lineup when unpinned
+    const shuffleDefault = generateWorkout({
+      splitId: 'ppl',
+      dayKey: 'push',
+      settings: {
+        ...repeatSettings,
+        defaultLineupMode: 'shuffle',
+      },
+      completedWorkouts: [completedPush],
+      preferences: {},
+      variationSeed: 0,
+    });
+    expect(shuffleDefault.exercises.map((e) => e.exerciseId)).not.toEqual(prevExerciseIds);
+  });
 });

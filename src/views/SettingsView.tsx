@@ -655,6 +655,39 @@ export function SettingsView({
             onToggle={() => toggleSection('workout_experience')}
           >
             <div className="space-y-2.5 text-xs">
+              <div className="pb-2.5 border-b border-[var(--border-subtle)] space-y-1.5">
+                <div>
+                  <div className="font-medium">Default workout lineup</div>
+                  <div className="text-[11px] text-[var(--text-muted)]">
+                    Repeat last week&apos;s lifts with updated targets, or shuffle fresh variations
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 rounded-xl bg-[var(--bg-surface)] p-1 font-semibold">
+                  {(
+                    [
+                      { id: 'shuffle', label: 'Shuffle New' },
+                      { id: 'repeat', label: 'Repeat Last' },
+                    ] as const
+                  ).map((opt) => {
+                    const active = (settings.defaultLineupMode ?? 'shuffle') === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => onUpdateSettings({ defaultLineupMode: opt.id })}
+                        className={`h-8 rounded-lg text-xs font-semibold transition ${
+                          active
+                            ? 'bg-[var(--accent)] text-white'
+                            : 'text-[var(--text-secondary)]'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
               <label className="flex items-center justify-between gap-3 cursor-pointer">
                 <div>
                   <div className="font-medium">Auto-minimize completed lifts</div>

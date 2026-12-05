@@ -189,6 +189,7 @@ export function TrainView({
       split.days.some((d) => d.key === requestedDayKey)
     ) {
       setEditedPreview(null);
+      setVariationSeed(0);
       setSelectedDayKey(requestedDayKey);
     }
     onConsumeRequestedDay?.();
@@ -199,7 +200,13 @@ export function TrainView({
   useEffect(() => {
     setEditedPreview(null);
     setRemovedUndo(null);
-  }, [settings.activeGymProfile, settings.activeSplit, settings.equipment]);
+    setVariationSeed(0);
+  }, [
+    settings.activeGymProfile,
+    settings.activeSplit,
+    settings.equipment,
+    settings.defaultLineupMode,
+  ]);
   const [readinessView, setReadinessView] = useState<'bars' | 'map'>(
     () => settings.defaultReadinessView ?? 'bars'
   );
@@ -366,6 +373,23 @@ export function TrainView({
   const previewWorkout = editedPreview ?? generatedWorkout;
   previewWorkoutRef.current = previewWorkout;
 
+  const hasPreviousDayHistory = useMemo(
+    () =>
+      completedWorkouts.some((w) => {
+        if (!w.completedAt) return false;
+        if (activeDay.key === MOBILITY_DAY_KEY) {
+          return w.dayKey === MOBILITY_DAY_KEY;
+        }
+        return w.splitId === settings.activeSplit && w.dayKey === activeDay.key;
+      }),
+    [completedWorkouts, activeDay.key, settings.activeSplit]
+  );
+  const isRepeatingLast =
+    (settings.defaultLineupMode ?? 'shuffle') === 'repeat' &&
+    variationSeed === 0 &&
+    !editedPreview &&
+    hasPreviousDayHistory;
+
   const workoutHasLegs = useMemo(
     () => workoutHasLegExercises(previewWorkout.exercises, exerciseMap),
     [previewWorkout.exercises, exerciseMap]
@@ -390,6 +414,7 @@ export function TrainView({
   const handleSelectDay = (dayKey: string) => {
     setRemovedUndo(null);
     setEditedPreview(null);
+    setVariationSeed(0);
     setSelectedDayKey(dayKey);
   };
 
@@ -1135,6 +1160,11 @@ export function TrainView({
                   ? 'Today’s Mobility Flow'
                   : 'Today’s Lineup (Compounds → Isolations)'}
               </span>
+              {isRepeatingLast && (
+                <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-[var(--blue-soft)] text-[var(--blue)] shrink-0">
+                  Repeating Last
+                </span>
+              )}
             </h3>
             <p className="text-[10px] text-[var(--text-muted)] mt-0.5 pl-5 leading-snug">
               Tap lift for guide ·{' '}

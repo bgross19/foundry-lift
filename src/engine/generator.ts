@@ -160,6 +160,7 @@ export function generateWorkout(params: {
 
   const allExercises = getAllExercises(customExercises);
   const exerciseMap = buildExerciseMap(customExercises);
+  const repeatLast = (settings.defaultLineupMode ?? 'shuffle') === 'repeat' && variationSeed === 0;
 
   if (dayKey === MOBILITY_DAY_KEY) {
     const mobilityPool = allExercises.filter(
@@ -168,10 +169,29 @@ export function generateWorkout(params: {
         isExerciseAvailable(ex, settings.equipment) &&
         !preferences[ex.id]?.excluded
     );
-    const count = Math.min(mobilityPool.length, 7);
-    const ordered: ExerciseDef[] = [];
-    for (let i = 0; i < count; i++) {
-      ordered.push(mobilityPool[(i + variationSeed) % mobilityPool.length]);
+    let ordered: ExerciseDef[] = [];
+    if (repeatLast) {
+      const lastMobility = [...completedWorkouts]
+        .filter((w) => w.completedAt && w.dayKey === MOBILITY_DAY_KEY)
+        .sort((a, b) => new Date(b.completedAt!).getTime() - new Date(a.completedAt!).getTime())[0];
+      if (lastMobility) {
+        ordered = [...lastMobility.exercises]
+          .sort((a, b) => a.orderIndex - b.orderIndex)
+          .map((e) => exerciseMap[e.exerciseId])
+          .filter(
+            (def): def is ExerciseDef =>
+              Boolean(def) &&
+              def.movementPattern === 'mobility' &&
+              isExerciseAvailable(def, settings.equipment) &&
+              !preferences[def.id]?.excluded
+          );
+      }
+    }
+    if (ordered.length === 0) {
+      const count = Math.min(mobilityPool.length, 7);
+      for (let i = 0; i < count; i++) {
+        ordered.push(mobilityPool[(i + variationSeed) % mobilityPool.length]);
+      }
     }
     const now = new Date().toISOString();
     const workoutExercises: WorkoutExercise[] = ordered.map((def, idx) => ({
@@ -296,6 +316,89 @@ export function generateWorkout(params: {
 
     return score;
   };
+
+  if (repeatLast && lastSameDay) {
+    const orderedPrev = [...lastSameDay.exercises].sort(
+      (a, b) => a.orderIndex - b.orderIndex
+    );
+    const compatiblePrev = orderedPrev
+      .map((prev) => ({ prev, def: exerciseMap[prev.exerciseId] }))
+      .filter(
+        (item): item is { prev: WorkoutExercise; def: ExerciseDef } =>
+          Boolean(item.def) &&
+          item.def.movementPattern !== 'mobility' &&
+          isExerciseAvailable(item.def, settings.equipment) &&
+          !preferences[item.def.id]?.excluded
+      );
+
+    if (compatiblePrev.length > 0) {
+      const repeatedExercises: WorkoutExercise[] = compatiblePrev.map(({ prev, def }, idx) => {
+        const rebuilt = buildWorkoutExercise(
+          def,
+          idx,
+          completedWorkouts,
+          settings,
+          idx === 0
+        );
+        rebuilt.supersetGroup = prev.supersetGroup;
+        chosenIds.add(def.id);
+        return rebuilt;
+      });
+
+      const groupCounts = new Map<string, number>();
+      for (const ex of repeatedExercises) {
+        if (ex.supersetGroup) {
+          groupCounts.set(ex.supersetGroup, (groupCounts.get(ex.supersetGroup) ?? 0) + 1);
+        }
+      }
+      for (const ex of repeatedExercises) {
+        if (ex.supersetGroup && (groupCounts.get(ex.supersetGroup) ?? 0) <= 1) {
+          ex.supersetGroup = null;
+        }
+      }
+
+      if (compatiblePrev.length < orderedPrev.length) {
+        const desiredTotal = Math.min(targetCount, orderedPrev.length);
+        for (let i = 0; i < slots.length && repeatedExercises.length < desiredTotal; i++) {
+          const slot = slots[i];
+          const candidates = available
+            .filter((ex) => !chosenIds.has(ex.id))
+            .map((ex) => ({ ex, score: scoreForSlot(ex, slot) }))
+            .filter((item) => item.score > 0)
+            .sort((a, b) => b.score - a.score);
+          if (candidates.length === 0) continue;
+          const picked = candidates[0].ex;
+          chosenIds.add(picked.id);
+          repeatedExercises.push(
+            buildWorkoutExercise(
+              picked,
+              repeatedExercises.length,
+              completedWorkouts,
+              settings,
+              repeatedExercises.length === 0
+            )
+          );
+        }
+      }
+
+      const repeatNow = new Date().toISOString();
+      return {
+        id: createId(),
+        splitId,
+        dayKey: day.key,
+        title: splitId === 'custom' ? 'Custom Lift' : `${day.label}`,
+        gymProfile: settings.activeGymProfile,
+        startedAt: repeatNow,
+        completedAt: null,
+        durationSec: 0,
+        totalVolume: 0,
+        notes: '',
+        cooldownCompleted: false,
+        exercises: repeatedExercises.map((ex, idx) => ({ ...ex, orderIndex: idx })),
+        updatedAt: repeatNow,
+      };
+    }
+  }
 
   for (let i = 0; i < slots.length; i++) {
     const slot = slots[i];

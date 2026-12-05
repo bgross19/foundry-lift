@@ -506,6 +506,8 @@ export async function pullAndMergeCloud(userId: string): Promise<{
           localSettings.defaultConsistencyWeeks ?? DEFAULT_SETTINGS.defaultConsistencyWeeks,
         defaultReadinessView:
           localSettings.defaultReadinessView ?? DEFAULT_SETTINGS.defaultReadinessView,
+        defaultLineupMode:
+          localSettings.defaultLineupMode ?? DEFAULT_SETTINGS.defaultLineupMode,
         updatedAt: remote.updated_at,
       };
       saveSettings(mergedSettings);

@@ -163,6 +163,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   progressStatCards: ['sessions_7d', 'volume_7d', 'effort_80_20'],
   defaultConsistencyWeeks: 8,
   defaultReadinessView: 'bars',
+  defaultLineupMode: 'shuffle',
   updatedAt: new Date(0).toISOString(),
 };
 
