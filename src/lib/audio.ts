@@ -79,6 +79,50 @@ export function playRestCompleteChime(enabled = true): void {
 }
 
 /**
+ * Plays a light tactile pulse and subtle countdown tick for hold setup countdowns.
+ */
+export function playCountdownTickCue(enabled = true): void {
+  triggerHaptic(15);
+  if (!enabled) return;
+  const ctx = getAudioContext();
+  if (!ctx) return;
+  const now = ctx.currentTime;
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  osc.type = 'sine';
+  osc.frequency.setValueAtTime(520, now);
+  gain.gain.setValueAtTime(0.001, now);
+  gain.gain.exponentialRampToValueAtTime(0.11, now + 0.01);
+  gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+  osc.connect(gain);
+  gain.connect(ctx.destination);
+  osc.start(now);
+  osc.stop(now + 0.1);
+}
+
+/**
+ * Plays a crisp "GO" tone and medium haptic when the active hold timer starts counting up.
+ */
+export function playHoldStartCue(enabled = true): void {
+  triggerHaptic(45);
+  if (!enabled) return;
+  const ctx = getAudioContext();
+  if (!ctx) return;
+  const now = ctx.currentTime;
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  osc.type = 'triangle';
+  osc.frequency.setValueAtTime(880, now);
+  gain.gain.setValueAtTime(0.001, now);
+  gain.gain.exponentialRampToValueAtTime(0.15, now + 0.015);
+  gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+  osc.connect(gain);
+  gain.connect(ctx.destination);
+  osc.start(now);
+  osc.stop(now + 0.18);
+}
+
+/**
  * Plays a distinct target-reached haptic pulse + optional tone for timed isometric holds.
  */
 export function playHoldTargetCue(enabled = true): void {

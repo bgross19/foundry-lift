@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+  computeHoldTimerSnapshot,
   findNextIncompleteExerciseId,
   findNextSupersetPartnerId,
+  HOLD_COUNTDOWN_SEC,
   isExerciseCompleted,
   summarizeCompletedExercise,
 } from '../workoutFocus';
@@ -237,5 +239,51 @@ describe('workoutFocus helpers', () => {
       makeSet({ id: 'ul-3', completed: false }),
     ]);
     expect(findNextSupersetPartnerId([unevenShortDone, unevenLong], 'u-long')).toBeNull();
+  });
+
+  it('tracks 3-second get-ready countdown, holding count-up, and target completion', () => {
+    const startAt = 10_000 + HOLD_COUNTDOWN_SEC * 1000;
+    const targetSec = 45;
+
+    // 3s -> 2s -> 1s countdown phase
+    expect(computeHoldTimerSnapshot(startAt, targetSec, 10_000)).toEqual({
+      phase: 'countdown',
+      countdownRemainingSec: 3,
+      elapsedSec: 0,
+    });
+    expect(computeHoldTimerSnapshot(startAt, targetSec, 10_900)).toEqual({
+      phase: 'countdown',
+      countdownRemainingSec: 3,
+      elapsedSec: 0,
+    });
+    expect(computeHoldTimerSnapshot(startAt, targetSec, 11_000)).toEqual({
+      phase: 'countdown',
+      countdownRemainingSec: 2,
+      elapsedSec: 0,
+    });
+    expect(computeHoldTimerSnapshot(startAt, targetSec, 12_200)).toEqual({
+      phase: 'countdown',
+      countdownRemainingSec: 1,
+      elapsedSec: 0,
+    });
+
+    // Holding phase begins right at startedAtMs
+    expect(computeHoldTimerSnapshot(startAt, targetSec, startAt)).toEqual({
+      phase: 'holding',
+      countdownRemainingSec: 0,
+      elapsedSec: 0,
+    });
+    expect(computeHoldTimerSnapshot(startAt, targetSec, startAt + 12_400)).toEqual({
+      phase: 'holding',
+      countdownRemainingSec: 0,
+      elapsedSec: 12,
+    });
+
+    // Target reached once elapsed >= targetSec
+    expect(computeHoldTimerSnapshot(startAt, targetSec, startAt + 45_000)).toEqual({
+      phase: 'target_reached',
+      countdownRemainingSec: 0,
+      elapsedSec: 45,
+    });
   });
 });

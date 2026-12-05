@@ -119,3 +119,36 @@ export function summarizeCompletedExercise(
     prCount,
   };
 }
+
+export const HOLD_COUNTDOWN_SEC = 3;
+
+export interface HoldTimerSnapshot {
+  phase: 'countdown' | 'holding' | 'target_reached';
+  countdownRemainingSec: number;
+  elapsedSec: number;
+}
+
+/**
+ * Computes the current hold-timer phase (`countdown`, `holding`, or `target_reached`),
+ * remaining get-ready seconds, and active hold elapsed seconds.
+ */
+export function computeHoldTimerSnapshot(
+  startedAtMs: number,
+  targetSec: number,
+  nowMs: number
+): HoldTimerSnapshot {
+  const diffUntilStartMs = startedAtMs - nowMs;
+  if (diffUntilStartMs > 0) {
+    return {
+      phase: 'countdown',
+      countdownRemainingSec: Math.ceil(diffUntilStartMs / 1000),
+      elapsedSec: 0,
+    };
+  }
+  const elapsedSec = Math.max(0, Math.floor((nowMs - startedAtMs) / 1000));
+  return {
+    phase: elapsedSec >= targetSec ? 'target_reached' : 'holding',
+    countdownRemainingSec: 0,
+    elapsedSec,
+  };
+}

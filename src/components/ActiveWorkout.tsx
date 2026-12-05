@@ -37,6 +37,8 @@ import {
   getExerciseHistory,
 } from '../engine/progression';
 import {
+  playCountdownTickCue,
+  playHoldStartCue,
   playHoldTargetCue,
   playRestCompleteChime,
   triggerPrHaptic,
@@ -54,8 +56,10 @@ import {
 import { loadRestTimer, saveRestTimer } from '../lib/storage';
 import { useWakeLock } from '../lib/wakeLock';
 import {
+  computeHoldTimerSnapshot,
   findNextIncompleteExerciseId,
   findNextSupersetPartnerId,
+  HOLD_COUNTDOWN_SEC,
   isExerciseCompleted,
   summarizeCompletedExercise,
 } from '../lib/workoutFocus';
@@ -160,6 +164,12 @@ export function ActiveWorkout({
   const [supersetFocusId, setSupersetFocusId] = useState<string | null>(null);
   const exerciseRefs = useRef<Record<string, HTMLElement | null>>({});
   const supersetFocusTimerRef = useRef<number | null>(null);
+  const holdCueStateRef = useRef<{
+    startedAtMs: number;
+    lastCountdownSec: number | null;
+    startChimed: boolean;
+    targetChimed: boolean;
+  } | null>(null);
 
   const wakeLock = useWakeLock(settings.keepScreenAwake);
   const autoMinimizeLifts = settings.autoMinimizeCompletedLifts ?? true;
@@ -189,20 +199,46 @@ export function ActiveWorkout({
     };
   }, []);
 
-  // Inline stopwatch for timed holds (planks, carries)
+  // Inline stopwatch + 3-second get-ready countdown for timed holds (planks, carries)
   useEffect(() => {
     if (!holdTimer) return;
     const tick = () => {
       const current = Date.now();
       setNowMs(current);
-      const elapsedHoldSec = Math.floor((current - holdTimer.startedAtMs) / 1000);
-      if (elapsedHoldSec >= holdTimer.targetSec && !holdTimer.targetChimed) {
+      const snap = computeHoldTimerSnapshot(holdTimer.startedAtMs, holdTimer.targetSec, current);
+
+      let cue = holdCueStateRef.current;
+      if (!cue || cue.startedAtMs !== holdTimer.startedAtMs) {
+        cue = {
+          startedAtMs: holdTimer.startedAtMs,
+          lastCountdownSec: null,
+          startChimed: false,
+          targetChimed: holdTimer.targetChimed,
+        };
+        holdCueStateRef.current = cue;
+      }
+
+      if (snap.phase === 'countdown') {
+        if (snap.countdownRemainingSec !== cue.lastCountdownSec) {
+          cue.lastCountdownSec = snap.countdownRemainingSec;
+          playCountdownTickCue(settings.soundEnabled);
+        }
+        return;
+      }
+
+      if (!cue.startChimed) {
+        cue.startChimed = true;
+        playHoldStartCue(settings.soundEnabled);
+      }
+
+      if (snap.phase === 'target_reached' && !cue.targetChimed) {
+        cue.targetChimed = true;
         playHoldTargetCue(settings.soundEnabled);
         setHoldTimer((prev) => (prev ? { ...prev, targetChimed: true } : prev));
       }
     };
     tick();
-    const id = window.setInterval(tick, 250);
+    const id = window.setInterval(tick, 100);
     return () => window.clearInterval(id);
   }, [holdTimer, settings.soundEnabled]);
 
@@ -510,22 +546,50 @@ export function ActiveWorkout({
 
   const handleStartHoldTimer = (exRowId: string, targetSec: number) => {
     const now = Date.now();
+    const holdStartAtMs = now + HOLD_COUNTDOWN_SEC * 1000;
     setNowMs(now);
-    triggerSetCheckHaptic();
+    playCountdownTickCue(settings.soundEnabled);
+    holdCueStateRef.current = {
+      startedAtMs: holdStartAtMs,
+      lastCountdownSec: HOLD_COUNTDOWN_SEC,
+      startChimed: false,
+      targetChimed: false,
+    };
     setHoldTimer({
       exRowId,
-      startedAtMs: now,
+      startedAtMs: holdStartAtMs,
       targetSec: Math.max(5, targetSec),
+      targetChimed: false,
+    });
+  };
+
+  const handleSkipHoldCountdown = () => {
+    if (!holdTimer) return;
+    const now = Date.now();
+    setNowMs(now);
+    holdCueStateRef.current = {
+      startedAtMs: now,
+      lastCountdownSec: 0,
+      startChimed: true,
+      targetChimed: false,
+    };
+    playHoldStartCue(settings.soundEnabled);
+    setHoldTimer({
+      ...holdTimer,
+      startedAtMs: now,
       targetChimed: false,
     });
   };
 
   const handleStopAndLogHoldTimer = () => {
     if (!holdTimer) return;
-    const elapsedHoldSec = Math.max(
-      1,
-      Math.round((Date.now() - holdTimer.startedAtMs) / 1000)
-    );
+    const now = Date.now();
+    if (now < holdTimer.startedAtMs) {
+      holdCueStateRef.current = null;
+      setHoldTimer(null);
+      return;
+    }
+    const elapsedHoldSec = Math.max(1, Math.round((now - holdTimer.startedAtMs) / 1000));
     const exRow = workout.exercises.find((e) => e.id === holdTimer.exRowId);
     const working = exRow?.sets.filter((s) => !s.isWarmup) ?? [];
     const targetSet =
@@ -538,6 +602,7 @@ export function ActiveWorkout({
         true
       );
     }
+    holdCueStateRef.current = null;
     setHoldTimer(null);
   };
 
@@ -882,9 +947,11 @@ export function ActiveWorkout({
           const nextUncompletedSet = workingSets.find((s) => !s.completed);
           const holdTargetSec = nextUncompletedSet?.reps || exRow.targetRepMin || 45;
           const isHoldRunning = holdTimer?.exRowId === exRow.id;
-          const holdElapsedSec = isHoldRunning
-            ? Math.max(0, Math.floor((nowMs - holdTimer.startedAtMs) / 1000))
-            : 0;
+          const holdSnapshot = isHoldRunning
+            ? computeHoldTimerSnapshot(holdTimer.startedAtMs, holdTimer.targetSec, nowMs)
+            : null;
+          const isHoldCountdown = holdSnapshot?.phase === 'countdown';
+          const holdElapsedSec = holdSnapshot?.elapsedSec ?? 0;
           const completedWorking = workingSets.filter((s) => s.completed);
           const refWeightSet =
             completedWorking[completedWorking.length - 1] ?? workingSets[0];
@@ -1180,24 +1247,44 @@ export function ActiveWorkout({
               )}
 
               {isTimed && (
-                <div className="mb-3 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)] px-3 py-2 flex items-center justify-between gap-2">
+                <div
+                  className={`mb-3 rounded-xl border px-3 py-2 flex items-center justify-between gap-2 transition ${
+                    isHoldCountdown
+                      ? 'border-[var(--amber)]/50 bg-[var(--amber-soft)]/25'
+                      : 'bg-[var(--bg-input)] border-[var(--border-subtle)]'
+                  }`}
+                >
                   <div className="flex items-center gap-2 text-xs tabular-nums min-w-0">
                     <Timer
                       className={`h-3.5 w-3.5 shrink-0 ${
                         isHoldRunning
-                          ? holdElapsedSec >= holdTimer.targetSec
+                          ? isHoldCountdown
+                            ? 'text-[var(--amber)] animate-pulse'
+                            : holdElapsedSec >= holdTimer.targetSec
                             ? 'text-[var(--emerald)]'
                             : 'text-[var(--accent)] animate-pulse'
                           : 'text-[var(--text-muted)]'
                       }`}
                     />
-                    {isHoldRunning ? (
-                      <span className="font-bold">
-                        {formatRest(holdElapsedSec)}{' '}
-                        <span className="text-[var(--text-muted)] font-normal">
-                          / {holdTimer.targetSec}s target
+                    {isHoldRunning && holdSnapshot ? (
+                      isHoldCountdown ? (
+                        <span className="font-semibold text-[var(--text-primary)]">
+                          Get ready…{' '}
+                          <span className="font-extrabold text-[var(--amber)]">
+                            {holdSnapshot.countdownRemainingSec}
+                          </span>{' '}
+                          <span className="text-[var(--text-muted)] font-normal">
+                            / {holdTimer.targetSec}s target
+                          </span>
                         </span>
-                      </span>
+                      ) : (
+                        <span className="font-bold">
+                          {formatRest(holdElapsedSec)}{' '}
+                          <span className="text-[var(--text-muted)] font-normal">
+                            / {holdTimer.targetSec}s target
+                          </span>
+                        </span>
+                      )
                     ) : (
                       <span className="text-[var(--text-secondary)] truncate">
                         Hold timer · target {holdTargetSec}s
@@ -1206,21 +1293,45 @@ export function ActiveWorkout({
                   </div>
                   <div className="flex items-center gap-1.5 shrink-0">
                     {isHoldRunning ? (
-                      <>
-                        <button
-                          onClick={handleStopAndLogHoldTimer}
-                          className="h-7 px-2.5 rounded-lg bg-[var(--emerald)] text-white text-[11px] font-bold flex items-center gap-1 active:scale-95"
-                        >
-                          <Square className="h-2.5 w-2.5 fill-current" />
-                          Log {Math.max(1, holdElapsedSec)}s
-                        </button>
-                        <button
-                          onClick={() => setHoldTimer(null)}
-                          className="h-7 px-2 rounded-lg bg-[var(--bg-surface)] text-[11px] text-[var(--text-secondary)]"
-                        >
-                          Cancel
-                        </button>
-                      </>
+                      isHoldCountdown ? (
+                        <>
+                          <button
+                            onClick={handleSkipHoldCountdown}
+                            className="h-7 px-2.5 rounded-lg bg-[var(--accent)] text-white text-[11px] font-bold flex items-center gap-1 active:scale-95"
+                          >
+                            <Play className="h-2.5 w-2.5 fill-current" />
+                            Start Now
+                          </button>
+                          <button
+                            onClick={() => {
+                              holdCueStateRef.current = null;
+                              setHoldTimer(null);
+                            }}
+                            className="h-7 px-2 rounded-lg bg-[var(--bg-surface)] text-[11px] text-[var(--text-secondary)]"
+                          >
+                            Cancel
+                          </button>
+                        </>
+                      ) : (
+                        <>
+                          <button
+                            onClick={handleStopAndLogHoldTimer}
+                            className="h-7 px-2.5 rounded-lg bg-[var(--emerald)] text-white text-[11px] font-bold flex items-center gap-1 active:scale-95"
+                          >
+                            <Square className="h-2.5 w-2.5 fill-current" />
+                            Log {Math.max(1, holdElapsedSec)}s
+                          </button>
+                          <button
+                            onClick={() => {
+                              holdCueStateRef.current = null;
+                              setHoldTimer(null);
+                            }}
+                            className="h-7 px-2 rounded-lg bg-[var(--bg-surface)] text-[11px] text-[var(--text-secondary)]"
+                          >
+                            Cancel
+                          </button>
+                        </>
+                      )
                     ) : (
                       <button
                         onClick={() => handleStartHoldTimer(exRow.id, holdTargetSec)}
