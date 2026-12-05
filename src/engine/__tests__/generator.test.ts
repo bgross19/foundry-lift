@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { EXERCISE_MAP } from '../../data/exercises';
 import {
+  BODYWEIGHT_GYM_EQUIPMENT,
   COMMERCIAL_GYM_EQUIPMENT,
   DEFAULT_SETTINGS,
   HOME_GYM_EQUIPMENT,
@@ -288,6 +289,33 @@ describe('workout generator', () => {
       expect(ex.targetRepMax).toBe(60);
       expect(ex.restSec).toBe(20);
       expect(ex.sets.every((s) => !s.isWarmup && s.weight === 0 && s.reps === 45)).toBe(true);
+    }
+  });
+
+  it('generates full zero-equipment sessions across Legs, Push, and Pull in Body Weight Workout mode', () => {
+    const bwSettings: UserSettings = {
+      ...DEFAULT_SETTINGS,
+      activeGymProfile: 'bodyweight',
+      equipment: BODYWEIGHT_GYM_EQUIPMENT,
+      liftsPerWorkout: 5,
+    };
+
+    for (const dayKey of ['legs', 'push', 'pull'] as const) {
+      const w = generateWorkout({
+        splitId: 'ppl',
+        dayKey,
+        settings: bwSettings,
+        completedWorkouts: [],
+        preferences: {},
+      });
+      expect(w.gymProfile).toBe('bodyweight');
+      expect(w.exercises.length).toBeGreaterThanOrEqual(5);
+      for (const ex of w.exercises) {
+        const def = EXERCISE_MAP[ex.exerciseId];
+        expect(def).toBeDefined();
+        expect(def.requiredEquipment.every((eq) => eq === 'bodyweight')).toBe(true);
+        expect(def.movementPattern).not.toBe('mobility');
+      }
     }
   });
 });

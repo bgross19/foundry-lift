@@ -281,6 +281,19 @@ export function generateWorkout(params: {
       score -= 18;
     }
 
+    const hasLoadedEquipment =
+      settings.equipment.barbell ||
+      settings.equipment.dumbbell ||
+      settings.equipment.kettlebell ||
+      settings.equipment.cable ||
+      settings.equipment.machine;
+    const isPureBodyweight =
+      ex.requiredEquipment.length > 0 &&
+      ex.requiredEquipment.every((eq) => eq === 'bodyweight');
+    if (hasLoadedEquipment && isPureBodyweight && !isPinned && ex.movementPattern !== 'core') {
+      score -= 14;
+    }
+
     return score;
   };
 

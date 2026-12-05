@@ -87,6 +87,22 @@ export const HOME_GYM_EQUIPMENT: EquipmentMap = {
   machine: false,
 };
 
+export const BODYWEIGHT_GYM_EQUIPMENT: EquipmentMap = {
+  barbell: false,
+  rack: false,
+  dumbbell: false,
+  bench: false,
+  kettlebell: false,
+  bodyweight: true,
+  pullup_bar: false,
+  dip_bar: false,
+  landmine: false,
+  trap_bar: false,
+  band: false,
+  cable: false,
+  machine: false,
+};
+
 export const GYM_PROFILE_PRESETS: Record<Exclude<GymProfileId, 'custom'>, { label: string; equipment: EquipmentMap }> = {
   school: {
     label: 'School Gym',
@@ -100,11 +116,16 @@ export const GYM_PROFILE_PRESETS: Record<Exclude<GymProfileId, 'custom'>, { labe
     label: 'Home Gym',
     equipment: HOME_GYM_EQUIPMENT,
   },
+  bodyweight: {
+    label: 'Body Weight Workout',
+    equipment: BODYWEIGHT_GYM_EQUIPMENT,
+  },
 };
 
 export function formatGymProfileLabel(profile: GymProfileId): string {
   if (profile === 'commercial') return 'Commercial Gym';
   if (profile === 'home') return 'Home Gym';
+  if (profile === 'bodyweight') return 'Body Weight Workout';
   if (profile === 'custom') return 'Custom Gym';
   return 'School Gym';
 }
