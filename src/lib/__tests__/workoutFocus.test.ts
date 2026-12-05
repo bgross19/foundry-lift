@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   findNextIncompleteExerciseId,
+  findNextSupersetPartnerId,
   isExerciseCompleted,
   summarizeCompletedExercise,
 } from '../workoutFocus';
@@ -159,5 +160,82 @@ describe('workoutFocus helpers', () => {
     expect(summarizeCompletedExercise(timedBw, PLANK_DEF, 'lbs', true).bestSetLabel).toBe(
       '60s'
     );
+  });
+
+  it('identifies the superset partner lift needing the next working set across rounds and tri-sets', () => {
+    const makeSupersetEx = (
+      id: string,
+      supersetGroup: string | null,
+      sets: WorkoutSet[]
+    ): WorkoutExercise => ({
+      ...makeExercise(id, sets),
+      supersetGroup,
+    });
+
+    // Non-superset lift returns null
+    const solo = makeSupersetEx('solo', null, [makeSet({ id: 's1', completed: true })]);
+    expect(findNextSupersetPartnerId([solo], 'solo')).toBeNull();
+
+    // 2-lift superset [A (with 1 warmup), B (no warmup)], 3 rounds
+    const exA = makeSupersetEx('ex-a', 'A', [
+      makeSet({ id: 'a-wu', isWarmup: true, completed: false }),
+      makeSet({ id: 'a-1', completed: true }),
+      makeSet({ id: 'a-2', completed: false }),
+      makeSet({ id: 'a-3', completed: false }),
+    ]);
+    const exB = makeSupersetEx('ex-b', 'A', [
+      makeSet({ id: 'b-1', completed: false }),
+      makeSet({ id: 'b-2', completed: false }),
+      makeSet({ id: 'b-3', completed: false }),
+    ]);
+
+    // Round 1: A set 1 done -> scroll to B; B set 1 done -> round complete (null)
+    expect(findNextSupersetPartnerId([exA, exB], 'ex-a')).toBe('ex-b');
+    const exBRound1 = makeSupersetEx('ex-b', 'A', [
+      makeSet({ id: 'b-1', completed: true }),
+      makeSet({ id: 'b-2', completed: false }),
+      makeSet({ id: 'b-3', completed: false }),
+    ]);
+    expect(findNextSupersetPartnerId([exA, exBRound1], 'ex-b')).toBeNull();
+
+    // If user checks off B first on round 2, wraps upward to A cleanly
+    const exBRound2First = makeSupersetEx('ex-b', 'A', [
+      makeSet({ id: 'b-1', completed: true }),
+      makeSet({ id: 'b-2', completed: true }),
+      makeSet({ id: 'b-3', completed: false }),
+    ]);
+    expect(findNextSupersetPartnerId([exA, exBRound2First], 'ex-b')).toBe('ex-a');
+
+    // Tri-set [T1, T2, T3]: T1 -> T2 -> T3 -> null
+    const t1 = makeSupersetEx('t1', 'B', [
+      makeSet({ id: 't1-1', completed: true }),
+      makeSet({ id: 't1-2', completed: false }),
+    ]);
+    const t2 = makeSupersetEx('t2', 'B', [
+      makeSet({ id: 't2-1', completed: false }),
+      makeSet({ id: 't2-2', completed: false }),
+    ]);
+    const t3 = makeSupersetEx('t3', 'B', [
+      makeSet({ id: 't3-1', completed: false }),
+      makeSet({ id: 't3-2', completed: false }),
+    ]);
+    expect(findNextSupersetPartnerId([t1, t2, t3], 't1')).toBe('t2');
+
+    const t2Done1 = makeSupersetEx('t2', 'B', [
+      makeSet({ id: 't2-1', completed: true }),
+      makeSet({ id: 't2-2', completed: false }),
+    ]);
+    expect(findNextSupersetPartnerId([t1, t2Done1, t3], 't2')).toBe('t3');
+
+    // Uneven set counts: completed partner is skipped rather than scrolled back to
+    const unevenShortDone = makeSupersetEx('u-done', 'C', [
+      makeSet({ id: 'u-1', completed: true }),
+    ]);
+    const unevenLong = makeSupersetEx('u-long', 'C', [
+      makeSet({ id: 'ul-1', completed: true }),
+      makeSet({ id: 'ul-2', completed: true }),
+      makeSet({ id: 'ul-3', completed: false }),
+    ]);
+    expect(findNextSupersetPartnerId([unevenShortDone, unevenLong], 'u-long')).toBeNull();
   });
 });

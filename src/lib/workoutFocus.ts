@@ -2,12 +2,51 @@ import { formatWeightDisplay } from '../engine/progression';
 import type { ExerciseDef, Units, WorkoutExercise } from '../types/workout';
 
 /**
+ * Returns the count of completed working sets (or all completed sets if none are working).
+ */
+export function countCompletedWorkingSets(ex: WorkoutExercise): number {
+  const working = ex.sets.filter((s) => !s.isWarmup);
+  const target = working.length > 0 ? working : ex.sets;
+  return target.filter((s) => s.completed).length;
+}
+
+/**
  * Returns true once all working sets (or all sets if none are working) are completed.
  */
 export function isExerciseCompleted(ex: WorkoutExercise): boolean {
   const working = ex.sets.filter((s) => !s.isWarmup);
   const target = working.length > 0 ? working : ex.sets;
   return target.length > 0 && target.every((s) => s.completed);
+}
+
+/**
+ * Finds the partner lift in the same superset that still needs to complete the
+ * current round, prioritizing lifts below `justUpdatedId` before wrapping upward.
+ */
+export function findNextSupersetPartnerId(
+  exercises: WorkoutExercise[],
+  justUpdatedId: string
+): string | null {
+  const currentIdx = exercises.findIndex((ex) => ex.id === justUpdatedId);
+  if (currentIdx === -1) return null;
+
+  const current = exercises[currentIdx];
+  if (!current.supersetGroup) return null;
+
+  const currentCompleted = countCompletedWorkingSets(current);
+  if (currentCompleted <= 0) return null;
+
+  const isBehindAndIncomplete = (other: WorkoutExercise): boolean =>
+    other.id !== current.id &&
+    other.supersetGroup === current.supersetGroup &&
+    !isExerciseCompleted(other) &&
+    countCompletedWorkingSets(other) < currentCompleted;
+
+  const after = exercises.slice(currentIdx + 1).find(isBehindAndIncomplete);
+  if (after) return after.id;
+
+  const before = exercises.slice(0, currentIdx).find(isBehindAndIncomplete);
+  return before ? before.id : null;
 }
 
 /**
