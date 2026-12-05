@@ -10,6 +10,15 @@ export interface ReleaseNote {
  */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '2.18.1',
+    date: '2026-12-05',
+    title: 'Separate Compound & Isolation Set Targets (2 Sets Default for Isolations)',
+    highlights: [
+      'Isolation lifts now default to 2 working sets while compound lifts keep 3 working sets by default.',
+      'Adjust both Compound Sets and Isolation Sets (1–5 sets) independently under Settings → Training Protocol Targets, synced across your devices.',
+    ],
+  },
+  {
     version: '2.18.0',
     date: '2026-12-05',
     title: 'Welcome Experience, 3-Day Free Trial & Pre-Launch Store Hardening',

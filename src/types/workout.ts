@@ -115,6 +115,7 @@ export interface UserSettings {
   equipment: EquipmentMap;
   liftsPerWorkout: number;
   setsPerLift: number;
+  isolationSetsPerLift?: number;
   compoundRepMin: number;
   compoundRepMax: number;
   isolationRepMin: number;

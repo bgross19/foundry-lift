@@ -57,15 +57,19 @@ export function buildWorkoutExercise(
   const suggestion = suggestExerciseTargets(exercise, completedWorkouts, settings);
 
   const isLower = exercise.primaryMuscles.some((m) => LOWER_MUSCLES.includes(m));
-  let workingSetCount = settings.setsPerLift;
+  const baseSets =
+    exercise.category === 'isolation'
+      ? (settings.isolationSetsPerLift ?? 2)
+      : settings.setsPerLift;
+  let workingSetCount = baseSets;
   if (settings.trainingModifier === 'deload') {
-    workingSetCount = Math.min(2, settings.setsPerLift);
+    workingSetCount = Math.min(2, baseSets);
   } else if (
     settings.runnerFeaturesEnabled &&
     settings.trainingModifier === 'pre_long_run' &&
     isLower
   ) {
-    workingSetCount = Math.min(2, settings.setsPerLift);
+    workingSetCount = Math.min(2, baseSets);
   }
 
   const sets: WorkoutSet[] = [];
