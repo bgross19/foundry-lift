@@ -1047,6 +1047,7 @@ export function App() {
               units={settings.units}
               customExercises={customExercises}
               stravaRuns={effectiveStravaRuns}
+              plannedWorkouts={plannedWorkouts}
               settings={settings}
               onUpdateSettings={handleUpdateSettings}
             />

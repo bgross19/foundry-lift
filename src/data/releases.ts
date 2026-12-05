@@ -10,6 +10,16 @@ export interface ReleaseNote {
  */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '2.16.0',
+    date: '2026-12-05',
+    title: 'Multi-Activity Consistency Heatmap',
+    highlights: [
+      'Runs (blue) and Mobility routines (amber) now fill your 16-week Consistency calendar in Progress alongside strength Lifts (green).',
+      'Completing two activities on the same day slices the calendar square cleanly corner-to-corner with both colors.',
+      'Completing all three on one day displays a 3-color diagonal split, with a breakdown of every session when you tap the square.',
+    ],
+  },
+  {
     version: '2.15.1',
     date: '2026-12-05',
     title: 'Distinct Gym Profile Icons',
