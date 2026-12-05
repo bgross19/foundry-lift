@@ -10,6 +10,15 @@ export interface ReleaseNote {
  */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '2.15.0',
+    date: '2026-12-05',
+    title: 'Tap-to-Inspect Lift Guides & History',
+    highlights: [
+      'Tapping any lift in Today’s Lineup now opens a quick-view pop-up with step-by-step instructions on how to perform the movement and your key form cue.',
+      'See at-a-glance recent history right inside the pop-up, including when you last performed the lift, weights and reps across sets, all-time bests, and editable setup notes.',
+    ],
+  },
+  {
     version: '2.14.0',
     date: '2026-12-05',
     title: 'Body Weight Travel Gym & Expanded Exercise Library',

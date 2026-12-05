@@ -68,6 +68,7 @@ import type {
   WorkoutExercise,
 } from '../types/workout';
 import { CustomExerciseModal } from '../components/CustomExerciseModal';
+import { LiftDetailModal } from '../components/LiftDetailModal';
 import { MuscleMapSvg } from '../components/MuscleMapSvg';
 import { SwapExerciseModal } from '../components/SwapExerciseModal';
 
@@ -185,7 +186,9 @@ export function TrainView({
   const [swapModal, setSwapModal] = useState<{ mode: 'swap' | 'add'; targetExRowId?: string } | null>(
     null
   );
+  const [detailExRowId, setDetailExRowId] = useState<string | null>(null);
   const [showCustomModal, setShowCustomModal] = useState(false);
+  const suppressClickUntilRef = useRef(0);
 
   const [dragId, setDragId] = useState<string | null>(null);
   const [dragOffsetY, setDragOffsetY] = useState(0);
@@ -452,6 +455,7 @@ export function TrainView({
     g.cardHeight = rect.height;
     g.lastClientY = clientY;
     renderedOffsetYRef.current = 0;
+    suppressClickUntilRef.current = Date.now() + 350;
     triggerHaptic(30);
     setDragId(id);
     setDragOffsetY(0);
@@ -481,6 +485,7 @@ export function TrainView({
         }
 
         if (absX >= SWIPE_LOCK_PX && absX > absY * 1.35) {
+          suppressClickUntilRef.current = Date.now() + 350;
           const cfg = swipeConfigRef.current;
           if (cfg.left === 'none' && cfg.right === 'none') {
             g.mode = 'scroll';
@@ -492,6 +497,7 @@ export function TrainView({
           g.pendingId = null;
           g.swipeArmed = false;
         } else if (absY >= SWIPE_LOCK_PX && absY >= absX) {
+          suppressClickUntilRef.current = Date.now() + 350;
           g.mode = 'scroll';
           g.pendingId = null;
           return;
@@ -567,6 +573,9 @@ export function TrainView({
 
     const onPointerUpOrCancel = (e: PointerEvent) => {
       const g = gestureRef.current;
+      if (g.mode === 'swipe' || g.mode === 'drag') {
+        suppressClickUntilRef.current = Date.now() + 350;
+      }
       if (g.mode === 'swipe' && g.swipeId) {
         const targetId = g.swipeId;
         const shouldCommit =
@@ -696,6 +705,10 @@ export function TrainView({
 
   const targetMuscles =
     settings.activeSplit === 'custom' ? customMuscles : activeDay.targetMuscles;
+  const detailExRow = detailExRowId
+    ? previewWorkout.exercises.find((e) => e.id === detailExRowId) ?? null
+    : null;
+  const detailDef = detailExRow ? exerciseMap[detailExRow.exerciseId] ?? null : null;
 
   return (
     <div className="space-y-4 pb-28">
@@ -1015,6 +1028,7 @@ export function TrainView({
               </span>
             </h3>
             <p className="text-[10px] text-[var(--text-muted)] mt-0.5 pl-5 truncate">
+              Tap lift for guide ·{' '}
               {formatLineupSwipeHint(swipeConfig, previewWorkout.exercises.length > 1)}
             </p>
           </div>
@@ -1197,6 +1211,21 @@ export function TrainView({
                   if (el) itemRefs.current.set(exRow.id, el);
                   else itemRefs.current.delete(exRow.id);
                 }}
+                role="button"
+                tabIndex={0}
+                aria-label={`View form guide and history for ${def.name}`}
+                onClick={(e) => {
+                  if ((e.target as HTMLElement | null)?.closest('button')) return;
+                  if (Date.now() < suppressClickUntilRef.current) return;
+                  setDetailExRowId(exRow.id);
+                }}
+                onKeyDown={(e) => {
+                  if (e.target !== e.currentTarget) return;
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    setDetailExRowId(exRow.id);
+                  }
+                }}
                 onPointerDown={(e) => startCardHold(exRow.id, e, false)}
                 onContextMenu={(e) => {
                   if (
@@ -1223,7 +1252,7 @@ export function TrainView({
                 } ${
                   isDragging
                     ? 'z-20 shadow-2xl border-[var(--accent)] ring-2 ring-[var(--accent)]/35 cursor-grabbing'
-                    : ''
+                    : 'cursor-pointer hover:border-[var(--accent)]/40'
                 }`}
               >
               <div className="flex items-center gap-2 min-w-0 flex-1">
@@ -1317,6 +1346,23 @@ export function TrainView({
           );
         })}
       </div>
+
+      {detailExRow && detailDef && (
+        <LiftDetailModal
+          exercise={detailDef}
+          workoutExercise={detailExRow}
+          settings={settings}
+          completedWorkouts={completedWorkouts}
+          preference={preferences[detailDef.id]}
+          onUpdatePreference={onUpdatePreference}
+          onSwap={() => {
+            const id = detailExRow.id;
+            setDetailExRowId(null);
+            setSwapModal({ mode: 'swap', targetExRowId: id });
+          }}
+          onClose={() => setDetailExRowId(null)}
+        />
+      )}
 
       {swapModal && (
         <SwapExerciseModal
