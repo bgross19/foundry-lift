@@ -33,6 +33,7 @@ import {
   getWorkoutMonthKey,
 } from '../lib/historyFilter';
 import type { ExerciseDef, Units, Workout } from '../types/workout';
+import { GymProfileIcon } from '../components/GymProfileIcon';
 
 interface Props {
   workouts: Workout[];
@@ -353,9 +354,13 @@ export function HistoryView({
                 >
                   <div className="flex items-start justify-between gap-2 mb-2">
                     <div>
-                      <div className="text-xs text-[var(--text-secondary)]">
-                        {formatDateShort(w.completedAt ?? w.startedAt)} ·{' '}
-                        {formatGymProfileLabel(w.gymProfile)}
+                      <div className="text-xs text-[var(--text-secondary)] flex items-center gap-1.5 flex-wrap">
+                        <span>{formatDateShort(w.completedAt ?? w.startedAt)}</span>
+                        <span>·</span>
+                        <span className="inline-flex items-center gap-1">
+                          <GymProfileIcon profile={w.gymProfile} className="h-3 w-3 shrink-0" />
+                          {formatGymProfileLabel(w.gymProfile)}
+                        </span>
                       </div>
                       <div className="text-base font-bold mt-0.5">{w.title}</div>
                     </div>
