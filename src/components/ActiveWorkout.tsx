@@ -55,6 +55,7 @@ import { loadRestTimer, saveRestTimer } from '../lib/storage';
 import { useWakeLock } from '../lib/wakeLock';
 import {
   findNextIncompleteExerciseId,
+  findNextSupersetPartnerId,
   isExerciseCompleted,
   summarizeCompletedExercise,
 } from '../lib/workoutFocus';
@@ -156,7 +157,9 @@ export function ActiveWorkout({
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [prBanner, setPrBanner] = useState<string | null>(null);
   const [expandedCompleted, setExpandedCompleted] = useState<Record<string, boolean>>({});
+  const [supersetFocusId, setSupersetFocusId] = useState<string | null>(null);
   const exerciseRefs = useRef<Record<string, HTMLElement | null>>({});
+  const supersetFocusTimerRef = useRef<number | null>(null);
 
   const wakeLock = useWakeLock(settings.keepScreenAwake);
   const autoMinimizeLifts = settings.autoMinimizeCompletedLifts ?? true;
@@ -177,6 +180,14 @@ export function ActiveWorkout({
   useEffect(() => {
     saveRestTimer(restTimer ? { workoutId: workout.id, ...restTimer } : null);
   }, [workout.id, restTimer]);
+
+  useEffect(() => {
+    return () => {
+      if (supersetFocusTimerRef.current !== null) {
+        window.clearTimeout(supersetFocusTimerRef.current);
+      }
+    };
+  }, []);
 
   // Inline stopwatch for timed holds (planks, carries)
   useEffect(() => {
@@ -342,15 +353,29 @@ export function ActiveWorkout({
     });
   };
 
-  const focusNextExercise = (nextExercises: WorkoutExercise[], justCompletedId: string) => {
-    const nextId = findNextIncompleteExerciseId(nextExercises, justCompletedId);
-    if (!nextId) return;
+  const scrollToExercise = (targetId: string, highlightSuperset = false) => {
+    if (highlightSuperset) {
+      setSupersetFocusId(targetId);
+      if (supersetFocusTimerRef.current !== null) {
+        window.clearTimeout(supersetFocusTimerRef.current);
+      }
+      supersetFocusTimerRef.current = window.setTimeout(() => {
+        setSupersetFocusId((prev) => (prev === targetId ? null : prev));
+        supersetFocusTimerRef.current = null;
+      }, 1800);
+    }
     window.requestAnimationFrame(() => {
-      exerciseRefs.current[nextId]?.scrollIntoView({
+      exerciseRefs.current[targetId]?.scrollIntoView({
         behavior: 'smooth',
         block: 'start',
       });
     });
+  };
+
+  const focusNextExercise = (nextExercises: WorkoutExercise[], justCompletedId: string) => {
+    const nextId = findNextIncompleteExerciseId(nextExercises, justCompletedId);
+    if (!nextId) return;
+    scrollToExercise(nextId);
   };
 
   const handleMoveExercise = (index: number, direction: -1 | 1) => {
@@ -370,6 +395,8 @@ export function ActiveWorkout({
   ) => {
     const now = new Date().toISOString();
     const prevEx = workout.exercises.find((e) => e.id === exRowId);
+    const prevSet = prevEx?.sets.find((s) => s.id === setId);
+    const completedWorkingSet = patch.completed === true && Boolean(prevSet) && !prevSet!.isWarmup;
     const wasCompleted = prevEx ? isExerciseCompleted(prevEx) : false;
     let triggerRest: { name: string; restSec: number } | null = null;
     let newPrLabel: string | null = null;
@@ -399,26 +426,6 @@ export function ActiveWorkout({
               def.dumbbellMode
             )} × ${merged.reps}`;
           }
-
-          if (autoStartRest && autoStartRestPref) {
-            const partnerStillPending =
-              ex.supersetGroup &&
-              workout.exercises.some(
-                (other) =>
-                  other.id !== ex.id &&
-                  other.supersetGroup === ex.supersetGroup &&
-                  other.sets.some(
-                    (os) => !os.isWarmup && !os.completed && os.setIndex <= s.setIndex
-                  )
-              );
-
-            if (!partnerStillPending) {
-              triggerRest = {
-                name: def?.name ?? 'Exercise',
-                restSec: ex.restSec,
-              };
-            }
-          }
         } else if (patch.completed === false) {
           merged.isPr = false;
           merged.completedAt = null;
@@ -432,6 +439,24 @@ export function ActiveWorkout({
     touchWorkout(nextExercises);
     const updatedEx = nextExercises.find((e) => e.id === exRowId);
     const nowCompleted = updatedEx ? isExerciseCompleted(updatedEx) : false;
+    const nextSupersetPartnerId = completedWorkingSet
+      ? findNextSupersetPartnerId(nextExercises, exRowId)
+      : null;
+
+    if (
+      completedWorkingSet &&
+      autoStartRest &&
+      autoStartRestPref &&
+      !nextSupersetPartnerId &&
+      updatedEx
+    ) {
+      const def = exerciseMap[updatedEx.exerciseId];
+      triggerRest = {
+        name: def?.name ?? 'Exercise',
+        restSec: updatedEx.restSec,
+      };
+    }
+
     if (wasCompleted !== nowCompleted) {
       setExpandedCompleted((prev) => {
         if (!prev[exRowId]) return prev;
@@ -439,9 +464,12 @@ export function ActiveWorkout({
         delete next[exRowId];
         return next;
       });
-      if (!wasCompleted && nowCompleted && autoMinimizeLifts) {
-        focusNextExercise(nextExercises, exRowId);
-      }
+    }
+
+    if (nextSupersetPartnerId) {
+      scrollToExercise(nextSupersetPartnerId, true);
+    } else if (!wasCompleted && nowCompleted && autoMinimizeLifts) {
+      focusNextExercise(nextExercises, exRowId);
     }
     if (newPrLabel) {
       setPrBanner(newPrLabel);
@@ -973,7 +1001,7 @@ export function ActiveWorkout({
                   : exRow.supersetGroup
                   ? 'border-l-4 border-l-[var(--blue)] border-[var(--border-subtle)]'
                   : 'border-[var(--border-subtle)]'
-              }`}
+              } ${supersetFocusId === exRow.id ? 'ring-2 ring-[var(--blue)]/60' : ''}`}
             >
               <div className="flex items-start justify-between gap-2 mb-2">
                 <div className="min-w-0">

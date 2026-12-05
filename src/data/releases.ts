@@ -10,6 +10,15 @@ export interface ReleaseNote {
  */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '2.16.1',
+    date: '2026-12-05',
+    title: 'Superset Auto-Scroll to Partner Lift',
+    highlights: [
+      'Checking off a working set on the first lift in a superset now smoothly scrolls straight down to its partner lift and highlights it in blue.',
+      'Keeps your rest timer paused until all partner lifts in the current superset round are completed, even when compound lifts include warmup sets.',
+    ],
+  },
+  {
     version: '2.16.0',
     date: '2026-12-05',
     title: 'Multi-Activity Consistency Heatmap',
