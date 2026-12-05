@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import {
   Activity,
   Calendar,
+  Clock,
   Cloud,
   CloudOff,
   Dumbbell,
@@ -14,8 +15,12 @@ import {
   X,
 } from 'lucide-react';
 import { ActiveWorkout } from './components/ActiveWorkout';
-import { OnboardingModal } from './components/OnboardingModal';
+import {
+  OnboardingModal,
+  type OnboardingCompletionMode,
+} from './components/OnboardingModal';
 import { PullToRefresh } from './components/PullToRefresh';
+import { TrialLockModal } from './components/TrialLockModal';
 import { WhatsNewModal } from './components/WhatsNewModal';
 import { buildExerciseMap } from './data/exercises';
 import { LATEST_RELEASE, shouldShowWhatsNew } from './data/releases';
@@ -24,6 +29,7 @@ import { buildRepeatWorkout } from './engine/generator';
 import { deleteCurrentAccount } from './lib/accountClient';
 import { fetchCoachLinks } from './lib/coachClient';
 import { buildInvestorDemoDataset, type DemoCoachData } from './lib/demoData';
+import { downloadFile } from './lib/format';
 import {
   connectIntervalsApiKey,
   disconnectIntervals,
@@ -57,6 +63,7 @@ import {
   loadStravaRuns,
   loadStravaStatus,
   loadSyncQueue,
+  loadTrialStartedAt,
   loadWorkouts,
   markOnboarded,
   saveActiveDraft,
@@ -70,6 +77,7 @@ import {
   saveSettings,
   saveStravaRuns,
   saveStravaStatus,
+  saveTrialStartedAt,
   saveWorkouts,
   shouldResetLocalCacheForUser,
 } from './lib/storage';
@@ -83,12 +91,14 @@ import {
 } from './lib/stravaClient';
 import { matchStravaRunsToPlannedWorkouts } from './lib/stravaPlanMatch';
 import { getSupabaseClient } from './lib/supabase';
+import { isSupabaseConfigured } from './lib/supabaseConfig';
 import {
   enqueueSyncOp,
   flushSyncQueue,
   pullAndMergeCloud,
   type SyncStatus,
 } from './lib/sync';
+import { computeTrialStatus, formatTrialCountdown } from './lib/trial';
 import type { CoachAthleteLink } from './types/coach';
 import type {
   IntervalsStatus,
@@ -196,6 +206,12 @@ export function App() {
   const demoModeRef = useRef(false);
   demoModeRef.current = demoMode;
   const [demoCoachData, setDemoCoachData] = useState<DemoCoachData | null>(null);
+  const [authReady, setAuthReady] = useState(!isSupabaseConfigured);
+  const [trialStartedAt, setTrialStartedAt] = useState<string | null>(() =>
+    loadTrialStartedAt()
+  );
+  const [trialNowMs, setTrialNowMs] = useState(() => Date.now());
+  const [showTrialAuthModal, setShowTrialAuthModal] = useState(false);
   const realSnapshotRef = useRef<{
     settings: UserSettings;
     workouts: Workout[];
@@ -434,17 +450,23 @@ export function App() {
       saveOwnerUserId(uid);
       markOnboarded();
       setShowOnboarding(false);
+      setShowTrialAuthModal(false);
       runSync(uid, true);
     };
 
-    sb.auth.getSession().then(({ data }) => {
-      const u = data.session?.user ?? null;
-      setUserId(u?.id ?? null);
-      setUserEmail(u?.email ?? null);
-      if (u?.id) {
-        handleAuthenticatedUser(u.id);
-      }
-    });
+    sb.auth
+      .getSession()
+      .then(({ data }) => {
+        const u = data.session?.user ?? null;
+        setUserId(u?.id ?? null);
+        setUserEmail(u?.email ?? null);
+        if (u?.id) {
+          handleAuthenticatedUser(u.id);
+        }
+      })
+      .finally(() => {
+        setAuthReady(true);
+      });
 
     const { data: sub } = sb.auth.onAuthStateChange((event, session) => {
       const u = session?.user ?? null;
@@ -463,6 +485,37 @@ export function App() {
 
     return () => sub.subscription.unsubscribe();
   }, [runSync, resetLocalReactState]);
+
+  useEffect(() => {
+    if (!authReady || userId || demoMode || !isSupabaseConfigured || showOnboarding) return;
+    if (!trialStartedAt) {
+      const nowIso = new Date().toISOString();
+      setTrialStartedAt(nowIso);
+      saveTrialStartedAt(nowIso);
+    }
+  }, [authReady, userId, demoMode, showOnboarding, trialStartedAt]);
+
+  useEffect(() => {
+    if (userId || demoMode || !trialStartedAt) return;
+    const refresh = () => setTrialNowMs(Date.now());
+    const id = window.setInterval(refresh, 60_000);
+    const onVis = () => {
+      if (document.visibilityState === 'visible') refresh();
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener('visibilitychange', onVis);
+    };
+  }, [userId, demoMode, trialStartedAt]);
+
+  const trialStatus = computeTrialStatus({
+    userId,
+    demoMode,
+    isCloudConfigured: isSupabaseConfigured,
+    trialStartedAt,
+    nowMs: trialNowMs,
+  });
 
   // Handle Strava OAuth callback (?code=...&state=foundry_strava) via web URL or native deep link
   const processStravaOAuthParams = useCallback((params: URLSearchParams, cleanBrowserHistory: boolean) => {
@@ -768,7 +821,11 @@ export function App() {
     await clearWorkoutNotifications();
     clearLocalUserData();
     resetLocalReactState();
+    setUserId(null);
+    setUserEmail(null);
     setPasswordRecoveryMode(false);
+    setShowTrialAuthModal(false);
+    setShowOnboarding(true);
     setSyncStatus(
       typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'signed_out'
     );
@@ -782,8 +839,14 @@ export function App() {
     }
     await clearWorkoutNotifications();
     clearLocalUserData();
+    saveTrialStartedAt(null);
+    setTrialStartedAt(null);
     resetLocalReactState();
+    setUserId(null);
+    setUserEmail(null);
     setPasswordRecoveryMode(false);
+    setShowTrialAuthModal(false);
+    setShowOnboarding(true);
     setSyncStatus(
       typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'signed_out'
     );
@@ -818,10 +881,16 @@ export function App() {
     splitId: SplitId,
     startingWeights: StartingWeightBaselines | null,
     chosenUnits: Units,
-    runnerEnabled: boolean
+    runnerEnabled: boolean,
+    mode: OnboardingCompletionMode
   ) => {
     markOnboarded();
     saveLastSeenRelease(LATEST_RELEASE.version);
+    if ((mode === 'trial' || !userId) && !trialStartedAt) {
+      const nowIso = new Date().toISOString();
+      setTrialStartedAt(nowIso);
+      saveTrialStartedAt(nowIso);
+    }
     setShowOnboarding(false);
     const unitsChanged = chosenUnits !== settings.units;
     commitSettings({
@@ -844,6 +913,22 @@ export function App() {
         : settings.maxDumbbellWeight,
       startingWeights,
     });
+  };
+
+  const handleExportJsonBackup = () => {
+    const backup = {
+      exportedAt: new Date().toISOString(),
+      settings,
+      workouts,
+      plannedWorkouts,
+      preferences,
+      customExercises,
+    };
+    downloadFile(
+      `foundry-backup-${new Date().toISOString().slice(0, 10)}.json`,
+      JSON.stringify(backup, null, 2),
+      'application/json'
+    );
   };
 
   const handleChangeDraft = (next: Workout | null) => {
@@ -1103,6 +1188,26 @@ export function App() {
         </div>
       )}
 
+      {authReady && trialStatus.mode === 'active' && !showOnboarding && (
+        <div className="max-w-xl w-full mx-auto px-4 pt-3">
+          <div className="rounded-xl bg-[var(--blue-soft)] border border-[var(--blue)]/35 px-3 py-2 text-xs font-medium flex items-center justify-between gap-2">
+            <span className="flex items-center gap-1.5 text-[var(--text-primary)] truncate">
+              <Clock className="h-3.5 w-3.5 text-[var(--blue)] shrink-0" />
+              <span className="truncate">
+                3-Day Trial · <strong>{formatTrialCountdown(trialStatus)}</strong> — sign up free to sync &amp; unlock unlimited access
+              </span>
+            </span>
+            <button
+              type="button"
+              onClick={() => setShowTrialAuthModal(true)}
+              className="px-2.5 py-1 rounded-lg bg-[var(--blue)] text-white font-bold text-[11px] shrink-0 active:scale-95"
+            >
+              Sign Up
+            </button>
+          </div>
+        </div>
+      )}
+
       {updateAvailable && !updateDismissed && (
         <div className="max-w-xl w-full mx-auto px-4 pt-3">
           <div className="rounded-xl bg-[var(--accent-soft)] border border-[var(--accent)]/40 px-3 py-2 text-xs font-medium flex items-center justify-between gap-2">
@@ -1287,17 +1392,38 @@ export function App() {
         <OnboardingModal
           initialUnits={settings.units}
           onComplete={handleCompleteOnboarding}
-          onGoToSignIn={() => {
+          onSignedIn={() => {
             markOnboarded();
             saveLastSeenRelease(LATEST_RELEASE.version);
             setShowOnboarding(false);
-            setTab('settings');
           }}
           onExploreDemo={enterDemoMode}
         />
       )}
 
-      {showWhatsNew && (!showOnboarding || Boolean(userId)) && (
+      {!showOnboarding &&
+        !demoMode &&
+        !userId &&
+        ((authReady && trialStatus.isLocked) || showTrialAuthModal) && (
+          <TrialLockModal
+            locked={Boolean(authReady && trialStatus.isLocked)}
+            workoutsCount={workouts.length}
+            plannedCount={plannedWorkouts.length}
+            onExportBackup={handleExportJsonBackup}
+            onAuthenticated={() => {
+              markOnboarded();
+              saveLastSeenRelease(LATEST_RELEASE.version);
+              setShowTrialAuthModal(false);
+            }}
+            onClose={
+              authReady && trialStatus.isLocked
+                ? undefined
+                : () => setShowTrialAuthModal(false)
+            }
+          />
+        )}
+
+      {showWhatsNew && (!showOnboarding || Boolean(userId)) && !trialStatus.isLocked && (
         <WhatsNewModal onClose={handleCloseWhatsNew} />
       )}
 

@@ -10,6 +10,16 @@ export interface ReleaseNote {
  */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '2.18.0',
+    date: '2026-12-05',
+    title: 'Welcome Experience, 3-Day Free Trial & Pre-Launch Store Hardening',
+    highlights: [
+      'Redesigned Welcome & onboarding flow: pick your gym equipment, choose whether to incorporate running/hybrid scheduling, set your split, optionally estimate starting weights, then either create a free account right away or Test Free for 3 Days (with sign-up lock screen after 72h).',
+      'Extended user preferences (including Running toggle, Pace Zones, Coach Mode, Repeat/Shuffle default lineup mode, and swipe controls) now sync across devices via Supabase.',
+      'Pre-launch store compliance hardening: updated account deletion for all Hybrid & Coach tables, added public Terms of Service and support@foundrylift.com contact, aligned Capacitor CLI to v9, and wired native Keep-Awake support.',
+    ],
+  },
+  {
     version: '2.17.1',
     date: '2026-12-05',
     title: 'Default Lineup Mode: Repeat Last Workout or Shuffle New',

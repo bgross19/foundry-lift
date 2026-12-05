@@ -29,9 +29,10 @@ Use this checklist when completing Store listing questionnaires and third-party 
 
 ## 3. App Review Submission Notes
 Include these notes for Apple & Google reviewers:
-1. **Offline & Demo Access**: Foundry works 100% locally without requiring login (tap **Continue / Skip** on setup). Include a dedicated demo email/password if reviewers wish to test cloud sync.
-2. **Guideline 5.1.1(v) Account Deletion**: Reviewers can test permanent in-app account deletion under **Settings -> Supabase Cloud Sync -> Delete Account & All Data**.
-3. **Health / Medical Disclaimer**: Foundry provides general strength training and mobility tracking tools and does not provide medical advice.
+1. **Onboarding, 3-Day Free Trial & Sign-In Access**: New users see a Welcome screen with gym setup, optional running/hybrid prompt, split choice, optional starting weight estimator, and the choice to create an account immediately or **Test Free for 3 Days**. Interactive Demo Mode is also accessible from Welcome or `?demo=1`. Include a dedicated reviewer demo email/password in App Review Notes so reviewers can sign in cleanly and verify cloud sync + account unlock.
+2. **Guideline 5.1.1(v) Account Deletion**: Reviewers can test permanent in-app account deletion under **Settings -> Cloud Sync & Account -> Delete Account & All Data** (backed by `delete-account`, purging workouts, plans, watch/Strava links, coaching records, and auth identity).
+3. **Legal & Support**: Public URLs for Privacy Policy (`privacy.html`), Terms of Service (`terms.html`), and Support (`support.html` · `support@foundrylift.com`) are hosted in `public/` and linked inside Settings & Welcome.
+4. **Health / Medical Disclaimer**: Foundry provides general strength training and mobility tracking tools and does not provide medical advice.
 
 ---
 

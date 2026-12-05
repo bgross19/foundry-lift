@@ -7,7 +7,7 @@ This folder holds everything needed to package **Foundry** (`foundry-lift`) into
 ## Already Completed Compliance Foundations
 The following App Store & Play Store requirements are already implemented in Foundry:
 - **In-App Permanent Account Deletion** (Apple Guideline 5.1.1(v)): `Settings -> Delete Account & All Data` backed by Supabase Edge Function `delete-account`.
-- **Public Privacy Policy & Support Pages**: Hosted at `public/privacy.html` and `public/support.html` (`https://bgross19.github.io/foundry-lift/privacy.html` & `support.html`) and linked directly inside Settings.
+- **Public Privacy Policy, Terms & Support Pages**: Hosted at `public/privacy.html`, `public/terms.html`, and `public/support.html` (contact `support@foundrylift.com`) and linked directly inside Welcome and Settings.
 - **Privacy-First Demographic Estimator**: Ephemeral in-memory calculation in `StartingWeightEstimatorForm.tsx`; personal inputs are never persisted or transmitted.
 - **Brand & Trademark Scrub**: Split names, exercise names, protocol labels, and UI copy avoid third-party endorsements, and Strava integration follows "Connect with Strava" / "Powered by Strava" attribution.
 
@@ -48,7 +48,7 @@ Each module below is already implemented with automatic native Capacitor detecti
 |---|---|---|---|
 | **Lock-Screen Rest Timers** | `src/lib/notifications.ts` | `@capacitor/local-notifications` | Wired |
 | **Tactile Haptics** | `src/lib/audio.ts` | `@capacitor/haptics` | Wired |
-| **Keep Screen Awake** | `src/lib/wakeLock.ts` | Web Screen Wake Lock (or `@capacitor-community/keep-awake`) | Web fallback active |
+| **Keep Screen Awake** | `src/lib/wakeLock.ts` | `@capacitor-community/keep-awake` (+ Web Screen Wake Lock fallback) | Wired |
 | **Share `.fit` / CSV / JSON** | `src/lib/format.ts` | `@capacitor/filesystem` + `@capacitor/share` | Wired |
 | **Strava OAuth Deep Links** | `src/App.tsx`, `src/lib/nativePlatform.ts` | `@capacitor/browser` + `@capacitor/app` | Wired |
 

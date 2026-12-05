@@ -4,7 +4,9 @@ import type {
   PlannedWorkoutSport,
   PlannedWorkoutStatus,
   RunCategory,
+  RunDistanceUnit,
   RunPriority,
+  RunningPaceProfile,
   RunWorkoutNode,
 } from '../types/running';
 import type {
@@ -14,10 +16,14 @@ import type {
   ExerciseDef,
   ExercisePreference,
   GymProfileId,
+  LineupDefaultMode,
+  LineupSwipeAction,
   LoadType,
   MovementPattern,
   MuscleGroup,
+  ProgressStatId,
   SplitId,
+  StartingWeightBaselines,
   ThemeMode,
   TrainingModifier,
   Units,
@@ -45,6 +51,137 @@ import {
 import { getSupabaseClient } from './supabase';
 
 export type SyncStatus = 'offline' | 'signed_out' | 'syncing' | 'synced' | 'error';
+
+export function extractExtendedSettings(s: UserSettings): Record<string, unknown> {
+  return {
+    soundEnabled: s.soundEnabled,
+    runnerFeaturesEnabled: s.runnerFeaturesEnabled,
+    coachModeEnabled: Boolean(s.coachModeEnabled),
+    runDistanceUnit: s.runDistanceUnit ?? null,
+    runningPaceProfile: s.runningPaceProfile ?? null,
+    startingWeights: s.startingWeights ?? null,
+    lineupSwipeLeftAction:
+      s.lineupSwipeLeftAction ?? DEFAULT_SETTINGS.lineupSwipeLeftAction,
+    lineupSwipeRightAction:
+      s.lineupSwipeRightAction ?? DEFAULT_SETTINGS.lineupSwipeRightAction,
+    autoMinimizeCompletedLifts:
+      s.autoMinimizeCompletedLifts ?? DEFAULT_SETTINGS.autoMinimizeCompletedLifts,
+    autoStartRestTimer:
+      s.autoStartRestTimer ?? DEFAULT_SETTINGS.autoStartRestTimer,
+    weeklySessionGoal:
+      s.weeklySessionGoal ?? DEFAULT_SETTINGS.weeklySessionGoal,
+    progressStatCards:
+      s.progressStatCards ?? DEFAULT_SETTINGS.progressStatCards,
+    defaultConsistencyWeeks:
+      s.defaultConsistencyWeeks ?? DEFAULT_SETTINGS.defaultConsistencyWeeks,
+    defaultReadinessView:
+      s.defaultReadinessView ?? DEFAULT_SETTINGS.defaultReadinessView,
+    defaultLineupMode:
+      s.defaultLineupMode ?? DEFAULT_SETTINGS.defaultLineupMode,
+  };
+}
+
+export function mergeExtendedSettings(
+  remoteJson: unknown,
+  localSettings: UserSettings,
+  remoteSplit: SplitId,
+  remoteModifier: TrainingModifier
+): Pick<
+  UserSettings,
+  | 'soundEnabled'
+  | 'runnerFeaturesEnabled'
+  | 'coachModeEnabled'
+  | 'runDistanceUnit'
+  | 'runningPaceProfile'
+  | 'startingWeights'
+  | 'lineupSwipeLeftAction'
+  | 'lineupSwipeRightAction'
+  | 'autoMinimizeCompletedLifts'
+  | 'autoStartRestTimer'
+  | 'weeklySessionGoal'
+  | 'progressStatCards'
+  | 'defaultConsistencyWeeks'
+  | 'defaultReadinessView'
+  | 'defaultLineupMode'
+> {
+  const ext =
+    remoteJson && typeof remoteJson === 'object' && !Array.isArray(remoteJson)
+      ? (remoteJson as Record<string, unknown>)
+      : {};
+
+  const hasBool = (k: string): boolean | undefined =>
+    typeof ext[k] === 'boolean' ? (ext[k] as boolean) : undefined;
+
+  const runnerFeaturesEnabled =
+    hasBool('runnerFeaturesEnabled') ??
+    (localSettings.runnerFeaturesEnabled ||
+      remoteSplit === 'runner' ||
+      remoteModifier === 'pre_long_run');
+
+  const consistencyWeeks =
+    ext.defaultConsistencyWeeks === 8 || ext.defaultConsistencyWeeks === 16
+      ? ext.defaultConsistencyWeeks
+      : localSettings.defaultConsistencyWeeks ?? DEFAULT_SETTINGS.defaultConsistencyWeeks;
+
+  const readinessView =
+    ext.defaultReadinessView === 'bars' || ext.defaultReadinessView === 'map'
+      ? ext.defaultReadinessView
+      : localSettings.defaultReadinessView ?? DEFAULT_SETTINGS.defaultReadinessView;
+
+  const lineupMode =
+    ext.defaultLineupMode === 'shuffle' || ext.defaultLineupMode === 'repeat'
+      ? (ext.defaultLineupMode as LineupDefaultMode)
+      : localSettings.defaultLineupMode ?? DEFAULT_SETTINGS.defaultLineupMode;
+
+  const runDistanceUnit =
+    ext.runDistanceUnit === 'mi' || ext.runDistanceUnit === 'km'
+      ? (ext.runDistanceUnit as RunDistanceUnit)
+      : ext.runDistanceUnit === null
+      ? undefined
+      : localSettings.runDistanceUnit;
+
+  return {
+    soundEnabled: hasBool('soundEnabled') ?? localSettings.soundEnabled,
+    runnerFeaturesEnabled,
+    coachModeEnabled:
+      hasBool('coachModeEnabled') ?? localSettings.coachModeEnabled ?? false,
+    runDistanceUnit,
+    runningPaceProfile:
+      'runningPaceProfile' in ext
+        ? ((ext.runningPaceProfile as RunningPaceProfile | null) ?? null)
+        : localSettings.runningPaceProfile ?? null,
+    startingWeights:
+      'startingWeights' in ext
+        ? ((ext.startingWeights as StartingWeightBaselines | null) ?? null)
+        : localSettings.startingWeights ?? null,
+    lineupSwipeLeftAction:
+      typeof ext.lineupSwipeLeftAction === 'string'
+        ? (ext.lineupSwipeLeftAction as LineupSwipeAction)
+        : localSettings.lineupSwipeLeftAction ?? DEFAULT_SETTINGS.lineupSwipeLeftAction,
+    lineupSwipeRightAction:
+      typeof ext.lineupSwipeRightAction === 'string'
+        ? (ext.lineupSwipeRightAction as LineupSwipeAction)
+        : localSettings.lineupSwipeRightAction ?? DEFAULT_SETTINGS.lineupSwipeRightAction,
+    autoMinimizeCompletedLifts:
+      hasBool('autoMinimizeCompletedLifts') ??
+      localSettings.autoMinimizeCompletedLifts ??
+      DEFAULT_SETTINGS.autoMinimizeCompletedLifts,
+    autoStartRestTimer:
+      hasBool('autoStartRestTimer') ??
+      localSettings.autoStartRestTimer ??
+      DEFAULT_SETTINGS.autoStartRestTimer,
+    weeklySessionGoal:
+      typeof ext.weeklySessionGoal === 'number' && Number.isFinite(ext.weeklySessionGoal)
+        ? ext.weeklySessionGoal
+        : localSettings.weeklySessionGoal ?? DEFAULT_SETTINGS.weeklySessionGoal,
+    progressStatCards: Array.isArray(ext.progressStatCards)
+      ? (ext.progressStatCards as ProgressStatId[])
+      : localSettings.progressStatCards ?? DEFAULT_SETTINGS.progressStatCards,
+    defaultConsistencyWeeks: consistencyWeeks,
+    defaultReadinessView: readinessView,
+    defaultLineupMode: lineupMode,
+  };
+}
 
 export function enqueueSyncOp(op: Omit<SyncOp, 'id' | 'enqueuedAt'>): SyncOp[] {
   const queue = loadSyncQueue();
@@ -144,7 +281,7 @@ async function applyOpToCloud(userId: string, op: SyncOp): Promise<void> {
 
   if (op.type === 'upsert_settings') {
     const s = op.payload;
-    const { error } = await sb.from('user_settings').upsert({
+    const baseRow = {
       user_id: userId,
       active_split: s.activeSplit,
       active_gym_profile: s.activeGymProfile,
@@ -167,8 +304,24 @@ async function applyOpToCloud(userId: string, op: SyncOp): Promise<void> {
       auto_warmups: s.autoWarmups,
       auto_supersets: s.autoSupersets,
       updated_at: s.updatedAt,
+    };
+    const { error } = await sb.from('user_settings').upsert({
+      ...baseRow,
+      preferences_json: extractExtendedSettings(s),
     });
-    if (error) throw error;
+    if (error) {
+      const msg = error.message ?? '';
+      if (
+        error.code === '42703' ||
+        error.code === 'PGRST204' ||
+        msg.includes('preferences_json')
+      ) {
+        const retry = await sb.from('user_settings').upsert(baseRow);
+        if (retry.error) throw retry.error;
+        return;
+      }
+      throw error;
+    }
     return;
   }
 
@@ -480,34 +633,13 @@ export async function pullAndMergeCloud(userId: string): Promise<{
         theme: (remote.theme as ThemeMode) ?? DEFAULT_SETTINGS.theme,
         autoWarmups: Boolean(remote.auto_warmups ?? DEFAULT_SETTINGS.autoWarmups),
         autoSupersets: Boolean(remote.auto_supersets ?? DEFAULT_SETTINGS.autoSupersets),
-        soundEnabled: localSettings.soundEnabled,
         lockScreenNotifications: localSettings.lockScreenNotifications,
-        runnerFeaturesEnabled:
-          localSettings.runnerFeaturesEnabled ||
-          remoteSplit === 'runner' ||
-          remoteModifier === 'pre_long_run',
-        coachModeEnabled: localSettings.coachModeEnabled ?? false,
-        runDistanceUnit: localSettings.runDistanceUnit,
-        runningPaceProfile: localSettings.runningPaceProfile ?? null,
-        startingWeights: localSettings.startingWeights ?? null,
-        lineupSwipeLeftAction:
-          localSettings.lineupSwipeLeftAction ?? DEFAULT_SETTINGS.lineupSwipeLeftAction,
-        lineupSwipeRightAction:
-          localSettings.lineupSwipeRightAction ?? DEFAULT_SETTINGS.lineupSwipeRightAction,
-        autoMinimizeCompletedLifts:
-          localSettings.autoMinimizeCompletedLifts ?? DEFAULT_SETTINGS.autoMinimizeCompletedLifts,
-        autoStartRestTimer:
-          localSettings.autoStartRestTimer ?? DEFAULT_SETTINGS.autoStartRestTimer,
-        weeklySessionGoal:
-          localSettings.weeklySessionGoal ?? DEFAULT_SETTINGS.weeklySessionGoal,
-        progressStatCards:
-          localSettings.progressStatCards ?? DEFAULT_SETTINGS.progressStatCards,
-        defaultConsistencyWeeks:
-          localSettings.defaultConsistencyWeeks ?? DEFAULT_SETTINGS.defaultConsistencyWeeks,
-        defaultReadinessView:
-          localSettings.defaultReadinessView ?? DEFAULT_SETTINGS.defaultReadinessView,
-        defaultLineupMode:
-          localSettings.defaultLineupMode ?? DEFAULT_SETTINGS.defaultLineupMode,
+        ...mergeExtendedSettings(
+          remote.preferences_json,
+          localSettings,
+          remoteSplit,
+          remoteModifier
+        ),
         updatedAt: remote.updated_at,
       };
       saveSettings(mergedSettings);
