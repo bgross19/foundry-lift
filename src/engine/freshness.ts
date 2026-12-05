@@ -1,5 +1,6 @@
 import { buildExerciseMap } from '../data/exercises';
 import { MOBILITY_DAY_KEY, MUSCLE_LABELS, SPLITS } from '../data/splits';
+import type { PlannedWorkout } from '../types/running';
 import type {
   ExerciseDef,
   MuscleFreshness,
@@ -19,11 +20,21 @@ const EFFORT_RECOVERY_HOURS: Record<string, number> = {
   hard: 72,
 };
 
+export type HeatmapActivityKind = 'lift' | 'run' | 'mobility';
+
 export interface HeatmapDay {
   dateKey: string;
   count: number;
+  liftCount: number;
+  runCount: number;
+  mobilityCount: number;
+  activities: HeatmapActivityKind[];
   workingSets: number;
   titles: string[];
+  liftTitles: string[];
+  runTitles: string[];
+  mobilityTitles: string[];
+  runDistanceMeters: number;
   isToday: boolean;
   isFuture: boolean;
 }
@@ -33,6 +44,9 @@ export interface ConsistencyStats {
   currentWeeklyStreak: number;
   longestWeeklyStreak: number;
   totalWorkouts: number;
+  totalLifts: number;
+  totalRuns: number;
+  totalMobility: number;
 }
 
 function toLocalDateKey(d: Date): string {
@@ -172,32 +186,147 @@ export function recommendNextDay(
 }
 
 /**
- * Computes 16-week lifting consistency heatmap and weekly streaks (>=1 workout/week).
+ * Computes 16-week multi-activity consistency heatmap (lifts, runs, mobility)
+ * and weekly streaks (>=1 logged activity/week).
  */
 export function computeConsistencyStats(
   workouts: Workout[],
   nowMs: number = Date.now(),
-  numWeeks = 16
+  numWeeks = 16,
+  stravaRuns: StravaRunSummary[] = [],
+  plannedWorkouts: PlannedWorkout[] = []
 ): ConsistencyStats {
   const completed = workouts.filter((w) => Boolean(w.completedAt));
-  const byDay = new Map<string, { count: number; workingSets: number; titles: string[] }>();
+  interface DayBucket {
+    count: number;
+    liftCount: number;
+    runCount: number;
+    mobilityCount: number;
+    workingSets: number;
+    titles: string[];
+    liftTitles: string[];
+    runTitles: string[];
+    mobilityTitles: string[];
+    runDistanceMeters: number;
+  }
+  const byDay = new Map<string, DayBucket>();
+  const getOrCreateDay = (key: string): DayBucket => {
+    let bucket = byDay.get(key);
+    if (!bucket) {
+      bucket = {
+        count: 0,
+        liftCount: 0,
+        runCount: 0,
+        mobilityCount: 0,
+        workingSets: 0,
+        titles: [],
+        liftTitles: [],
+        runTitles: [],
+        mobilityTitles: [],
+        runDistanceMeters: 0,
+      };
+      byDay.set(key, bucket);
+    }
+    return bucket;
+  };
+
   const activeWeekKeys = new Set<string>();
+  const completedWorkoutIds = new Set<string>();
+  const seenStravaIds = new Set<number>();
+  let totalLifts = 0;
+  let totalRuns = 0;
+  let totalMobility = 0;
 
   for (const w of completed) {
+    completedWorkoutIds.add(w.id);
     const d = new Date(w.completedAt!);
+    if (Number.isNaN(d.getTime())) continue;
     const key = toLocalDateKey(d);
     const weekKey = toLocalDateKey(getMondayStart(d));
     activeWeekKeys.add(weekKey);
 
-    const sets = w.exercises.reduce(
-      (acc, ex) => acc + ex.sets.filter((s) => !s.isWarmup && s.completed).length,
-      0
-    );
-    const prev = byDay.get(key) ?? { count: 0, workingSets: 0, titles: [] };
-    prev.count += 1;
-    prev.workingSets += sets;
-    prev.titles.push(w.title);
-    byDay.set(key, prev);
+    const bucket = getOrCreateDay(key);
+    bucket.count += 1;
+
+    if (w.dayKey === MOBILITY_DAY_KEY) {
+      bucket.mobilityCount += 1;
+      totalMobility += 1;
+      const title = w.title || 'Mobility';
+      bucket.mobilityTitles.push(title);
+      bucket.titles.push(title);
+    } else {
+      const sets = w.exercises.reduce(
+        (acc, ex) => acc + ex.sets.filter((s) => !s.isWarmup && s.completed).length,
+        0
+      );
+      bucket.liftCount += 1;
+      totalLifts += 1;
+      bucket.workingSets += sets;
+      bucket.liftTitles.push(w.title);
+      bucket.titles.push(w.title);
+    }
+  }
+
+  for (const run of stravaRuns) {
+    seenStravaIds.add(run.id);
+    const d = new Date(run.startDate);
+    if (Number.isNaN(d.getTime())) continue;
+    const key = toLocalDateKey(d);
+    const weekKey = toLocalDateKey(getMondayStart(d));
+    activeWeekKeys.add(weekKey);
+
+    const bucket = getOrCreateDay(key);
+    bucket.count += 1;
+    bucket.runCount += 1;
+    totalRuns += 1;
+    bucket.runDistanceMeters += run.distanceMeters || 0;
+    const title = run.name || 'Run';
+    bucket.runTitles.push(title);
+    bucket.titles.push(title);
+  }
+
+  for (const pw of plannedWorkouts) {
+    if (pw.status !== 'completed') continue;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(pw.scheduledDate)) continue;
+    const [yr, mo, dy] = pw.scheduledDate.split('-').map(Number);
+    const localDate = new Date(yr, mo - 1, dy);
+    if (Number.isNaN(localDate.getTime())) continue;
+    const weekKey = toLocalDateKey(getMondayStart(localDate));
+
+    if (pw.sport === 'run') {
+      if (
+        (pw.completedStravaActivityId && seenStravaIds.has(pw.completedStravaActivityId)) ||
+        (pw.stravaActual && seenStravaIds.has(pw.stravaActual.id))
+      ) {
+        continue;
+      }
+      activeWeekKeys.add(weekKey);
+      const bucket = getOrCreateDay(pw.scheduledDate);
+      bucket.count += 1;
+      bucket.runCount += 1;
+      totalRuns += 1;
+      bucket.runDistanceMeters +=
+        pw.stravaActual?.distanceMeters ?? pw.estimatedDistanceMeters ?? 0;
+      const title = pw.title || 'Run';
+      bucket.runTitles.push(title);
+      bucket.titles.push(title);
+    } else if (pw.sport === 'mobility') {
+      const existingMobility = byDay.get(pw.scheduledDate)?.mobilityCount ?? 0;
+      if (
+        (pw.completedWorkoutId && completedWorkoutIds.has(pw.completedWorkoutId)) ||
+        existingMobility > 0
+      ) {
+        continue;
+      }
+      activeWeekKeys.add(weekKey);
+      const bucket = getOrCreateDay(pw.scheduledDate);
+      bucket.count += 1;
+      bucket.mobilityCount += 1;
+      totalMobility += 1;
+      const title = pw.title || 'Mobility';
+      bucket.mobilityTitles.push(title);
+      bucket.titles.push(title);
+    }
   }
 
   const today = new Date(nowMs);
@@ -214,11 +343,27 @@ export function computeConsistencyStats(
       cellDate.setDate(startMonday.getDate() + wIdx * 7 + dIdx);
       const dateKey = toLocalDateKey(cellDate);
       const info = byDay.get(dateKey);
+      const liftCount = info?.liftCount ?? 0;
+      const runCount = info?.runCount ?? 0;
+      const mobilityCount = info?.mobilityCount ?? 0;
+      const activities: HeatmapActivityKind[] = [];
+      if (liftCount > 0) activities.push('lift');
+      if (runCount > 0) activities.push('run');
+      if (mobilityCount > 0) activities.push('mobility');
+
       col.push({
         dateKey,
         count: info?.count ?? 0,
+        liftCount,
+        runCount,
+        mobilityCount,
+        activities,
         workingSets: info?.workingSets ?? 0,
         titles: info?.titles ?? [],
+        liftTitles: info?.liftTitles ?? [],
+        runTitles: info?.runTitles ?? [],
+        mobilityTitles: info?.mobilityTitles ?? [],
+        runDistanceMeters: info?.runDistanceMeters ?? 0,
         isToday: dateKey === todayKey,
         isFuture: cellDate.getTime() > today.getTime() && dateKey !== todayKey,
       });
@@ -262,5 +407,8 @@ export function computeConsistencyStats(
     currentWeeklyStreak,
     longestWeeklyStreak,
     totalWorkouts: completed.length,
+    totalLifts,
+    totalRuns,
+    totalMobility,
   };
 }

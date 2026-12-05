@@ -16,6 +16,7 @@ import {
   PROGRESS_STAT_ORDER,
   resolveProgressStatCards,
 } from '../lib/progressStats';
+import type { PlannedWorkout } from '../types/running';
 import type {
   ExerciseDef,
   MuscleGroup,
@@ -33,6 +34,7 @@ interface Props {
   units: Units;
   customExercises: ExerciseDef[];
   stravaRuns: StravaRunSummary[];
+  plannedWorkouts?: PlannedWorkout[];
   settings: UserSettings;
   onUpdateSettings: (patch: Partial<UserSettings>) => void;
 }
@@ -121,6 +123,7 @@ export function ProgressView({
   units,
   customExercises,
   stravaRuns,
+  plannedWorkouts = [],
   settings,
   onUpdateSettings,
 }: Props) {
@@ -141,7 +144,18 @@ export function ProgressView({
     [workouts]
   );
 
-  const consistency = useMemo(() => computeConsistencyStats(completed), [completed]);
+  const effectivePlannedWorkouts = useMemo(
+    () =>
+      settings.runnerFeaturesEnabled
+        ? plannedWorkouts
+        : plannedWorkouts.filter((p) => p.sport === 'mobility'),
+    [plannedWorkouts, settings.runnerFeaturesEnabled]
+  );
+
+  const consistency = useMemo(
+    () => computeConsistencyStats(completed, Date.now(), 16, stravaRuns, effectivePlannedWorkouts),
+    [completed, stravaRuns, effectivePlannedWorkouts]
+  );
   const runUnit = getEffectiveRunUnit(settings);
   const selectedStatIds = useMemo(
     () => resolveProgressStatCards(settings.progressStatCards),
@@ -412,6 +426,8 @@ export function ProgressView({
       <ConsistencyHeatmap
         stats={consistency}
         defaultWeeks={settings.defaultConsistencyWeeks ?? 8}
+        showRuns={settings.runnerFeaturesEnabled || consistency.totalRuns > 0}
+        runUnit={runUnit}
       />
 
       {/* Visual Muscle Map + Weekly Sets Breakdown */}

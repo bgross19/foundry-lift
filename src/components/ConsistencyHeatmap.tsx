@@ -2,10 +2,19 @@ import { useEffect, useState } from 'react';
 import { CalendarDays, Flame } from 'lucide-react';
 import type { ConsistencyStats, HeatmapDay } from '../engine/freshness';
 import { parseLocalDateNoon } from '../engine/hybridPlan';
+import {
+  formatHeatmapDayDetail,
+  formatHeatmapTotals,
+  getHeatmapCellVisual,
+  HEATMAP_ACTIVITY_META,
+} from '../lib/consistencyVisual';
+import type { RunDistanceUnit } from '../types/running';
 
 interface Props {
   stats: ConsistencyStats;
   defaultWeeks?: 8 | 16;
+  showRuns?: boolean;
+  runUnit?: RunDistanceUnit;
 }
 
 const DAY_LABELS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
@@ -17,13 +26,60 @@ function formatWeekRowLabel(dateKey: string): string {
   });
 }
 
-export function ConsistencyHeatmap({ stats, defaultWeeks = 8 }: Props) {
+function renderSplitCellSvg(mode: 'single' | 'diagonal_split' | 'tri_diagonal', colors: string[]) {
+  if (mode === 'single') {
+    return (
+      <svg
+        viewBox="0 0 100 100"
+        preserveAspectRatio="none"
+        className="block h-full w-full"
+        aria-hidden="true"
+      >
+        <rect x="0" y="0" width="100" height="100" fill={colors[0]} />
+      </svg>
+    );
+  }
+  if (mode === 'diagonal_split') {
+    return (
+      <svg
+        viewBox="0 0 100 100"
+        preserveAspectRatio="none"
+        className="block h-full w-full"
+        aria-hidden="true"
+      >
+        <rect x="0" y="0" width="100" height="100" fill={colors[0]} />
+        <polygon points="100,0 100,100 0,100" fill={colors[1]} />
+      </svg>
+    );
+  }
+  return (
+    <svg
+      viewBox="0 0 100 100"
+      preserveAspectRatio="none"
+      className="block h-full w-full"
+      aria-hidden="true"
+    >
+      <rect x="0" y="0" width="100" height="100" fill={colors[0]} />
+      <polygon points="44,0 100,0 100,100 22,100" fill={colors[1]} />
+      <polygon points="78,0 100,0 100,100 56,100" fill={colors[2]} />
+    </svg>
+  );
+}
+
+export function ConsistencyHeatmap({
+  stats,
+  defaultWeeks = 8,
+  showRuns = true,
+  runUnit = 'mi',
+}: Props) {
   const [selectedDay, setSelectedDay] = useState<HeatmapDay | null>(null);
   const [showAllWeeks, setShowAllWeeks] = useState(defaultWeeks === 16);
 
   useEffect(() => {
     setShowAllWeeks(defaultWeeks === 16);
   }, [defaultWeeks]);
+
+  const displayRuns = showRuns || stats.totalRuns > 0;
 
   // Newest week (current week) at top -> older weeks downward
   const orderedWeeks = [...stats.weeks].reverse();
@@ -45,6 +101,54 @@ export function ConsistencyHeatmap({ stats, defaultWeeks = 8 }: Props) {
         </div>
       </div>
 
+      {/* Color & Multi-Activity Legend */}
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-[var(--text-secondary)]">
+        <span className="inline-flex items-center gap-1">
+          <span
+            className="h-2.5 w-2.5 rounded-[2px] inline-block"
+            style={{ backgroundColor: HEATMAP_ACTIVITY_META.lift.color }}
+          />
+          {HEATMAP_ACTIVITY_META.lift.label}
+        </span>
+        {displayRuns && (
+          <span className="inline-flex items-center gap-1">
+            <span
+              className="h-2.5 w-2.5 rounded-[2px] inline-block"
+              style={{ backgroundColor: HEATMAP_ACTIVITY_META.run.color }}
+            />
+            {HEATMAP_ACTIVITY_META.run.label}
+          </span>
+        )}
+        <span className="inline-flex items-center gap-1">
+          <span
+            className="h-2.5 w-2.5 rounded-[2px] inline-block"
+            style={{ backgroundColor: HEATMAP_ACTIVITY_META.mobility.color }}
+          />
+          {HEATMAP_ACTIVITY_META.mobility.label}
+        </span>
+        <span className="inline-flex items-center gap-1">
+          <span className="h-2.5 w-3.5 rounded-[2px] overflow-hidden inline-block">
+            {renderSplitCellSvg('diagonal_split', [
+              HEATMAP_ACTIVITY_META.lift.color,
+              displayRuns ? HEATMAP_ACTIVITY_META.run.color : HEATMAP_ACTIVITY_META.mobility.color,
+            ])}
+          </span>
+          2 = split
+        </span>
+        {displayRuns && (
+          <span className="inline-flex items-center gap-1">
+            <span className="h-2.5 w-3.5 rounded-[2px] overflow-hidden inline-block">
+              {renderSplitCellSvg('tri_diagonal', [
+                HEATMAP_ACTIVITY_META.lift.color,
+                HEATMAP_ACTIVITY_META.run.color,
+                HEATMAP_ACTIVITY_META.mobility.color,
+              ])}
+            </span>
+            3 = all
+          </span>
+        )}
+      </div>
+
       {/* X-axis = Mon–Sun columns, Y-axis = Weeks (newest at top) */}
       <div className="space-y-1.5">
         <div className="flex items-center gap-2">
@@ -64,15 +168,13 @@ export function ConsistencyHeatmap({ stats, defaultWeeks = 8 }: Props) {
               </span>
               <div className="grid grid-cols-7 gap-1.5 flex-1">
                 {week.map((day) => {
-                  let bg = 'bg-[var(--bg-surface)]';
-                  if (day.isFuture) bg = 'bg-[var(--bg-input)] opacity-40';
-                  else if (day.count >= 2) bg = 'bg-[var(--emerald)]';
-                  else if (day.count === 1) {
-                    bg =
-                      day.workingSets >= 15
-                        ? 'bg-[var(--emerald)]'
-                        : 'bg-[var(--emerald)]/65';
-                  }
+                  const visual = getHeatmapCellVisual(day);
+                  const emptyClass =
+                    visual.mode === 'future'
+                      ? 'bg-[var(--bg-input)] opacity-40'
+                      : visual.mode === 'empty'
+                      ? 'bg-[var(--bg-surface)]'
+                      : '';
 
                   return (
                     <button
@@ -80,15 +182,16 @@ export function ConsistencyHeatmap({ stats, defaultWeeks = 8 }: Props) {
                       type="button"
                       disabled={day.isFuture}
                       onClick={() => setSelectedDay(day)}
-                      title={`${day.dateKey}: ${day.count} workout(s)`}
-                      className={`h-4 w-full rounded-[4px] transition ${bg} ${
+                      title={visual.title}
+                      aria-label={visual.title}
+                      className={`h-[18px] w-full rounded-[4px] overflow-hidden relative transition ${emptyClass} ${
                         day.isToday ? 'ring-1 ring-[var(--accent)]' : ''
-                      } ${
-                        selectedDay?.dateKey === day.dateKey
-                          ? 'ring-2 ring-white'
-                          : ''
-                      }`}
-                    />
+                      } ${selectedDay?.dateKey === day.dateKey ? 'ring-2 ring-white' : ''}`}
+                    >
+                      {visual.mode !== 'future' &&
+                        visual.mode !== 'empty' &&
+                        renderSplitCellSvg(visual.mode, visual.colors)}
+                    </button>
                   );
                 })}
               </div>
@@ -101,11 +204,22 @@ export function ConsistencyHeatmap({ stats, defaultWeeks = 8 }: Props) {
       <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--text-secondary)] pt-1 border-t border-[var(--border-subtle)] tabular-nums">
         {selectedDay ? (
           <>
-            <span className="truncate">
-              <strong className="text-[var(--text-primary)]">{selectedDay.dateKey}:</strong>{' '}
-              {selectedDay.count > 0
-                ? `${selectedDay.titles.join(', ')} (${selectedDay.workingSets} sets)`
-                : 'Rest / Run day'}
+            <span className="flex items-center gap-1.5 min-w-0">
+              {selectedDay.activities.length > 0 && (
+                <span className="inline-flex items-center gap-0.5 shrink-0">
+                  {selectedDay.activities.map((a) => (
+                    <span
+                      key={a}
+                      className="h-2 w-2 rounded-full inline-block"
+                      style={{ backgroundColor: HEATMAP_ACTIVITY_META[a].color }}
+                    />
+                  ))}
+                </span>
+              )}
+              <span className="truncate">
+                <strong className="text-[var(--text-primary)]">{selectedDay.dateKey}:</strong>{' '}
+                {formatHeatmapDayDetail(selectedDay, runUnit)}
+              </span>
             </span>
             <button
               type="button"
@@ -117,7 +231,7 @@ export function ConsistencyHeatmap({ stats, defaultWeeks = 8 }: Props) {
           </>
         ) : (
           <>
-            <span>{stats.totalWorkouts} total logged sessions</span>
+            <span className="truncate">{formatHeatmapTotals(stats, displayRuns)}</span>
             {orderedWeeks.length > 8 ? (
               <button
                 type="button"
