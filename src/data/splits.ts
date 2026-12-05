@@ -136,6 +136,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   equipment: { ...SCHOOL_GYM_EQUIPMENT },
   liftsPerWorkout: 7,
   setsPerLift: 3,
+  isolationSetsPerLift: 2,
   compoundRepMin: 5,
   compoundRepMax: 8,
   isolationRepMin: 8,

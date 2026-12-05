@@ -457,4 +457,46 @@ describe('workout generator', () => {
     });
     expect(shuffleDefault.exercises.map((e) => e.exerciseId)).not.toEqual(prevExerciseIds);
   });
+
+  it('defaults isolation lifts to 2 sets while keeping compound lifts configurable and supporting isolationSetsPerLift', () => {
+    const defaultLegs = generateWorkout({
+      splitId: 'ppl',
+      dayKey: 'legs',
+      settings: DEFAULT_SETTINGS,
+      completedWorkouts: [],
+      preferences: {},
+    });
+
+    const compounds = defaultLegs.exercises.filter(
+      (ex) => EXERCISE_MAP[ex.exerciseId]?.category === 'compound'
+    );
+    const isolations = defaultLegs.exercises.filter(
+      (ex) => EXERCISE_MAP[ex.exerciseId]?.category === 'isolation'
+    );
+    expect(compounds.length).toBeGreaterThan(0);
+    expect(isolations.length).toBeGreaterThan(0);
+    for (const ex of compounds) {
+      expect(ex.sets.filter((s) => !s.isWarmup)).toHaveLength(3);
+    }
+    for (const ex of isolations) {
+      expect(ex.sets.filter((s) => !s.isWarmup)).toHaveLength(2);
+    }
+
+    const customLegs = generateWorkout({
+      splitId: 'ppl',
+      dayKey: 'legs',
+      settings: {
+        ...DEFAULT_SETTINGS,
+        setsPerLift: 4,
+        isolationSetsPerLift: 3,
+      },
+      completedWorkouts: [],
+      preferences: {},
+    });
+    for (const ex of customLegs.exercises) {
+      const def = EXERCISE_MAP[ex.exerciseId];
+      const workingCount = ex.sets.filter((s) => !s.isWarmup).length;
+      expect(workingCount).toBe(def.category === 'isolation' ? 3 : 4);
+    }
+  });
 });

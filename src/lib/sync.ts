@@ -78,6 +78,8 @@ export function extractExtendedSettings(s: UserSettings): Record<string, unknown
       s.defaultReadinessView ?? DEFAULT_SETTINGS.defaultReadinessView,
     defaultLineupMode:
       s.defaultLineupMode ?? DEFAULT_SETTINGS.defaultLineupMode,
+    isolationSetsPerLift:
+      s.isolationSetsPerLift ?? DEFAULT_SETTINGS.isolationSetsPerLift,
   };
 }
 
@@ -103,6 +105,7 @@ export function mergeExtendedSettings(
   | 'defaultConsistencyWeeks'
   | 'defaultReadinessView'
   | 'defaultLineupMode'
+  | 'isolationSetsPerLift'
 > {
   const ext =
     remoteJson && typeof remoteJson === 'object' && !Array.isArray(remoteJson)
@@ -180,6 +183,11 @@ export function mergeExtendedSettings(
     defaultConsistencyWeeks: consistencyWeeks,
     defaultReadinessView: readinessView,
     defaultLineupMode: lineupMode,
+    isolationSetsPerLift:
+      typeof ext.isolationSetsPerLift === 'number' &&
+      Number.isFinite(ext.isolationSetsPerLift)
+        ? Math.max(1, Math.min(5, Math.round(ext.isolationSetsPerLift)))
+        : localSettings.isolationSetsPerLift ?? DEFAULT_SETTINGS.isolationSetsPerLift,
   };
 }
 

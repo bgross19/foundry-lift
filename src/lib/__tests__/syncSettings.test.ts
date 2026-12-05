@@ -13,6 +13,7 @@ describe('extended settings cloud sync helpers', () => {
       coachModeEnabled: true,
       runDistanceUnit: 'km',
       defaultLineupMode: 'repeat',
+      isolationSetsPerLift: 3,
       weeklySessionGoal: 5,
     };
 
@@ -22,6 +23,7 @@ describe('extended settings cloud sync helpers', () => {
     expect(extracted.coachModeEnabled).toBe(true);
     expect(extracted.runDistanceUnit).toBe('km');
     expect(extracted.defaultLineupMode).toBe('repeat');
+    expect(extracted.isolationSetsPerLift).toBe(3);
     expect(extracted.weeklySessionGoal).toBe(5);
     expect(extracted.soundEnabled).toBe(false);
   });
@@ -39,6 +41,7 @@ describe('extended settings cloud sync helpers', () => {
       {
         runnerFeaturesEnabled: true,
         defaultLineupMode: 'repeat',
+        isolationSetsPerLift: 4,
         weeklySessionGoal: 6,
       },
       local,
@@ -47,6 +50,7 @@ describe('extended settings cloud sync helpers', () => {
     );
     expect(mergedFromRemote.runnerFeaturesEnabled).toBe(true);
     expect(mergedFromRemote.defaultLineupMode).toBe('repeat');
+    expect(mergedFromRemote.isolationSetsPerLift).toBe(4);
     expect(mergedFromRemote.weeklySessionGoal).toBe(6);
     expect(mergedFromRemote.coachModeEnabled).toBe(true);
 

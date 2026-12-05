@@ -971,12 +971,16 @@ export function SettingsView({
 
           <SettingsCard
             title="Training Protocol Targets"
-            subtitle={`${settings.liftsPerWorkout} lifts · ${settings.setsPerLift} sets · ${settings.compoundRepMin}–${settings.compoundRepMax} / ${settings.isolationRepMin}–${settings.isolationRepMax} reps`}
+            subtitle={`${settings.liftsPerWorkout} lifts · ${settings.setsPerLift}/${
+              settings.isolationSetsPerLift ?? 2
+            } sets · ${settings.compoundRepMin}–${settings.compoundRepMax} / ${
+              settings.isolationRepMin
+            }–${settings.isolationRepMax} reps`}
             isOpen={isSectionOpen('protocol')}
             onToggle={() => toggleSection('protocol')}
           >
             <div className="grid grid-cols-2 gap-3 text-xs">
-              <label className="space-y-1">
+              <label className="space-y-1 col-span-2">
                 <span className="text-[var(--text-secondary)] block">Lifts / Workout</span>
                 <input
                   type="number"
@@ -992,15 +996,30 @@ export function SettingsView({
                 />
               </label>
               <label className="space-y-1">
-                <span className="text-[var(--text-secondary)] block">Sets / Lift</span>
+                <span className="text-[var(--text-secondary)] block">Compound Sets</span>
                 <input
                   type="number"
-                  min={2}
+                  min={1}
                   max={5}
                   value={settings.setsPerLift}
                   onChange={(e) =>
                     onUpdateSettings({
-                      setsPerLift: Math.max(2, Math.min(5, Number(e.target.value) || 3)),
+                      setsPerLift: Math.max(1, Math.min(5, Number(e.target.value) || 3)),
+                    })
+                  }
+                  className="w-full h-10 px-3 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)] font-semibold tabular-nums"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-[var(--text-secondary)] block">Isolation Sets</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={5}
+                  value={settings.isolationSetsPerLift ?? 2}
+                  onChange={(e) =>
+                    onUpdateSettings({
+                      isolationSetsPerLift: Math.max(1, Math.min(5, Number(e.target.value) || 2)),
                     })
                   }
                   className="w-full h-10 px-3 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)] font-semibold tabular-nums"
