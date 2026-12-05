@@ -46,7 +46,7 @@ import {
 } from '../lib/audio';
 import { computeWorkoutVolume, formatDuration, formatRest } from '../lib/format';
 import { isTimedExercise } from '../lib/liftDetail';
-import { getMobilityPoseMedia } from '../lib/mobilityMedia';
+import { getExercisePoseMedia } from '../lib/exerciseMedia';
 import {
   buildWorkoutNotificationPayload,
   clearWorkoutNotifications,
@@ -1030,7 +1030,10 @@ export function ActiveWorkout({
           const firstWorkingWeight = workingSets[0]?.weight ?? settings.barbellWeight;
           const isBodyweightPlus = def.loadType === 'bodyweight_plus';
           const isMobilityEx = def.movementPattern === 'mobility';
-          const poseMedia = getMobilityPoseMedia(def.id);
+          const poseMedia = getExercisePoseMedia(
+            def.id,
+            settings.showExerciseImages ?? true
+          );
           const dbMode = getDumbbellMode(def);
           const isTimed = isTimedExercise(def);
           const nextUncompletedSet = workingSets.find((s) => !s.completed);

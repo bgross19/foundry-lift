@@ -15,7 +15,7 @@ import { EQUIPMENT_LABELS, MUSCLE_LABELS } from '../data/splits';
 import { formatWeightDisplay } from '../engine/progression';
 import { formatRest, formatVolume } from '../lib/format';
 import { buildLiftHistorySnapshot, buildLiftHowToGuide } from '../lib/liftDetail';
-import { getMobilityPoseMedia } from '../lib/mobilityMedia';
+import { getExercisePoseMedia } from '../lib/exerciseMedia';
 import type {
   EffortRating,
   ExerciseDef,
@@ -152,7 +152,10 @@ export function LiftDetailModal({
   const equipmentLabel = exercise.requiredEquipment
     .map((eq) => EQUIPMENT_LABELS[eq] ?? eq)
     .join(', ');
-  const poseMedia = getMobilityPoseMedia(exercise.id);
+  const poseMedia = getExercisePoseMedia(
+    exercise.id,
+    settings.showExerciseImages ?? true
+  );
 
   return (
     <div
@@ -297,7 +300,7 @@ export function LiftDetailModal({
             )}
           </div>
 
-          {/* Reference Pose Illustration (Mobility) */}
+          {/* Reference Pose Illustration */}
           {poseMedia && (
             <figure className="rounded-xl overflow-hidden border border-[var(--border-subtle)] bg-[#F4F6FA]">
               <img

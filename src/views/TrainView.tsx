@@ -49,7 +49,7 @@ import { computeRunningLegFatigue } from '../engine/strava';
 import { triggerHaptic } from '../lib/audio';
 import { formatRest } from '../lib/format';
 import { isTimedExercise } from '../lib/liftDetail';
-import { getMobilityPoseMedia } from '../lib/mobilityMedia';
+import { getExercisePoseMedia } from '../lib/exerciseMedia';
 import {
   computeSwipeOffset,
   formatLineupSwipeHint,
@@ -1415,7 +1415,10 @@ export function TrainView({
                 )}
 
                 {(() => {
-                  const poseMedia = getMobilityPoseMedia(def.id);
+                  const poseMedia = getExercisePoseMedia(
+                    def.id,
+                    settings.showExerciseImages ?? true
+                  );
                   return poseMedia ? (
                     <img
                       src={poseMedia.src}

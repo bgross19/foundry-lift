@@ -4,6 +4,7 @@ import { buildExerciseMap, getAllExercises } from '../data/exercises';
 import { EQUIPMENT_LABELS, MUSCLE_LABELS } from '../data/splits';
 import { getSwapCandidates, isExerciseAvailable } from '../engine/generator';
 import { formatWeightDisplay, getExerciseHistory } from '../engine/progression';
+import { getExercisePoseMedia } from '../lib/exerciseMedia';
 import { isTimedExercise } from '../lib/liftDetail';
 import type {
   ExerciseDef,
@@ -185,6 +186,10 @@ export function SwapExerciseModal({
               const available = isExerciseAvailable(ex, settings.equipment);
               const pinned = preferences[ex.id]?.pinned;
               const isTimed = isTimedExercise(ex);
+              const poseMedia = getExercisePoseMedia(
+                ex.id,
+                settings.showExerciseImages ?? true
+              );
               const repRange =
                 ex.category === 'compound'
                   ? `${settings.compoundRepMin}-${settings.compoundRepMax}`
@@ -196,8 +201,17 @@ export function SwapExerciseModal({
                   onClick={() => onSelect(ex)}
                   className="w-full text-left rounded-xl p-3 bg-[var(--bg-surface)] hover:border-[var(--accent)] border border-transparent transition flex items-center justify-between gap-3"
                 >
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    {poseMedia && (
+                      <img
+                        src={poseMedia.src}
+                        alt={poseMedia.alt}
+                        loading="lazy"
+                        className="h-10 w-14 rounded-lg object-cover border border-[var(--border-subtle)] bg-[#F4F6FA] shrink-0"
+                      />
+                    )}
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
                       <span className="font-medium text-sm truncate">{ex.name}</span>
                       {ex.isCustom && (
                         <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-[var(--emerald-soft)] text-[var(--emerald)]">
@@ -230,6 +244,7 @@ export function SwapExerciseModal({
                         </span>
                       )}
                     </div>
+                  </div>
                   </div>
                   <div className="text-right shrink-0">
                     {last ? (

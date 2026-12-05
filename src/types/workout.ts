@@ -147,6 +147,7 @@ export interface UserSettings {
   defaultConsistencyWeeks?: 8 | 16;
   defaultReadinessView?: 'bars' | 'map';
   defaultLineupMode?: LineupDefaultMode;
+  showExerciseImages?: boolean;
   updatedAt: string;
 }
 

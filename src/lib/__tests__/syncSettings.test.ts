@@ -15,6 +15,7 @@ describe('extended settings cloud sync helpers', () => {
       defaultLineupMode: 'repeat',
       isolationSetsPerLift: 3,
       weeklySessionGoal: 5,
+      showExerciseImages: false,
     };
 
     const extracted = extractExtendedSettings(settings);
@@ -25,6 +26,7 @@ describe('extended settings cloud sync helpers', () => {
     expect(extracted.defaultLineupMode).toBe('repeat');
     expect(extracted.isolationSetsPerLift).toBe(3);
     expect(extracted.weeklySessionGoal).toBe(5);
+    expect(extracted.showExerciseImages).toBe(false);
     expect(extracted.soundEnabled).toBe(false);
   });
 
@@ -43,6 +45,7 @@ describe('extended settings cloud sync helpers', () => {
         defaultLineupMode: 'repeat',
         isolationSetsPerLift: 4,
         weeklySessionGoal: 6,
+        showExerciseImages: false,
       },
       local,
       'ppl',
@@ -52,6 +55,7 @@ describe('extended settings cloud sync helpers', () => {
     expect(mergedFromRemote.defaultLineupMode).toBe('repeat');
     expect(mergedFromRemote.isolationSetsPerLift).toBe(4);
     expect(mergedFromRemote.weeklySessionGoal).toBe(6);
+    expect(mergedFromRemote.showExerciseImages).toBe(false);
     expect(mergedFromRemote.coachModeEnabled).toBe(true);
 
     // Legacy remote rows without preferences_json safely keep local values and runner split fallback
