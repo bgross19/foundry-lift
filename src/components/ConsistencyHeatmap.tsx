@@ -90,7 +90,7 @@ export function ConsistencyHeatmap({
       <div className="flex items-center justify-between gap-2">
         <h3 className="text-sm font-bold flex items-center gap-1.5">
           <CalendarDays className="h-4 w-4 text-[var(--emerald)]" />
-          16-Week Consistency
+          {showAllWeeks ? '16-Week Consistency' : '8-Week Consistency'}
         </h3>
         <div className="flex items-center gap-2 text-[11px] font-semibold tabular-nums">
           <span className="px-2 py-0.5 rounded-full bg-[var(--accent-soft)] text-[var(--accent)] inline-flex items-center gap-1">
@@ -186,7 +186,11 @@ export function ConsistencyHeatmap({
                       aria-label={visual.title}
                       className={`h-[18px] w-full rounded-[4px] overflow-hidden relative transition ${emptyClass} ${
                         day.isToday ? 'ring-1 ring-[var(--accent)]' : ''
-                      } ${selectedDay?.dateKey === day.dateKey ? 'ring-2 ring-white' : ''}`}
+                      } ${
+                        selectedDay?.dateKey === day.dateKey
+                          ? 'ring-2 ring-[var(--text-primary)]'
+                          : ''
+                      }`}
                     >
                       {visual.mode !== 'future' &&
                         visual.mode !== 'empty' &&

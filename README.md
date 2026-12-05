@@ -1,28 +1,34 @@
 # Foundry (`foundry-lift`)
 
-Personal, offline-first strength & hypertrophy gym workout tracker PWA built around structured double-progression and recovery principles.
+Offline-first **Hybrid Strength & Running** training platform combining periodized gym programming, endurance workout planning, two-way Strava & watch sync, and team coaching in one fast mobile-first PWA and Capacitor app.
 
-## Features
+## Core Capabilities
 
-- **6 Training Splits**: Legs / Push / Pull (default), Marathon / Runner Strength (low-DOMS single-leg, posterior chain, calves & posture), Torso / Limbs Classic (Legs / Torso / Arms+Calves+Core), Upper / Lower, Full Body, and Custom Muscle Picker, plus an optional **Stretching & Mobility** routine.
-- **School Gym & Commercial Gym Profiles**: Defaults to School Gym (barbells, squat rack, dumbbells, adjustable bench, kettlebells, bodyweight, pull-up/dip bars, landmine, bands — zero machines/cables) with 1-tap switching and per-equipment toggles in Settings.
-- **Compound vs. Isolation Protocol**: Compounds default to **5–8 reps** with **2:30** rest; Isolations default to **8–12 reps** with **1:15** rest.
-- **Smart Double Progression & 80/20 Effort**: Auto-suggests next-session weight/reps based on logged sets and `Easy` / `1–2 RIR` / `Hard` effort ratings.
-- **In-Gym Helpers**: Auto-starting rest timer with Web Audio chime, barbell plate calculator, auto warmup sets on compound openers, superset pairing, form cues & persistent personal notes per lift, and optional 3-minute Physiological Sigh cooldown timer.
-- **Offline-First + Supabase Cloud Sync**: Instant local logging in the gym with automatic queued sync to Supabase (`user_settings`, `workouts`, `workout_exercises`, `workout_sets`, `exercise_preferences`) protected by strict Row Level Security.
+- **6 Adaptive Strength Splits + Mobility Flow**: Legs / Push / Pull, Runner Strength (low-DOMS unilateral, posterior chain & calf resilience), Torso / Limbs, Upper / Lower, Full Body, Custom Muscle Picker, and guided Stretching & Mobility routines.
+- **109 Built-In Movements & 4 Gym Profiles + Custom**: Commercial Gym, Barbell / School Gym, Home Gym, Body Weight Workout (zero-equipment travel mode), and granular per-equipment toggles, with distinct profile icons and 1-tap switching.
+- **Smart Double Progression & 80/20 Effort**: Suggests next-session loads and rep targets from logged history, effort ratings (`Easy`, `1–2 RIR`, `Hard`), dumbbell caps, and optional ephemeral onboarding weight estimation.
+- **In-Gym UX & Guided Execution**: Swipeable & hold-to-reorder lineup cards, tap-to-inspect lift form guides & historical snapshots, auto-minimizing completed lifts, superset auto-scroll, 3-second hold countdown timer, barbell plate calculator, auto-warmups, and optional 3-minute Physiological Sigh cooldown.
+- **Hybrid Endurance Planning & Watch Sync**: Structured run workout builder (repeats, strides, intervals, pace zones), automatic Strava run matching and structured `.fit` exports, direct Watch Sync via Intervals.icu (Garmin, COROS, Wahoo, Suunto), and leg-aware **Pre-Long-Run** / race-taper strength adaptation.
+- **Multi-Activity Consistency & Analytics**: 16-week multi-activity Consistency Heatmap (Lifts, Runs, Mobility with corner-to-corner 2-way splits and 3-color diagonals), anatomical Muscle Readiness Heat Map, searchable History with month jump filters, and customizable Progress KPI cards.
+- **Coach Workspace & Team Rosters**: Athlete invite codes, training squads, multi-week hybrid Plan Templates, weekly coaching calendar, RPE/feedback loop, and 14-day unified compliance tracking.
+- **Offline-First + Supabase Cloud Sync**: Instant zero-latency local persistence backed by automatic queued sync to Supabase Postgres with strict Row Level Security and one-click JSON/CSV/`.fit` export or full account deletion.
 
-## iPhone Setup (Add to Home Screen)
+## Architecture & Development
 
-1. Open the deployed GitHub Pages URL in **Safari** on your iPhone.
-2. Tap **Share** → **Add to Home Screen** → **Add**.
-3. Open **Foundry** from your Home Screen, go to **Settings**, and sign up / sign in once with your email and password.
-4. *(Recommended)* After creating your personal account, disable public sign-ups in your Supabase Auth settings (`Authentication → Sign In / Providers → Allow new users to sign up = OFF`) so only your account can log in.
-
-## Local Development
+- **Frontend**: React 19 + TypeScript + Tailwind CSS v4 + Vite 8 + `vite-plugin-pwa`
+- **Native Shell**: Capacitor (iOS & Android haptics, local notifications, share sheet, deep-link OAuth)
+- **Backend**: Supabase Auth, Postgres (RLS), and Deno Edge Functions (`strava-bridge`, `intervals-bridge`, `delete-account`)
 
 ```bash
 cp .env.example .env.local
 npm install
 npm test
 npm run dev
+```
+
+Build commands:
+
+```bash
+npm run build        # Web PWA production build
+npm run build:mobile # Capacitor mobile bundle
 ```

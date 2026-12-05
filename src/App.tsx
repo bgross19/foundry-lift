@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   Calendar,
@@ -109,14 +109,27 @@ import type {
   UserSettings,
   Workout,
 } from './types/workout';
-import { CoachView } from './views/CoachView';
-import { HistoryView } from './views/HistoryView';
-import { PlanView } from './views/PlanView';
-import { ProgressView } from './views/ProgressView';
-import { SettingsView } from './views/SettingsView';
 import { TrainView } from './views/TrainView';
 
+const CoachView = lazy(() =>
+  import('./views/CoachView').then((m) => ({ default: m.CoachView }))
+);
+const HistoryView = lazy(() =>
+  import('./views/HistoryView').then((m) => ({ default: m.HistoryView }))
+);
+const PlanView = lazy(() =>
+  import('./views/PlanView').then((m) => ({ default: m.PlanView }))
+);
+const ProgressView = lazy(() =>
+  import('./views/ProgressView').then((m) => ({ default: m.ProgressView }))
+);
+const SettingsView = lazy(() =>
+  import('./views/SettingsView').then((m) => ({ default: m.SettingsView }))
+);
+
 type TabId = 'train' | 'plan' | 'history' | 'progress' | 'settings' | 'coach';
+
+const EMPTY_STRAVA_RUNS: StravaRunSummary[] = [];
 
 export function App() {
   const [tab, setTab] = useState<TabId>('train');
@@ -145,7 +158,7 @@ export function App() {
 
   const [activeDraft, setActiveDraft] = useState<Workout | null>(() => loadActiveDraft());
   const [isWorkoutFullscreen, setIsWorkoutFullscreen] = useState<boolean>(() =>
-    Boolean(loadActiveDraft())
+    Boolean(activeDraft)
   );
 
   const [userId, setUserId] = useState<string | null>(null);
@@ -159,31 +172,25 @@ export function App() {
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(() => loadLastSyncedAt());
   const [passwordRecoveryMode, setPasswordRecoveryMode] = useState(false);
   const [confirmMinimizedCancel, setConfirmMinimizedCancel] = useState(false);
-  const [showOnboarding, setShowOnboarding] = useState<boolean>(() => {
-    const initialSettings = loadSettings();
-    const initialWorkouts = loadWorkouts();
-    return (
-      !isOnboarded() &&
-      initialWorkouts.length === 0 &&
-      new Date(initialSettings.updatedAt).getTime() === 0
-    );
-  });
-  const [showWhatsNew, setShowWhatsNew] = useState<boolean>(() => {
-    const initialSettings = loadSettings();
-    const initialWorkouts = loadWorkouts();
-    const isInitialOnboarding =
-      !isOnboarded() &&
-      initialWorkouts.length === 0 &&
-      new Date(initialSettings.updatedAt).getTime() === 0;
-    return shouldShowWhatsNew(
+  const isInitialOnboardingRef = useRef<boolean>(
+    !isOnboarded() &&
+      workouts.length === 0 &&
+      new Date(settings.updatedAt).getTime() === 0
+  );
+  const [showOnboarding, setShowOnboarding] = useState<boolean>(
+    () => isInitialOnboardingRef.current
+  );
+  const [showWhatsNew, setShowWhatsNew] = useState<boolean>(() =>
+    shouldShowWhatsNew(
       loadLastSeenRelease(),
       LATEST_RELEASE.version,
-      isInitialOnboarding
-    );
-  });
+      isInitialOnboardingRef.current
+    )
+  );
   const [updateAvailable, setUpdateAvailable] = useState(false);
   const [updateDismissed, setUpdateDismissed] = useState(false);
   const pwaUpdaterRef = useRef<PwaUpdaterControls | null>(null);
+  const dismissedStravaMatchIdsRef = useRef<Set<string>>(new Set());
 
   const resetLocalReactState = useCallback(() => {
     setSettings({ ...DEFAULT_SETTINGS, equipment: { ...DEFAULT_SETTINGS.equipment } });
@@ -195,6 +202,8 @@ export function App() {
     setAthleteCoachLinks([]);
     setActiveDraft(null);
     setIsWorkoutFullscreen(false);
+    setConfirmMinimizedCancel(false);
+    dismissedStravaMatchIdsRef.current.clear();
     setStravaStatus({
       configured: false,
       connected: false,
@@ -620,7 +629,7 @@ export function App() {
       handleUpdateSettings({ lockScreenNotifications: false });
       setStravaMessage(
         perm === 'denied'
-          ? 'Notifications are blocked in Chrome site settings — allow notifications for Foundry to show lock-screen timers.'
+          ? 'Notifications are blocked in your browser/device settings — allow notifications for Foundry to show lock-screen timers.'
           : 'Notification permission was not granted.'
       );
     }
@@ -735,6 +744,7 @@ export function App() {
   };
 
   const handleStartWorkout = (workout: Workout) => {
+    setConfirmMinimizedCancel(false);
     handleChangeDraft(workout);
     setIsWorkoutFullscreen(true);
   };
@@ -782,7 +792,16 @@ export function App() {
   };
 
   const handleSavePlannedWorkout = (item: PlannedWorkout) => {
-    const exists = plannedWorkouts.some((p) => p.id === item.id);
+    const existing = plannedWorkouts.find((p) => p.id === item.id);
+    if (
+      existing?.completedStravaActivityId != null &&
+      item.completedStravaActivityId == null
+    ) {
+      dismissedStravaMatchIdsRef.current.add(item.id);
+    } else if (item.completedStravaActivityId != null) {
+      dismissedStravaMatchIdsRef.current.delete(item.id);
+    }
+    const exists = Boolean(existing);
     const next = (
       exists
         ? plannedWorkouts.map((p) => (p.id === item.id ? item : p))
@@ -796,6 +815,7 @@ export function App() {
   };
 
   const handleDeletePlannedWorkout = (plannedId: string) => {
+    dismissedStravaMatchIdsRef.current.delete(plannedId);
     const next = plannedWorkouts.filter((p) => p.id !== plannedId);
     setPlannedWorkouts(next);
     savePlannedWorkouts(next);
@@ -811,11 +831,20 @@ export function App() {
     handleUpdateSettings({ runningPaceProfile: profile, runDistanceUnit });
   };
 
-  const effectiveStravaRuns = settings.runnerFeaturesEnabled ? stravaRuns : [];
+  const handleCoachLinksUpdated = useCallback(() => {
+    if (userId) void loadAthleteCoachLinks(userId);
+  }, [userId, loadAthleteCoachLinks]);
+
+  const effectiveStravaRuns = settings.runnerFeaturesEnabled
+    ? stravaRuns
+    : EMPTY_STRAVA_RUNS;
 
   useEffect(() => {
     if (!settings.runnerFeaturesEnabled || effectiveStravaRuns.length === 0) return;
-    const matches = matchStravaRunsToPlannedWorkouts(plannedWorkouts, effectiveStravaRuns);
+    const eligible = plannedWorkouts.filter(
+      (pw) => !dismissedStravaMatchIdsRef.current.has(pw.id)
+    );
+    const matches = matchStravaRunsToPlannedWorkouts(eligible, effectiveStravaRuns);
     if (matches.length === 0) return;
     const matchById = new Map(matches.map((m) => [m.id, m]));
     const next = plannedWorkouts
@@ -851,6 +880,8 @@ export function App() {
         onSaveCustomExercise={handleSaveCustomExercise}
         onToggleSound={() => handleUpdateSettings({ soundEnabled: !settings.soundEnabled })}
         onToggleLockScreenNotifications={handleToggleLockScreenNotifications}
+        notificationMessage={stravaMessage}
+        onDismissNotificationMessage={() => setStravaMessage(null)}
         onMinimize={() => setIsWorkoutFullscreen(false)}
         onFinishWorkout={(final) => {
           clearWorkoutNotifications();
@@ -914,6 +945,11 @@ export function App() {
                 <>
                   <CloudOff className="h-3.5 w-3.5 text-[var(--amber)]" />
                   <span>Offline</span>
+                </>
+              ) : syncStatus === 'error' ? (
+                <>
+                  <CloudOff className="h-3.5 w-3.5 text-red-400" />
+                  <span className="text-red-400">Sync Error</span>
                 </>
               ) : (
                 <>
@@ -979,6 +1015,7 @@ export function App() {
               customExercises={customExercises}
               stravaRuns={effectiveStravaRuns}
               customMuscles={customMuscles}
+              hasActiveDraft={Boolean(activeDraft)}
               requestedDayKey={requestedTrainDayKey}
               onConsumeRequestedDay={() => setRequestedTrainDayKey(null)}
               onChangeCustomMuscles={(m) => {
@@ -996,98 +1033,108 @@ export function App() {
             />
           )}
 
-          {activeTab === 'plan' && settings.runnerFeaturesEnabled && (
-            <PlanView
-              settings={settings}
-              plannedWorkouts={plannedWorkouts}
-              completedWorkouts={workouts}
-              activeCoaches={athleteCoachLinks}
-              intervalsConnected={intervalsStatus.connected}
-              onSavePlannedWorkout={handleSavePlannedWorkout}
-              onDeletePlannedWorkout={handleDeletePlannedWorkout}
-              onSavePaceZones={handleSavePaceZones}
-              onStartPrescribedLift={(dayKey) => {
-                if (dayKey) setRequestedTrainDayKey(dayKey);
-                setTab('train');
-              }}
-              onPushRunToIntervals={handlePushRunToIntervals}
-              stravaRuns={effectiveStravaRuns}
-              stravaConnected={stravaStatus.connected}
-              onRefreshStravaRuns={handleRefreshStravaRuns}
-            />
-          )}
+          <Suspense
+            fallback={
+              <div className="py-12 text-center text-xs text-[var(--text-muted)]">
+                Loading...
+              </div>
+            }
+          >
+            {activeTab === 'plan' && settings.runnerFeaturesEnabled && (
+              <PlanView
+                settings={settings}
+                plannedWorkouts={plannedWorkouts}
+                completedWorkouts={workouts}
+                activeCoaches={athleteCoachLinks}
+                intervalsConnected={intervalsStatus.connected}
+                onSavePlannedWorkout={handleSavePlannedWorkout}
+                onDeletePlannedWorkout={handleDeletePlannedWorkout}
+                onSavePaceZones={handleSavePaceZones}
+                onStartPrescribedLift={(dayKey) => {
+                  if (dayKey) setRequestedTrainDayKey(dayKey);
+                  setTab('train');
+                }}
+                onPushRunToIntervals={handlePushRunToIntervals}
+                stravaRuns={effectiveStravaRuns}
+                stravaConnected={stravaStatus.connected}
+                onRefreshStravaRuns={handleRefreshStravaRuns}
+              />
+            )}
 
-          {activeTab === 'coach' && settings.coachModeEnabled && (
-            <CoachView
-              userId={userId}
-              userEmail={userEmail}
-              settings={settings}
-              onGoToSettings={() => setTab('settings')}
-              onLinksUpdated={() => void loadAthleteCoachLinks(userId)}
-            />
-          )}
+            {activeTab === 'coach' && settings.coachModeEnabled && (
+              <CoachView
+                userId={userId}
+                userEmail={userEmail}
+                settings={settings}
+                onGoToSettings={() => setTab('settings')}
+                onLinksUpdated={handleCoachLinksUpdated}
+              />
+            )}
 
-          {activeTab === 'history' && (
-            <HistoryView
-              workouts={workouts}
-              units={settings.units}
-              customExercises={customExercises}
-              stravaConnected={stravaStatus.connected}
-              hasActiveDraft={Boolean(activeDraft)}
-              onPostToStrava={handlePostToStrava}
-              onRepeatWorkout={handleRepeatWorkout}
-              onUpdateWorkout={handleUpdateWorkout}
-              onDeleteWorkout={handleDeleteWorkout}
-            />
-          )}
+            {activeTab === 'history' && (
+              <HistoryView
+                workouts={workouts}
+                units={settings.units}
+                customExercises={customExercises}
+                stravaConnected={stravaStatus.connected}
+                hasActiveDraft={Boolean(activeDraft)}
+                onPostToStrava={handlePostToStrava}
+                onRepeatWorkout={handleRepeatWorkout}
+                onUpdateWorkout={handleUpdateWorkout}
+                onDeleteWorkout={handleDeleteWorkout}
+              />
+            )}
 
-          {activeTab === 'progress' && (
-            <ProgressView
-              workouts={workouts}
-              units={settings.units}
-              customExercises={customExercises}
-              stravaRuns={effectiveStravaRuns}
-              plannedWorkouts={plannedWorkouts}
-              settings={settings}
-              onUpdateSettings={handleUpdateSettings}
-            />
-          )}
+            {activeTab === 'progress' && (
+              <ProgressView
+                workouts={workouts}
+                units={settings.units}
+                customExercises={customExercises}
+                stravaRuns={effectiveStravaRuns}
+                plannedWorkouts={plannedWorkouts}
+                settings={settings}
+                onUpdateSettings={handleUpdateSettings}
+              />
+            )}
 
-          {activeTab === 'settings' && (
-            <SettingsView
-              settings={settings}
-              workouts={workouts}
-              customExercises={customExercises}
-              userEmail={userEmail}
-              syncStatus={syncStatus}
-              pendingSyncCount={pendingSyncCount}
-              lastSyncedAt={lastSyncedAt}
-              stravaStatus={stravaStatus}
-              stravaRunsCount={stravaRuns.length}
-              intervalsStatus={intervalsStatus}
-              athleteCoachLinks={athleteCoachLinks}
-              passwordRecoveryMode={passwordRecoveryMode}
-              onDismissPasswordRecovery={() => setPasswordRecoveryMode(false)}
-              onUpdateSettings={handleUpdateSettings}
-              onSelectGymPreset={handleSelectGymPreset}
-              onToggleEquipment={handleToggleEquipment}
-              onSaveCustomExercise={handleSaveCustomExercise}
-              onDeleteCustomExercise={handleDeleteCustomExercise}
-              onTriggerSync={() => userId && runSync(userId, true)}
-              onRefreshCoachLinks={() => loadAthleteCoachLinks(userId)}
-              onOpenCoachWorkspace={() => setTab('coach')}
-              onSignOut={handleSignOut}
-              onDeleteAccount={handleDeleteAccount}
-              onConnectStrava={handleConnectStrava}
-              onDisconnectStrava={handleDisconnectStrava}
-              onRefreshStravaRuns={handleRefreshStravaRuns}
-              onConnectIntervals={handleConnectIntervals}
-              onDisconnectIntervals={handleDisconnectIntervals}
-              onToggleLockScreenNotifications={handleToggleLockScreenNotifications}
-              onOpenWhatsNew={() => setShowWhatsNew(true)}
-              onApplyStartingWeights={handleApplyStartingWeights}
-            />
-          )}
+            {activeTab === 'settings' && (
+              <SettingsView
+                settings={settings}
+                workouts={workouts}
+                plannedWorkouts={plannedWorkouts}
+                preferences={preferences}
+                customExercises={customExercises}
+                userEmail={userEmail}
+                syncStatus={syncStatus}
+                pendingSyncCount={pendingSyncCount}
+                lastSyncedAt={lastSyncedAt}
+                stravaStatus={stravaStatus}
+                stravaRunsCount={stravaRuns.length}
+                intervalsStatus={intervalsStatus}
+                athleteCoachLinks={athleteCoachLinks}
+                passwordRecoveryMode={passwordRecoveryMode}
+                onDismissPasswordRecovery={() => setPasswordRecoveryMode(false)}
+                onUpdateSettings={handleUpdateSettings}
+                onSelectGymPreset={handleSelectGymPreset}
+                onToggleEquipment={handleToggleEquipment}
+                onSaveCustomExercise={handleSaveCustomExercise}
+                onDeleteCustomExercise={handleDeleteCustomExercise}
+                onTriggerSync={() => userId && runSync(userId, true)}
+                onRefreshCoachLinks={() => loadAthleteCoachLinks(userId)}
+                onOpenCoachWorkspace={() => setTab('coach')}
+                onSignOut={handleSignOut}
+                onDeleteAccount={handleDeleteAccount}
+                onConnectStrava={handleConnectStrava}
+                onDisconnectStrava={handleDisconnectStrava}
+                onRefreshStravaRuns={handleRefreshStravaRuns}
+                onConnectIntervals={handleConnectIntervals}
+                onDisconnectIntervals={handleDisconnectIntervals}
+                onToggleLockScreenNotifications={handleToggleLockScreenNotifications}
+                onOpenWhatsNew={() => setShowWhatsNew(true)}
+                onApplyStartingWeights={handleApplyStartingWeights}
+              />
+            )}
+          </Suspense>
         </PullToRefresh>
       </main>
 

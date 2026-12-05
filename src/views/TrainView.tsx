@@ -80,6 +80,7 @@ interface Props {
   customExercises: ExerciseDef[];
   stravaRuns: StravaRunSummary[];
   customMuscles: MuscleGroup[];
+  hasActiveDraft?: boolean;
   requestedDayKey?: string | null;
   onConsumeRequestedDay?: () => void;
   onChangeCustomMuscles: (muscles: MuscleGroup[]) => void;
@@ -117,6 +118,7 @@ export function TrainView({
   customExercises,
   stravaRuns,
   customMuscles,
+  hasActiveDraft = false,
   requestedDayKey,
   onConsumeRequestedDay,
   onChangeCustomMuscles,
@@ -180,6 +182,11 @@ export function TrainView({
   }, [requestedDayKey, split.days, onConsumeRequestedDay]);
   const [variationSeed, setVariationSeed] = useState(0);
   const [editedPreview, setEditedPreview] = useState<Workout | null>(null);
+
+  useEffect(() => {
+    setEditedPreview(null);
+    setRemovedUndo(null);
+  }, [settings.activeGymProfile, settings.activeSplit, settings.equipment]);
   const [readinessView, setReadinessView] = useState<'bars' | 'map'>(
     () => settings.defaultReadinessView ?? 'bars'
   );
@@ -422,11 +429,21 @@ export function TrainView({
         const removedEx = base.exercises[removedIdx];
         const exName = exerciseMapRef.current[removedEx.exerciseId]?.name ?? 'Lift';
         triggerHaptic(20);
+        const filtered = base.exercises.filter((e) => e.id !== exRowId);
+        const removedGroup = removedEx.supersetGroup;
+        const remainingInGroup = removedGroup
+          ? filtered.filter((e) => e.supersetGroup === removedGroup).length
+          : 0;
         setEditedPreview({
           ...base,
-          exercises: base.exercises
-            .filter((e) => e.id !== exRowId)
-            .map((e, i) => ({ ...e, orderIndex: i })),
+          exercises: filtered.map((e, i) => ({
+            ...e,
+            orderIndex: i,
+            supersetGroup:
+              removedGroup && remainingInGroup <= 1 && e.supersetGroup === removedGroup
+                ? null
+                : e.supersetGroup,
+          })),
         });
         setRemovedUndo({ exercise: removedEx, index: removedIdx, name: exName });
         return;
@@ -787,6 +804,7 @@ export function TrainView({
 
         {/* Hybrid Race Taper Banner */}
         {settings.runnerFeaturesEnabled &&
+          !isMobilityDay &&
           bannerState.showTaperBanner &&
           hybridLookahead.reason && (
             <div className="mt-3 pt-3 border-t border-[var(--border-subtle)] flex items-center justify-between gap-2 text-[11px]">
@@ -812,6 +830,7 @@ export function TrainView({
 
         {/* Combined Leg-Aware Pre-Long-Run Banner */}
         {settings.runnerFeaturesEnabled &&
+          !isMobilityDay &&
           bannerState.showPreLongRunBanner &&
           bannerState.combinedReason && (
             <div className="mt-3 pt-3 border-t border-[var(--border-subtle)] flex items-center justify-between gap-2 text-[11px]">
@@ -992,14 +1011,20 @@ export function TrainView({
       {/* Primary Start CTA + Regenerate */}
       <div className="flex gap-2">
         <button
-          onClick={() =>
+          onClick={() => {
+            if (
+              hasActiveDraft &&
+              !window.confirm('You have an active workout in progress. Replace it and start a new one?')
+            ) {
+              return;
+            }
             onStartWorkout({
               ...previewWorkout,
               id: crypto.randomUUID(),
               startedAt: new Date().toISOString(),
               updatedAt: new Date().toISOString(),
-            })
-          }
+            });
+          }}
           className="flex-1 h-13 rounded-2xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white font-bold text-base flex items-center justify-center gap-2 shadow-lg shadow-[var(--accent)]/20 active:scale-[0.99] transition"
         >
           <Play className="h-5 w-5 fill-current" />

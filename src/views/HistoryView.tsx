@@ -22,6 +22,7 @@ import { formatGymProfileLabel } from '../data/splits';
 import { getDumbbellMode } from '../engine/progression';
 import {
   computeWorkoutVolume,
+  downloadBinaryFile,
   formatDateShort,
   formatDuration,
   formatVolume,
@@ -141,23 +142,13 @@ export function HistoryView({
         setFitDownloadStatus('No completed working sets to export.');
         return;
       }
-      const copy = new Uint8Array(bytes.byteLength);
-      copy.set(bytes);
-      const blob = new Blob([copy.buffer], { type: 'application/octet-stream' });
-      const url = URL.createObjectURL(blob);
       const dateSlug = (workout.completedAt ?? workout.startedAt).slice(0, 10);
       const titleSlug =
         workout.title
           .toLowerCase()
           .replace(/[^a-z0-9]+/g, '-')
           .replace(/(^-|-$)/g, '') || 'workout';
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `foundry-${dateSlug}-${titleSlug}.fit`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(url);
+      downloadBinaryFile(`foundry-${dateSlug}-${titleSlug}.fit`, bytes);
       setFitDownloadStatus('Saved .fit workout file.');
     } catch {
       setFitDownloadStatus('Could not build .fit file.');
@@ -169,10 +160,33 @@ export function HistoryView({
     const now = new Date().toISOString();
     const updated: Workout = {
       ...editing,
+      stravaActivityId: activeDetail?.stravaActivityId ?? editing.stravaActivityId,
       totalVolume: computeWorkoutVolume(editing),
       updatedAt: now,
     };
     onUpdateWorkout(updated);
+    setSelectedId(null);
+    setEditing(null);
+  };
+
+  const handleRequestCloseDetail = () => {
+    if (
+      editing &&
+      activeDetail &&
+      JSON.stringify({
+        title: editing.title,
+        notes: editing.notes,
+        exercises: editing.exercises,
+      }) !==
+        JSON.stringify({
+          title: activeDetail.title,
+          notes: activeDetail.notes,
+          exercises: activeDetail.exercises,
+        }) &&
+      !window.confirm('Discard unsaved edits to this workout?')
+    ) {
+      return;
+    }
     setSelectedId(null);
     setEditing(null);
   };
@@ -451,10 +465,7 @@ export function HistoryView({
         <div
           data-no-ptr="true"
           className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-xs"
-          onClick={() => {
-            setSelectedId(null);
-            setEditing(null);
-          }}
+          onClick={handleRequestCloseDetail}
         >
           <div
             className="w-full max-w-lg max-h-[88vh] flex flex-col rounded-t-3xl sm:rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-2xl"
@@ -758,7 +769,9 @@ export function HistoryView({
                                 eRow.id === exRow.id
                                   ? {
                                       ...eRow,
-                                      sets: eRow.sets.filter((st) => st.id !== s.id),
+                                      sets: eRow.sets
+                                        .filter((st) => st.id !== s.id)
+                                        .map((st, idx) => ({ ...st, setIndex: idx })),
                                     }
                                   : eRow
                               ),

@@ -103,6 +103,9 @@ export function CustomExerciseModal({
       secondaryMuscles: initialExercise?.secondaryMuscles ?? [],
       requiredEquipment,
       loadType,
+      ...(loadType === 'dumbbell' && initialExercise?.dumbbellMode
+        ? { dumbbellMode: initialExercise.dumbbellMode }
+        : {}),
       runnerFriendly,
       formCue: formCue.trim() || 'Control the eccentric and keep 1–2 reps in reserve.',
       isCustom: true,
@@ -130,8 +133,10 @@ export function CustomExerciseModal({
             </p>
           </div>
           <button
+            type="button"
             onClick={onClose}
             className="h-9 w-9 rounded-full bg-[var(--bg-surface)] flex items-center justify-center text-[var(--text-secondary)]"
+            aria-label="Close"
           >
             <X className="h-4 w-4" />
           </button>

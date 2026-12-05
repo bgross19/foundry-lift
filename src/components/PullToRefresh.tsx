@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowDown, Check, RefreshCw } from 'lucide-react';
 
 interface Props {
@@ -20,6 +20,16 @@ export function PullToRefresh({ onRefresh, disabled = false, children }: Props) 
   const startXRef = useRef<number | null>(null);
   const activePullRef = useRef(false);
   const vibratedRef = useRef(false);
+  const readyRef = useRef(false);
+  const resetTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (resetTimerRef.current !== null) {
+        window.clearTimeout(resetTimerRef.current);
+      }
+    };
+  }, []);
 
   const shouldIgnoreTarget = (target: EventTarget | null): boolean => {
     if (!(target instanceof Element)) return false;
@@ -38,11 +48,21 @@ export function PullToRefresh({ onRefresh, disabled = false, children }: Props) 
     startXRef.current = e.touches[0].clientX;
     activePullRef.current = false;
     vibratedRef.current = false;
+    readyRef.current = false;
   };
 
   const handleTouchMove = (e: React.TouchEvent) => {
     if (disabled || state === 'refreshing') return;
     if (startYRef.current === null || startXRef.current === null) return;
+    if (shouldIgnoreTarget(e.target)) {
+      startYRef.current = null;
+      startXRef.current = null;
+      activePullRef.current = false;
+      readyRef.current = false;
+      setPullPx(0);
+      setState('idle');
+      return;
+    }
     if (window.scrollY > 2 && !activePullRef.current) {
       startYRef.current = null;
       return;
@@ -62,6 +82,7 @@ export function PullToRefresh({ onRefresh, disabled = false, children }: Props) 
     }
 
     if (dy <= 0) {
+      readyRef.current = false;
       setPullPx(0);
       setState('idle');
       return;
@@ -71,6 +92,7 @@ export function PullToRefresh({ onRefresh, disabled = false, children }: Props) 
     setPullPx(damped);
 
     if (damped >= TRIGGER_THRESHOLD_PX) {
+      readyRef.current = true;
       setState('ready');
       if (!vibratedRef.current && typeof navigator !== 'undefined' && 'vibrate' in navigator) {
         vibratedRef.current = true;
@@ -81,6 +103,7 @@ export function PullToRefresh({ onRefresh, disabled = false, children }: Props) 
         }
       }
     } else {
+      readyRef.current = false;
       setState('pulling');
     }
   };
@@ -92,7 +115,10 @@ export function PullToRefresh({ onRefresh, disabled = false, children }: Props) 
     if (!activePullRef.current) return;
     activePullRef.current = false;
 
-    if (state === 'ready') {
+    const shouldTrigger = readyRef.current;
+    readyRef.current = false;
+
+    if (shouldTrigger) {
       setState('refreshing');
       setPullPx(52);
       try {
@@ -100,9 +126,13 @@ export function PullToRefresh({ onRefresh, disabled = false, children }: Props) 
       } finally {
         setState('done');
         setPullPx(40);
-        window.setTimeout(() => {
+        if (resetTimerRef.current !== null) {
+          window.clearTimeout(resetTimerRef.current);
+        }
+        resetTimerRef.current = window.setTimeout(() => {
           setPullPx(0);
           setState('idle');
+          resetTimerRef.current = null;
         }, 650);
       }
     } else {
@@ -132,7 +162,7 @@ export function PullToRefresh({ onRefresh, disabled = false, children }: Props) 
           {state === 'refreshing' ? (
             <>
               <RefreshCw className="h-3.5 w-3.5 text-[var(--accent)] animate-spin" />
-              <span>Syncing cloud & Strava...</span>
+              <span>Refreshing...</span>
             </>
           ) : state === 'done' ? (
             <>

@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeftRight,
   BookOpen,
@@ -59,15 +59,47 @@ export function LiftDetailModal({
   onSwap,
   onClose,
 }: Props) {
+  const [noteDraft, setNoteDraft] = useState(preference?.personalNote ?? '');
+  const lastSyncedNoteRef = useRef(preference?.personalNote ?? '');
+
+  useEffect(() => {
+    const incoming = preference?.personalNote ?? '';
+    setNoteDraft(incoming);
+    lastSyncedNoteRef.current = incoming;
+  }, [exercise.id, preference?.personalNote]);
+
+  const flushNote = useRef((value: string) => {
+    void value;
+  });
+  flushNote.current = (value: string) => {
+    if (value !== lastSyncedNoteRef.current) {
+      lastSyncedNoteRef.current = value;
+      onUpdatePreference(exercise.id, { personalNote: value });
+    }
+  };
+
+  useEffect(() => {
+    if (noteDraft === lastSyncedNoteRef.current) return;
+    const t = window.setTimeout(() => {
+      flushNote.current(noteDraft);
+    }, 400);
+    return () => window.clearTimeout(t);
+  }, [noteDraft]);
+
+  const handleRequestClose = () => {
+    flushNote.current(noteDraft);
+    onClose();
+  };
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        onClose();
+        handleRequestClose();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onClose]);
+  });
 
   const guide = useMemo(() => buildLiftHowToGuide(exercise), [exercise]);
   const snapshot = useMemo(
@@ -121,7 +153,7 @@ export function LiftDetailModal({
     <div
       data-no-ptr="true"
       className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-xs"
-      onClick={onClose}
+      onClick={handleRequestClose}
       role="dialog"
       aria-modal="true"
       aria-labelledby="lift-detail-title"
@@ -200,7 +232,7 @@ export function LiftDetailModal({
             </button>
             <button
               type="button"
-              onClick={onClose}
+              onClick={handleRequestClose}
               className="h-9 w-9 rounded-full bg-[var(--bg-surface)] flex items-center justify-center text-[var(--text-secondary)]"
               aria-label="Close"
             >
@@ -383,22 +415,12 @@ export function LiftDetailModal({
                   {/* Set-by-set pills */}
                   <div className="flex flex-wrap gap-1.5">
                     {last.workingSets.map((s, i) => {
-                      const weightText =
-                        s.weight > 0
-                          ? formatWeightDisplay(
-                              s.weight,
-                              exercise.loadType,
-                              settings.units,
-                              exercise.dumbbellMode
-                            )
-                          : exercise.loadType === 'bodyweight_plus'
-                          ? 'BW'
-                          : formatWeightDisplay(
-                              s.weight,
-                              exercise.loadType,
-                              settings.units,
-                              exercise.dumbbellMode
-                            );
+                      const weightText = formatWeightDisplay(
+                        s.weight,
+                        exercise.loadType,
+                        settings.units,
+                        exercise.dumbbellMode
+                      );
                       const pillLabel = guide.isTimed
                         ? s.weight > 0
                           ? `S${i + 1}: ${weightText} × ${s.reps}s`
@@ -474,10 +496,9 @@ export function LiftDetailModal({
             <input
               id="lift-personal-note"
               type="text"
-              value={preference?.personalNote ?? ''}
-              onChange={(e) =>
-                onUpdatePreference(exercise.id, { personalNote: e.target.value })
-              }
+              value={noteDraft}
+              onChange={(e) => setNoteDraft(e.target.value)}
+              onBlur={() => flushNote.current(noteDraft)}
               placeholder="Personal note (e.g. rack pin #7, seat notch 4...)"
               className="w-full h-10 px-3 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)] text-xs focus:outline-none focus:border-[var(--accent)]"
             />
@@ -498,7 +519,7 @@ export function LiftDetailModal({
           )}
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleRequestClose}
             className="flex-1 h-11 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-sm font-semibold active:scale-[0.99] transition"
           >
             Done

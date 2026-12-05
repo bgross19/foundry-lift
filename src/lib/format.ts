@@ -36,11 +36,6 @@ export function formatDateShort(iso: string): string {
   });
 }
 
-export function formatMonthGroup(iso: string): string {
-  const d = new Date(iso);
-  return d.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
-}
-
 export function formatRelativeTime(iso: string | null): string {
   if (!iso) return 'Fresh';
   const diffMs = Date.now() - new Date(iso).getTime();

@@ -151,9 +151,12 @@ export function PlanTemplateModal({
                 min={1}
                 max={16}
                 value={weeks}
-                onChange={(e) =>
-                  setWeeks(Math.max(1, Math.min(16, Number(e.target.value) || 1)))
-                }
+                onChange={(e) => {
+                  const nextWeeks = Math.max(1, Math.min(16, Number(e.target.value) || 1));
+                  setWeeks(nextWeeks);
+                  setItems((prev) => prev.filter((item) => item.weekOffset < nextWeeks));
+                  setNewWeek((prev) => Math.min(prev, nextWeeks - 1));
+                }}
                 className="w-full h-10 px-2 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)] text-center font-bold tabular-nums"
               />
             </label>

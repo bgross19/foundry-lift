@@ -45,6 +45,15 @@ export function SwapExerciseModal({
   );
   const currentDef = currentExerciseId ? exerciseMap[currentExerciseId] : null;
 
+  const lastHistoryById = useMemo(() => {
+    const map: Record<string, ReturnType<typeof getExerciseHistory>[0] | undefined> = {};
+    for (const ex of getAllExercises(customExercises)) {
+      const h = getExerciseHistory(ex.id, completedWorkouts);
+      if (h[0]) map[ex.id] = h[0];
+    }
+    return map;
+  }, [completedWorkouts, customExercises]);
+
   const list = useMemo(() => {
     const all = getAllExercises(customExercises);
     const base =
@@ -160,8 +169,7 @@ export function SwapExerciseModal({
             </div>
           ) : (
             list.map((ex) => {
-              const history = getExerciseHistory(ex.id, completedWorkouts);
-              const last = history[0];
+              const last = lastHistoryById[ex.id];
               const available = isExerciseAvailable(ex, settings.equipment);
               const pinned = preferences[ex.id]?.pinned;
 

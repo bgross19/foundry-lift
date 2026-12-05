@@ -217,7 +217,7 @@ export function PlanView({
         <div>
           <h2 className="text-xl font-bold">Hybrid Run Plan</h2>
           <p className="text-xs text-[var(--text-secondary)]">
-            Schedule runs, compute pace zones & export watch `.fit` workouts
+            Schedule runs, compute pace zones &amp; export watch .fit workouts
           </p>
         </div>
         <div className="flex items-center gap-1.5 shrink-0">

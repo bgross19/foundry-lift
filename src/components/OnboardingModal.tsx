@@ -170,7 +170,7 @@ export function OnboardingModal({ initialUnits, onComplete, onGoToSignIn }: Prop
             initialUnits={initialUnits}
             onBack={() => setStep(1)}
             onApply={({ baselines, units }) => onComplete(gym, split, baselines, units)}
-            onSkip={() => onComplete(gym, split, null, initialUnits)}
+            onSkip={(chosenUnits) => onComplete(gym, split, null, chosenUnits)}
           />
         )}
       </div>

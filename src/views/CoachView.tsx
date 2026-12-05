@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BarChart3,
   Calendar,
@@ -115,7 +115,8 @@ export function CoachView({
   const [inviteLabel, setInviteLabel] = useState('');
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
   const [newGroupName, setNewGroupName] = useState('');
-  const [newGroupDesc, setNewGroupDesc] = useState('');
+  const onLinksUpdatedRef = useRef(onLinksUpdated);
+  onLinksUpdatedRef.current = onLinksUpdated;
 
   // Calendar & prescribing state
   const [target, setTarget] = useState<AssignTarget | null>(null);
@@ -173,24 +174,27 @@ export function CoachView({
       const toDate = addDaysToDateString(weekStart, 56);
       const roster = await fetchRosterAthleteData(athleteIds, fromDate, toDate);
       setRosterData(roster);
-
-      if (athleteIds.length > 0 && !target) {
-        setTarget({ kind: 'athlete', id: athleteIds[0] });
-        setApplyTarget({ kind: 'athlete', id: athleteIds[0] });
-      }
-      onLinksUpdated?.();
+      onLinksUpdatedRef.current?.();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Failed loading coach workspace');
     } finally {
       setLoading(false);
     }
-  }, [userId, userEmail, weekStart, target, onLinksUpdated]);
+  }, [userId, userEmail, weekStart]);
 
   useEffect(() => {
     if (userId) {
       void refreshCoachWorkspace();
     }
   }, [userId, refreshCoachWorkspace]);
+
+  useEffect(() => {
+    if (activeAthletes.length > 0 && !target) {
+      const firstId = activeAthletes[0].athleteId!;
+      setTarget({ kind: 'athlete', id: firstId });
+      setApplyTarget((prev) => prev ?? { kind: 'athlete', id: firstId });
+    }
+  }, [activeAthletes, target]);
 
   const resolveTargetAthleteIds = useCallback(
     (t: AssignTarget | null): string[] => {
@@ -250,7 +254,10 @@ export function CoachView({
   const calendarLifts = useMemo(() => {
     if (!inspectedSummary) return [];
     return inspectedSummary.completedLifts.filter((l) => {
-      const d = l.completedAt.slice(0, 10);
+      const parsed = new Date(l.completedAt);
+      const d = Number.isNaN(parsed.getTime())
+        ? l.completedAt.slice(0, 10)
+        : toLocalDateString(parsed);
       return d >= weekStart && d <= weekEnd;
     });
   }, [inspectedSummary, weekStart, weekEnd]);
@@ -318,10 +325,9 @@ export function CoachView({
     setErrorMsg(null);
     try {
       const color = GROUP_COLORS[groups.length % GROUP_COLORS.length];
-      const created = await createTrainingGroup(userId, newGroupName, newGroupDesc, color);
+      const created = await createTrainingGroup(userId, newGroupName, '', color);
       setGroups([...groups, created]);
       setNewGroupName('');
-      setNewGroupDesc('');
       setBannerMsg(`Created training group "${created.name}".`);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Failed creating group');
@@ -631,9 +637,22 @@ export function CoachView({
                           </button>
                           <button
                             type="button"
-                            onClick={() =>
-                              void revokeCoachLink(a.id).then(() => void refreshCoachWorkspace())
-                            }
+                            onClick={async () => {
+                              const label =
+                                a.athleteName || a.athleteEmail || a.inviteLabel || 'this athlete';
+                              if (!window.confirm(`Disconnect ${label} from your coaching roster?`)) {
+                                return;
+                              }
+                              setErrorMsg(null);
+                              try {
+                                await revokeCoachLink(a.id);
+                                await refreshCoachWorkspace();
+                              } catch (err) {
+                                setErrorMsg(
+                                  err instanceof Error ? err.message : 'Could not disconnect athlete'
+                                );
+                              }
+                            }}
                             className="h-8 w-8 rounded-lg bg-[var(--bg-card)] flex items-center justify-center text-[var(--text-muted)] hover:text-red-400"
                             title="Disconnect athlete"
                             aria-label="Disconnect athlete"
@@ -686,11 +705,18 @@ export function CoachView({
                     </div>
                     <button
                       type="button"
-                      onClick={() =>
-                        void deleteTrainingGroup(grp.id).then(() =>
-                          setGroups(groups.filter((g) => g.id !== grp.id))
-                        )
-                      }
+                      onClick={async () => {
+                        if (!window.confirm(`Delete training group "${grp.name}"?`)) return;
+                        setErrorMsg(null);
+                        try {
+                          await deleteTrainingGroup(grp.id);
+                          setGroups(groups.filter((g) => g.id !== grp.id));
+                        } catch (err) {
+                          setErrorMsg(
+                            err instanceof Error ? err.message : 'Could not delete group'
+                          );
+                        }
+                      }}
                       className="h-7 w-7 rounded-lg bg-[var(--bg-card)] flex items-center justify-center text-[var(--text-muted)] hover:text-red-400"
                       aria-label="Delete group"
                     >
@@ -833,9 +859,13 @@ export function CoachView({
                     const selected = dStr === selectedDate;
                     const dayNum = parseLocalDateNoon(dStr).getDate();
                     const hasPlan = calendarWorkouts.some((w) => w.scheduledDate === dStr);
-                    const hasLift = calendarLifts.some(
-                      (l) => l.completedAt.slice(0, 10) === dStr
-                    );
+                    const hasLift = calendarLifts.some((l) => {
+                      const parsed = new Date(l.completedAt);
+                      const d = Number.isNaN(parsed.getTime())
+                        ? l.completedAt.slice(0, 10)
+                        : toLocalDateString(parsed);
+                      return d === dStr;
+                    });
                     return (
                       <button
                         key={dStr}
@@ -1037,7 +1067,11 @@ export function CoachView({
                         <div>
                           <div className="font-semibold">{lift.title}</div>
                           <div className="text-[11px] text-[var(--text-muted)]">
-                            {formatShortCalendarDate(lift.completedAt.slice(0, 10))}
+                            {formatShortCalendarDate(
+                              Number.isNaN(new Date(lift.completedAt).getTime())
+                                ? lift.completedAt.slice(0, 10)
+                                : toLocalDateString(new Date(lift.completedAt))
+                            )}
                           </div>
                         </div>
                         <div className="text-right text-[11px] tabular-nums text-[var(--text-secondary)]">
@@ -1123,11 +1157,18 @@ export function CoachView({
                   </button>
                   <button
                     type="button"
-                    onClick={() =>
-                      void deletePlanTemplate(tpl.id).then(() =>
-                        setTemplates(templates.filter((t) => t.id !== tpl.id))
-                      )
-                    }
+                    onClick={async () => {
+                      if (!window.confirm(`Delete template "${tpl.name}"?`)) return;
+                      setErrorMsg(null);
+                      try {
+                        await deletePlanTemplate(tpl.id);
+                        setTemplates(templates.filter((t) => t.id !== tpl.id));
+                      } catch (err) {
+                        setErrorMsg(
+                          err instanceof Error ? err.message : 'Could not delete template'
+                        );
+                      }
+                    }}
                     className="h-8 w-8 rounded-lg bg-[var(--bg-surface)] flex items-center justify-center text-[var(--text-muted)] hover:text-red-400"
                     aria-label="Delete template"
                   >
