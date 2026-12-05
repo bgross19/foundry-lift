@@ -10,6 +10,15 @@ export interface ReleaseNote {
  */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '2.17.1',
+    date: '2026-12-05',
+    title: 'Default Lineup Mode: Repeat Last Workout or Shuffle New',
+    highlights: [
+      'New Settings → Workout Experience option to choose whether Today’s Lineup defaults to Repeating Last week’s exact lifts & supersets (with updated weights/reps) or Shuffling fresh variations.',
+      'In Repeat Last mode, a Repeating Last badge highlights repeated sessions and tapping Shuffle anytime still lets you rotate to a fresh variation.',
+    ],
+  },
+  {
     version: '2.17.0',
     date: '2026-12-05',
     title: 'Investor-Ready Polish, Interactive Demo Mode & In-Workout Lift Guides',

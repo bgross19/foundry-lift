@@ -70,6 +70,8 @@ export type ThemeMode = 'dark' | 'light';
 
 export type LineupSwipeAction = 'swap' | 'remove' | 'pin' | 'none';
 
+export type LineupDefaultMode = 'shuffle' | 'repeat';
+
 export type ProgressStatId =
   | 'sessions_7d'
   | 'volume_7d'
@@ -143,6 +145,7 @@ export interface UserSettings {
   progressStatCards?: ProgressStatId[];
   defaultConsistencyWeeks?: 8 | 16;
   defaultReadinessView?: 'bars' | 'map';
+  defaultLineupMode?: LineupDefaultMode;
   updatedAt: string;
 }
 
