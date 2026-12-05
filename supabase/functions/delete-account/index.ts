@@ -14,6 +14,13 @@ function jsonResponse(body: unknown, status = 200): Response {
   });
 }
 
+function isMissingRelationError(error: { code?: string; message?: string } | null): boolean {
+  if (!error) return false;
+  if (error.code === "42P01" || error.code === "PGRST205") return true;
+  const msg = error.message ?? "";
+  return msg.includes("Could not find the table") || msg.includes("does not exist");
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
@@ -75,23 +82,89 @@ Deno.serve(async (req: Request) => {
       // Never block account deletion on external API timeouts
     }
 
-    const tablesToPurge = [
-      "workout_sets",
-      "workout_exercises",
-      "workouts",
-      "exercise_preferences",
-      "custom_exercises",
-      "strava_connections",
-      "user_settings",
-    ] as const;
+    // Clear coach attribution on athletes' planned workouts before removing coach/group rows
+    const { error: unlinkCoachErr } = await adminClient
+      .from("planned_workouts")
+      .update({ coach_id: null, group_id: null })
+      .eq("coach_id", user.id);
+    if (unlinkCoachErr && !isMissingRelationError(unlinkCoachErr)) {
+      throw new Error(`Failed clearing coach planned_workouts links: ${unlinkCoachErr.message}`);
+    }
 
-    for (const table of tablesToPurge) {
-      const { error } = await adminClient
-        .from(table)
-        .delete()
-        .eq("user_id", user.id);
-      if (error) {
-        throw new Error(`Failed clearing ${table}: ${error.message}`);
+    const purgeSteps: Array<{
+      table: string;
+      run: () => Promise<{ error: { code?: string; message?: string } | null }>;
+    }> = [
+      {
+        table: "workout_sets",
+        run: () => adminClient.from("workout_sets").delete().eq("user_id", user.id),
+      },
+      {
+        table: "workout_exercises",
+        run: () => adminClient.from("workout_exercises").delete().eq("user_id", user.id),
+      },
+      {
+        table: "workouts",
+        run: () => adminClient.from("workouts").delete().eq("user_id", user.id),
+      },
+      {
+        table: "planned_workouts",
+        run: () => adminClient.from("planned_workouts").delete().eq("user_id", user.id),
+      },
+      {
+        table: "training_group_members",
+        run: () =>
+          adminClient
+            .from("training_group_members")
+            .delete()
+            .or(`coach_id.eq.${user.id},athlete_id.eq.${user.id}`),
+      },
+      {
+        table: "training_groups",
+        run: () => adminClient.from("training_groups").delete().eq("coach_id", user.id),
+      },
+      {
+        table: "coach_athlete_links",
+        run: () =>
+          adminClient
+            .from("coach_athlete_links")
+            .delete()
+            .or(`coach_id.eq.${user.id},athlete_id.eq.${user.id}`),
+      },
+      {
+        table: "plan_templates",
+        run: () => adminClient.from("plan_templates").delete().eq("coach_id", user.id),
+      },
+      {
+        table: "coach_profiles",
+        run: () => adminClient.from("coach_profiles").delete().eq("user_id", user.id),
+      },
+      {
+        table: "intervals_connections",
+        run: () => adminClient.from("intervals_connections").delete().eq("user_id", user.id),
+      },
+      {
+        table: "exercise_preferences",
+        run: () => adminClient.from("exercise_preferences").delete().eq("user_id", user.id),
+      },
+      {
+        table: "custom_exercises",
+        run: () => adminClient.from("custom_exercises").delete().eq("user_id", user.id),
+      },
+      {
+        table: "strava_connections",
+        run: () => adminClient.from("strava_connections").delete().eq("user_id", user.id),
+      },
+      {
+        table: "user_settings",
+        run: () => adminClient.from("user_settings").delete().eq("user_id", user.id),
+      },
+    ];
+
+    for (const step of purgeSteps) {
+      const { error } = await step.run();
+      if (error && !isMissingRelationError(error)) {
+        throw new Error(`Failed clearing ${step.table}: ${error.message}`);
       }
     }
 

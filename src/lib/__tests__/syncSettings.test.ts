@@ -1,0 +1,59 @@
+import { describe, expect, it } from 'vitest';
+import { DEFAULT_SETTINGS } from '../../data/splits';
+import type { UserSettings } from '../../types/workout';
+import { extractExtendedSettings, mergeExtendedSettings } from '../sync';
+
+describe('extended settings cloud sync helpers', () => {
+  it('extracts cross-device preferences while excluding device-local notification state', () => {
+    const settings: UserSettings = {
+      ...DEFAULT_SETTINGS,
+      soundEnabled: false,
+      lockScreenNotifications: true,
+      runnerFeaturesEnabled: true,
+      coachModeEnabled: true,
+      runDistanceUnit: 'km',
+      defaultLineupMode: 'repeat',
+      weeklySessionGoal: 5,
+    };
+
+    const extracted = extractExtendedSettings(settings);
+    expect(extracted).not.toHaveProperty('lockScreenNotifications');
+    expect(extracted.runnerFeaturesEnabled).toBe(true);
+    expect(extracted.coachModeEnabled).toBe(true);
+    expect(extracted.runDistanceUnit).toBe('km');
+    expect(extracted.defaultLineupMode).toBe('repeat');
+    expect(extracted.weeklySessionGoal).toBe(5);
+    expect(extracted.soundEnabled).toBe(false);
+  });
+
+  it('prefers valid remote extended preferences and falls back cleanly to local values when missing', () => {
+    const local: UserSettings = {
+      ...DEFAULT_SETTINGS,
+      runnerFeaturesEnabled: false,
+      coachModeEnabled: true,
+      defaultLineupMode: 'shuffle',
+      weeklySessionGoal: 4,
+    };
+
+    const mergedFromRemote = mergeExtendedSettings(
+      {
+        runnerFeaturesEnabled: true,
+        defaultLineupMode: 'repeat',
+        weeklySessionGoal: 6,
+      },
+      local,
+      'ppl',
+      'normal'
+    );
+    expect(mergedFromRemote.runnerFeaturesEnabled).toBe(true);
+    expect(mergedFromRemote.defaultLineupMode).toBe('repeat');
+    expect(mergedFromRemote.weeklySessionGoal).toBe(6);
+    expect(mergedFromRemote.coachModeEnabled).toBe(true);
+
+    // Legacy remote rows without preferences_json safely keep local values and runner split fallback
+    const mergedLegacy = mergeExtendedSettings(undefined, local, 'runner', 'normal');
+    expect(mergedLegacy.runnerFeaturesEnabled).toBe(true);
+    expect(mergedLegacy.coachModeEnabled).toBe(true);
+    expect(mergedLegacy.weeklySessionGoal).toBe(4);
+  });
+});

@@ -626,24 +626,33 @@ export function SettingsView({
               </button>
             )}
 
-            <div className="grid grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-3 gap-2">
               <a
                 href="./privacy.html"
                 target="_blank"
                 rel="noreferrer"
-                className="h-9 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center justify-center gap-1.5"
+                className="h-9 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center justify-center gap-1"
               >
-                <ShieldCheck className="h-3.5 w-3.5 text-[var(--emerald)]" />
-                Privacy Policy
+                <ShieldCheck className="h-3.5 w-3.5 text-[var(--emerald)] shrink-0" />
+                <span>Privacy</span>
+              </a>
+              <a
+                href="./terms.html"
+                target="_blank"
+                rel="noreferrer"
+                className="h-9 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center justify-center gap-1"
+              >
+                <ExternalLink className="h-3.5 w-3.5 text-[var(--blue)] shrink-0" />
+                <span>Terms</span>
               </a>
               <a
                 href="./support.html"
                 target="_blank"
                 rel="noreferrer"
-                className="h-9 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center justify-center gap-1.5"
+                className="h-9 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center justify-center gap-1"
               >
-                <ExternalLink className="h-3.5 w-3.5 text-[var(--accent)]" />
-                Help &amp; Support
+                <ExternalLink className="h-3.5 w-3.5 text-[var(--accent)] shrink-0" />
+                <span>Support</span>
               </a>
             </div>
           </SettingsCard>

@@ -26,6 +26,7 @@ const KEYS = {
   ownerUserId: 'foundry_owner_uid_v1',
   onboarded: 'foundry_onboarded_v1',
   lastSeenRelease: 'foundry_last_seen_release_v1',
+  trialStartedAt: 'foundry_trial_started_at_v1',
 } as const;
 
 export interface PersistedRestTimer {
@@ -276,6 +277,23 @@ export function loadLastSeenRelease(): string | null {
 export function saveLastSeenRelease(version: string): void {
   try {
     localStorage.setItem(KEYS.lastSeenRelease, version);
+  } catch {
+    // Ignore
+  }
+}
+
+export function loadTrialStartedAt(): string | null {
+  try {
+    return localStorage.getItem(KEYS.trialStartedAt);
+  } catch {
+    return null;
+  }
+}
+
+export function saveTrialStartedAt(iso: string | null): void {
+  try {
+    if (!iso) localStorage.removeItem(KEYS.trialStartedAt);
+    else localStorage.setItem(KEYS.trialStartedAt, iso);
   } catch {
     // Ignore
   }

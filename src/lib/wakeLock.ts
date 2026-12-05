@@ -1,12 +1,15 @@
 import { useEffect, useState } from 'react';
+import { isNativePlatform } from './nativePlatform';
 
 /**
- * Keeps the phone screen awake during active workouts using the Screen Wake Lock API.
- * Automatically re-acquires the lock when returning from lock screen or another app.
+ * Keeps the phone screen awake during active workouts.
+ * Uses @capacitor-community/keep-awake in native builds and the Web Screen Wake Lock API in browsers,
+ * automatically re-acquiring the web lock when returning from lock screen or another app.
  */
 export function useWakeLock(enabled: boolean): { supported: boolean; active: boolean } {
-  const supported =
-    typeof navigator !== 'undefined' && 'wakeLock' in navigator;
+  const native = isNativePlatform();
+  const webSupported = typeof navigator !== 'undefined' && 'wakeLock' in navigator;
+  const supported = native || webSupported;
   const [active, setActive] = useState(false);
 
   useEffect(() => {
@@ -17,6 +20,30 @@ export function useWakeLock(enabled: boolean): { supported: boolean; active: boo
 
     let cancelled = false;
     let sentinel: WakeLockSentinel | null = null;
+
+    if (native) {
+      import('@capacitor-community/keep-awake')
+        .then(async ({ KeepAwake }) => {
+          if (cancelled) return;
+          await KeepAwake.keepAwake();
+          if (cancelled) {
+            await KeepAwake.allowSleep().catch(() => {});
+            return;
+          }
+          setActive(true);
+        })
+        .catch(() => {
+          if (!cancelled) setActive(false);
+        });
+
+      return () => {
+        cancelled = true;
+        setActive(false);
+        import('@capacitor-community/keep-awake')
+          .then(({ KeepAwake }) => KeepAwake.allowSleep())
+          .catch(() => {});
+      };
+    }
 
     const acquire = async () => {
       if (cancelled || document.visibilityState !== 'visible') return;
@@ -52,7 +79,7 @@ export function useWakeLock(enabled: boolean): { supported: boolean; active: boo
       }
       setActive(false);
     };
-  }, [supported, enabled]);
+  }, [native, supported, enabled]);
 
   return { supported, active };
 }
