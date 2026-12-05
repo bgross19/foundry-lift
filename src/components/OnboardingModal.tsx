@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Building2, Dumbbell, Footprints, Home, School } from 'lucide-react';
+import { Dumbbell } from 'lucide-react';
 import { SPLITS } from '../data/splits';
 import type {
   GymProfileId,
@@ -7,6 +7,7 @@ import type {
   StartingWeightBaselines,
   Units,
 } from '../types/workout';
+import { getGymProfileIcon } from './GymProfileIcon';
 import { StartingWeightEstimatorForm } from './StartingWeightEstimatorForm';
 
 interface Props {
@@ -24,31 +25,31 @@ const GYM_CHOICES: Array<{
   id: Exclude<GymProfileId, 'custom'>;
   label: string;
   desc: string;
-  icon: typeof Building2;
+  icon: ReturnType<typeof getGymProfileIcon>;
 }> = [
   {
     id: 'commercial',
     label: 'Commercial Gym',
     desc: 'Full barbells, racks, dumbbells, cables & machines',
-    icon: Building2,
+    icon: getGymProfileIcon('commercial'),
   },
   {
     id: 'school',
     label: 'Barbell / School Gym',
     desc: 'Squat racks, barbells, trap bar, dumbbells & pull-up bars (no machines)',
-    icon: School,
+    icon: getGymProfileIcon('school'),
   },
   {
     id: 'home',
     label: 'Home Gym',
     desc: 'Dumbbells, adjustable bench, kettlebells, bands & pull-up bar',
-    icon: Home,
+    icon: getGymProfileIcon('home'),
   },
   {
     id: 'bodyweight',
     label: 'Body Weight Workout',
     desc: 'Travel / zero equipment: squats, push-ups, hinges, isometric pulls & core',
-    icon: Footprints,
+    icon: getGymProfileIcon('bodyweight'),
   },
 ];
 

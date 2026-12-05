@@ -10,7 +10,6 @@ import {
 } from 'react';
 import {
   ArrowLeftRight,
-  Building2,
   Dumbbell,
   GripVertical,
   Link2,
@@ -68,6 +67,7 @@ import type {
   WorkoutExercise,
 } from '../types/workout';
 import { CustomExerciseModal } from '../components/CustomExerciseModal';
+import { GymProfileIcon } from '../components/GymProfileIcon';
 import { LiftDetailModal } from '../components/LiftDetailModal';
 import { MuscleMapSvg } from '../components/MuscleMapSvg';
 import { SwapExerciseModal } from '../components/SwapExerciseModal';
@@ -743,7 +743,10 @@ export function TrainView({
             className="px-2.5 py-1.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[11px] font-semibold flex items-center gap-1.5 shrink-0 active:scale-95 transition"
             title="Switch Gym Equipment Profile"
           >
-            <Building2 className="h-3.5 w-3.5 text-[var(--accent)]" />
+            <GymProfileIcon
+              profile={settings.activeGymProfile}
+              className="h-3.5 w-3.5 text-[var(--accent)]"
+            />
             {formatGymProfileLabel(settings.activeGymProfile)}
           </button>
         </div>

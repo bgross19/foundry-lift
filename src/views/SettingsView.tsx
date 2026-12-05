@@ -63,6 +63,7 @@ import type {
   Workout,
 } from '../types/workout';
 import { CustomExerciseModal } from '../components/CustomExerciseModal';
+import { GymProfileIcon } from '../components/GymProfileIcon';
 import { StartingWeightEstimatorForm } from '../components/StartingWeightEstimatorForm';
 
 interface Props {
@@ -834,12 +835,13 @@ export function SettingsView({
                   key={preset}
                   type="button"
                   onClick={() => onSelectGymPreset(preset)}
-                  className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition ${
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold border transition ${
                     settings.activeGymProfile === preset
                       ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
                       : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
                   }`}
                 >
+                  <GymProfileIcon profile={preset} className="h-3.5 w-3.5 shrink-0" />
                   {GYM_PROFILE_PRESETS[preset].label}
                 </button>
               ))}

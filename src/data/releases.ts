@@ -10,6 +10,15 @@ export interface ReleaseNote {
  */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '2.15.1',
+    date: '2026-12-05',
+    title: 'Distinct Gym Profile Icons',
+    highlights: [
+      'Assigned distinct icons for School Gym, Commercial Gym, Home Gym, Body Weight Workout, and Custom equipment setups.',
+      'Unified gym profile icons across Train’s quick-switch button, Settings presets, Onboarding setup cards, and workout History cards.',
+    ],
+  },
+  {
     version: '2.15.0',
     date: '2026-12-05',
     title: 'Tap-to-Inspect Lift Guides & History',
