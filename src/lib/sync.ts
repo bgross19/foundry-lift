@@ -80,6 +80,8 @@ export function extractExtendedSettings(s: UserSettings): Record<string, unknown
       s.defaultLineupMode ?? DEFAULT_SETTINGS.defaultLineupMode,
     isolationSetsPerLift:
       s.isolationSetsPerLift ?? DEFAULT_SETTINGS.isolationSetsPerLift,
+    showExerciseImages:
+      s.showExerciseImages ?? DEFAULT_SETTINGS.showExerciseImages,
   };
 }
 
@@ -106,6 +108,7 @@ export function mergeExtendedSettings(
   | 'defaultReadinessView'
   | 'defaultLineupMode'
   | 'isolationSetsPerLift'
+  | 'showExerciseImages'
 > {
   const ext =
     remoteJson && typeof remoteJson === 'object' && !Array.isArray(remoteJson)
@@ -188,6 +191,10 @@ export function mergeExtendedSettings(
       Number.isFinite(ext.isolationSetsPerLift)
         ? Math.max(1, Math.min(5, Math.round(ext.isolationSetsPerLift)))
         : localSettings.isolationSetsPerLift ?? DEFAULT_SETTINGS.isolationSetsPerLift,
+    showExerciseImages:
+      hasBool('showExerciseImages') ??
+      localSettings.showExerciseImages ??
+      DEFAULT_SETTINGS.showExerciseImages,
   };
 }
 

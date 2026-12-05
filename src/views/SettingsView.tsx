@@ -32,6 +32,7 @@ import {
   SPLITS,
 } from '../data/splits';
 import { acceptCoachInvite, revokeCoachLink } from '../lib/coachClient';
+import { clearCachedExerciseImages } from '../lib/exerciseMedia';
 import { downloadFile, workoutsToCsv } from '../lib/format';
 import { LINEUP_SWIPE_OPTIONS, resolveLineupSwipeConfig } from '../lib/lineupSwipe';
 import {
@@ -248,6 +249,7 @@ export function SettingsView({
   const [athleteDisplayName, setAthleteDisplayName] = useState('');
   const [coachBusy, setCoachBusy] = useState(false);
   const [coachFeedback, setCoachFeedback] = useState<string | null>(null);
+  const [imageCacheNotice, setImageCacheNotice] = useState<string | null>(null);
   const [intervalsApiKeyInput, setIntervalsApiKeyInput] = useState('');
   const [intervalsAthleteIdInput, setIntervalsAthleteIdInput] = useState('');
   const [intervalsBusy, setIntervalsBusy] = useState(false);
@@ -713,6 +715,68 @@ export function SettingsView({
                   className="h-4 w-4 shrink-0 accent-[var(--accent)]"
                 />
               </label>
+
+              <div className="space-y-1.5">
+                <label className="flex items-center justify-between gap-3 cursor-pointer">
+                  <div>
+                    <div className="font-medium">Exercise form illustrations</div>
+                    <div className="text-[11px] text-[var(--text-muted)]">
+                      Show minimalist pose diagrams in lineup, active workouts, swap picker, and lift details. Turning off hides all diagrams and removes cached images from this device.
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={settings.showExerciseImages ?? true}
+                    onChange={(e) => {
+                      const checked = e.target.checked;
+                      onUpdateSettings({ showExerciseImages: checked });
+                      if (!checked) {
+                        void clearCachedExerciseImages().then((removed) =>
+                          setImageCacheNotice(
+                            removed > 0
+                              ? `Illustrations turned off and ${removed} cached image${
+                                  removed === 1 ? '' : 's'
+                                } removed from this device.`
+                              : 'Illustrations turned off and local image cache cleared.'
+                          )
+                        );
+                      } else {
+                        setImageCacheNotice(null);
+                      }
+                    }}
+                    className="h-4 w-4 shrink-0 accent-[var(--accent)]"
+                  />
+                </label>
+                {(settings.showExerciseImages ?? true) ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void clearCachedExerciseImages().then((removed) =>
+                        setImageCacheNotice(
+                          removed > 0
+                            ? `Removed ${removed} cached illustration${
+                                removed === 1 ? '' : 's'
+                              } from this device.`
+                            : 'No cached illustrations on this device.'
+                        )
+                      );
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-[var(--bg-surface)] text-[11px] font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  >
+                    Remove cached images
+                  </button>
+                ) : (
+                  <div className="text-[11px] text-[var(--text-muted)]">
+                    {imageCacheNotice ??
+                      'Exercise illustrations are hidden and removed from local cache.'}
+                  </div>
+                )}
+                {(settings.showExerciseImages ?? true) && imageCacheNotice && (
+                  <div className="text-[11px] text-[var(--text-muted)]">
+                    {imageCacheNotice}
+                  </div>
+                )}
+              </div>
 
               <label className="flex items-center justify-between gap-3 cursor-pointer">
                 <div>

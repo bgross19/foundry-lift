@@ -165,6 +165,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   defaultConsistencyWeeks: 8,
   defaultReadinessView: 'bars',
   defaultLineupMode: 'shuffle',
+  showExerciseImages: true,
   updatedAt: new Date(0).toISOString(),
 };
 

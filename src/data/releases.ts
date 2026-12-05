@@ -10,6 +10,15 @@ export interface ReleaseNote {
  */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '2.20.0',
+    date: '2026-12-05',
+    title: '72 Alternating Exercise Form Illustrations & Device Cache Toggle',
+    highlights: [
+      'Expanded minimalist blank-face exercise reference illustrations to 72 movements (all 10 mobility drills plus 62 strength lifts with alternating male and female figures) across Today’s Lineup, Active Workout cards, Swap/Add pickers, and Lift Details.',
+      'Switched exercise image storage to on-demand runtime caching and added an Exercise Form Illustrations toggle in Settings that hides diagrams immediately and clears cached images from your device.',
+    ],
+  },
+  {
     version: '2.19.0',
     date: '2026-12-05',
     title: 'Visual Reference Illustrations for All Mobility Workouts',
