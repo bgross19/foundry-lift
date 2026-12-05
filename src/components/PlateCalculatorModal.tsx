@@ -76,10 +76,16 @@ export function PlateCalculatorModal({
               {weight}{' '}
               <span className="text-base font-medium text-[var(--text-secondary)]">{units}</span>
             </div>
-            {breakdown.remainder !== 0 && !breakdown.belowBar && (
+            {breakdown.belowBar ? (
               <p className="text-xs text-[var(--amber)]">
-                Closest loadable: {breakdown.achievedWeight} {units}
+                Bar alone weighs {barWeight} {units}
               </p>
+            ) : (
+              breakdown.remainder !== 0 && (
+                <p className="text-xs text-[var(--amber)]">
+                  Closest loadable: {breakdown.achievedWeight} {units}
+                </p>
+              )
             )}
           </div>
           <button
@@ -93,18 +99,18 @@ export function PlateCalculatorModal({
 
         {/* Visual Barbell Sleeve */}
         <div className="rounded-2xl bg-[var(--bg-input)] border border-[var(--border-subtle)] p-4 mb-4">
-          <div className="flex items-center justify-center min-h-[96px]">
+          <div className="flex items-center justify-center min-h-[96px] overflow-x-auto px-1">
             {/* Bar shaft */}
-            <div className="h-3 w-12 bg-zinc-500 rounded-l-full" />
+            <div className="h-3 w-12 bg-zinc-500 rounded-l-full shrink-0" />
             {/* Collar */}
-            <div className="h-8 w-3 bg-zinc-400 rounded-xs mr-0.5" />
+            <div className="h-8 w-3 bg-zinc-400 rounded-xs mr-0.5 shrink-0" />
             {/* Plates */}
             {breakdown.perSide.length === 0 ? (
-              <div className="px-4 py-2 text-xs text-[var(--text-secondary)]">
+              <div className="px-4 py-2 text-xs text-[var(--text-secondary)] shrink-0">
                 Empty bar ({barWeight} {units})
               </div>
             ) : (
-              <div className="flex items-center gap-1">
+              <div className="flex items-center gap-1 shrink-0">
                 {breakdown.perSide.map((plate, i) => {
                   const style = PLATE_COLORS[plate] ?? {
                     bg: 'bg-zinc-500',
@@ -114,7 +120,7 @@ export function PlateCalculatorModal({
                   return (
                     <div
                       key={`${plate}-${i}`}
-                      className={`${style.bg} ${style.height} ${style.text} min-w-[24px] px-1 rounded-xs flex items-center justify-center text-[11px] font-bold tabular-nums shadow`}
+                      className={`${style.bg} ${style.height} ${style.text} min-w-[24px] px-1 rounded-xs flex items-center justify-center text-[11px] font-bold tabular-nums shadow shrink-0`}
                     >
                       {plate}
                     </div>
@@ -123,7 +129,7 @@ export function PlateCalculatorModal({
               </div>
             )}
             {/* Sleeve end */}
-            <div className="h-3.5 w-8 bg-zinc-600 rounded-r-sm ml-0.5" />
+            <div className="h-3.5 w-8 bg-zinc-600 rounded-r-sm ml-0.5 shrink-0" />
           </div>
 
           <div className="mt-3 pt-3 border-t border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2 text-xs">

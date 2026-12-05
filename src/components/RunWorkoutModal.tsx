@@ -549,6 +549,7 @@ export function RunWorkoutModal({
     const sanitizedTotals = estimateRunWorkoutTotals(sanitizedSteps, paceProfile);
     const now = new Date().toISOString();
     onSave({
+      ...(initialWorkout ?? {}),
       id: initialWorkout?.id ?? `plan-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       scheduledDate,
       sport: 'run',
@@ -580,7 +581,7 @@ export function RunWorkoutModal({
               {initialWorkout ? 'Edit Planned Run' : 'Schedule Run Workout'}
             </h3>
             <p className="text-[11px] text-[var(--text-secondary)]">
-              Shapes strength readiness & exports directly to `.fit` watch workouts
+              Shapes strength readiness &amp; exports directly to .fit watch workouts
             </p>
           </div>
           <button

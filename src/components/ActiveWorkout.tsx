@@ -17,7 +17,6 @@ import {
   Pin,
   Play,
   Plus,
-  RefreshCw,
   SkipForward,
   Square,
   StickyNote,
@@ -45,6 +44,7 @@ import {
   triggerSetCheckHaptic,
 } from '../lib/audio';
 import { computeWorkoutVolume, formatDuration, formatRest } from '../lib/format';
+import { isTimedExercise } from '../lib/liftDetail';
 import {
   buildWorkoutNotificationPayload,
   clearWorkoutNotifications,
@@ -88,6 +88,8 @@ interface Props {
   onSaveCustomExercise: (exercise: ExerciseDef) => void;
   onToggleSound: () => void;
   onToggleLockScreenNotifications: () => Promise<void>;
+  notificationMessage?: string | null;
+  onDismissNotificationMessage?: () => void;
   onMinimize: () => void;
   onFinishWorkout: (finalWorkout: Workout) => void;
   onDiscardWorkout: () => void;
@@ -104,20 +106,6 @@ interface HoldTimerState {
   exRowId: string;
   startedAtMs: number;
   targetSec: number;
-  targetChimed: boolean;
-}
-
-const TIMED_EXERCISE_IDS = new Set([
-  'weighted_plank',
-  'trap_bar_farmers_carry',
-  'suitcase_carry',
-]);
-
-function isTimedExercise(def?: ExerciseDef): boolean {
-  if (!def) return false;
-  if (def.movementPattern === 'mobility') return true;
-  if (TIMED_EXERCISE_IDS.has(def.id)) return true;
-  return /\b(plank|hold|carry|farmer|wall sit|dead hang|l-sit)\b/i.test(def.name);
 }
 
 export function ActiveWorkout({
@@ -131,6 +119,8 @@ export function ActiveWorkout({
   onSaveCustomExercise,
   onToggleSound,
   onToggleLockScreenNotifications,
+  notificationMessage,
+  onDismissNotificationMessage,
   onMinimize,
   onFinishWorkout,
   onDiscardWorkout,
@@ -162,8 +152,13 @@ export function ActiveWorkout({
   const [prBanner, setPrBanner] = useState<string | null>(null);
   const [expandedCompleted, setExpandedCompleted] = useState<Record<string, boolean>>({});
   const [supersetFocusId, setSupersetFocusId] = useState<string | null>(null);
+  const [confirmDeleteSetKey, setConfirmDeleteSetKey] = useState<string | null>(null);
+  const [noteDrafts, setNoteDrafts] = useState<Record<string, string>>({});
+  const [weightDrafts, setWeightDrafts] = useState<Record<string, string>>({});
   const exerciseRefs = useRef<Record<string, HTMLElement | null>>({});
   const supersetFocusTimerRef = useRef<number | null>(null);
+  const deleteSetTimerRef = useRef<number | null>(null);
+  const noteDebounceTimersRef = useRef<Record<string, number>>({});
   const holdCueStateRef = useRef<{
     startedAtMs: number;
     lastCountdownSec: number | null;
@@ -175,6 +170,16 @@ export function ActiveWorkout({
   const autoMinimizeLifts = settings.autoMinimizeCompletedLifts ?? true;
   const autoStartRestPref = settings.autoStartRestTimer ?? true;
   const exerciseMap = useMemo(() => buildExerciseMap(customExercises), [customExercises]);
+  const workoutExerciseIdsKey = workout.exercises.map((e) => e.exerciseId).join('|');
+  const exerciseHistoryMap = useMemo(() => {
+    const map: Record<string, ReturnType<typeof getExerciseHistory>> = {};
+    for (const ex of workout.exercises) {
+      if (!map[ex.exerciseId]) {
+        map[ex.exerciseId] = getExerciseHistory(ex.exerciseId, completedWorkouts);
+      }
+    }
+    return map;
+  }, [workoutExerciseIdsKey, completedWorkouts]);
 
   // Live session clock (wall-clock anchored)
   useEffect(() => {
@@ -196,6 +201,12 @@ export function ActiveWorkout({
       if (supersetFocusTimerRef.current !== null) {
         window.clearTimeout(supersetFocusTimerRef.current);
       }
+      if (deleteSetTimerRef.current !== null) {
+        window.clearTimeout(deleteSetTimerRef.current);
+      }
+      for (const timerId of Object.values(noteDebounceTimersRef.current)) {
+        window.clearTimeout(timerId);
+      }
     };
   }, []);
 
@@ -213,7 +224,7 @@ export function ActiveWorkout({
           startedAtMs: holdTimer.startedAtMs,
           lastCountdownSec: null,
           startChimed: false,
-          targetChimed: holdTimer.targetChimed,
+          targetChimed: false,
         };
         holdCueStateRef.current = cue;
       }
@@ -234,13 +245,15 @@ export function ActiveWorkout({
       if (snap.phase === 'target_reached' && !cue.targetChimed) {
         cue.targetChimed = true;
         playHoldTargetCue(settings.soundEnabled);
-        setHoldTimer((prev) => (prev ? { ...prev, targetChimed: true } : prev));
       }
     };
     tick();
     const id = window.setInterval(tick, 100);
     return () => window.clearInterval(id);
   }, [holdTimer, settings.soundEnabled]);
+
+  const workoutRef = useRef(workout);
+  workoutRef.current = workout;
 
   // Wall-clock rest timer (survives screen lock / backgrounding)
   useEffect(() => {
@@ -251,7 +264,7 @@ export function ActiveWorkout({
       if (current >= restTimer.endsAtMs!) {
         playRestCompleteChime(settings.soundEnabled);
         if (settings.lockScreenNotifications) {
-          const next = findNextPendingSet(workout, exerciseMap, settings.units);
+          const next = findNextPendingSet(workoutRef.current, exerciseMap, settings.units);
           showRestCompleteNotification(next?.exerciseName ?? null, next?.setSummary ?? null);
         }
         setRestTimer(null);
@@ -272,7 +285,6 @@ export function ActiveWorkout({
     settings.soundEnabled,
     settings.lockScreenNotifications,
     settings.units,
-    workout,
     exerciseMap,
   ]);
 
@@ -327,11 +339,16 @@ export function ActiveWorkout({
   const lockScreenActive =
     settings.lockScreenNotifications && getNotificationPermission() === 'granted';
 
+  const statsRef = useRef(stats);
+  statsRef.current = stats;
+
   // Keep lock-screen notification synced with active workout & rest timer
   useEffect(() => {
     if (!lockScreenActive) return;
 
     const pushNotif = () => {
+      const currentWorkout = workoutRef.current;
+      const currentStats = statsRef.current;
       const currentNow = Date.now();
       const rem = restTimer
         ? restTimer.endsAtMs !== null
@@ -340,16 +357,16 @@ export function ActiveWorkout({
         : null;
       const elapsed = Math.max(
         0,
-        Math.floor((currentNow - new Date(workout.startedAt).getTime()) / 1000)
+        Math.floor((currentNow - new Date(currentWorkout.startedAt).getTime()) / 1000)
       );
 
       const payload = buildWorkoutNotificationPayload({
-        workout,
+        workout: currentWorkout,
         exerciseMap,
         units: settings.units,
         elapsedSec: elapsed,
-        completedSets: stats.completedSets,
-        totalWorkingSets: stats.totalWorkingSets,
+        completedSets: currentStats.completedSets,
+        totalWorkingSets: currentStats.totalWorkingSets,
         restRemainingSec: rem,
         restEndsAtMs: restTimer?.endsAtMs ?? null,
         restExerciseName: restTimer?.exerciseName ?? null,
@@ -363,7 +380,7 @@ export function ActiveWorkout({
     return () => window.clearInterval(id);
   }, [
     lockScreenActive,
-    workout,
+    workout.id,
     exerciseMap,
     settings.units,
     stats.completedSets,
@@ -494,6 +511,10 @@ export function ActiveWorkout({
     }
 
     if (wasCompleted !== nowCompleted) {
+      if (!wasCompleted && nowCompleted && holdTimer?.exRowId === exRowId) {
+        holdCueStateRef.current = null;
+        setHoldTimer(null);
+      }
       setExpandedCompleted((prev) => {
         if (!prev[exRowId]) return prev;
         const next = { ...prev };
@@ -559,7 +580,6 @@ export function ActiveWorkout({
       exRowId,
       startedAtMs: holdStartAtMs,
       targetSec: Math.max(5, targetSec),
-      targetChimed: false,
     });
   };
 
@@ -577,7 +597,6 @@ export function ActiveWorkout({
     setHoldTimer({
       ...holdTimer,
       startedAtMs: now,
-      targetChimed: false,
     });
   };
 
@@ -589,7 +608,7 @@ export function ActiveWorkout({
       setHoldTimer(null);
       return;
     }
-    const elapsedHoldSec = Math.max(1, Math.round((now - holdTimer.startedAtMs) / 1000));
+    const elapsedHoldSec = Math.max(1, Math.floor((now - holdTimer.startedAtMs) / 1000));
     const exRow = workout.exercises.find((e) => e.id === holdTimer.exRowId);
     const working = exRow?.sets.filter((s) => !s.isWarmup) ?? [];
     const targetSet =
@@ -688,6 +707,10 @@ export function ActiveWorkout({
       replacement.supersetGroup = workout.exercises[idx].supersetGroup;
       const next = [...workout.exercises];
       next[idx] = replacement;
+      if (holdTimer?.exRowId === swapModal.targetExRowId) {
+        holdCueStateRef.current = null;
+        setHoldTimer(null);
+      }
       touchWorkout(next);
     } else {
       const added = buildWorkoutExercise(
@@ -703,9 +726,24 @@ export function ActiveWorkout({
   };
 
   const handleRemoveExercise = (exRowId: string) => {
-    const next = workout.exercises
-      .filter((e) => e.id !== exRowId)
-      .map((e, i) => ({ ...e, orderIndex: i }));
+    if (holdTimer?.exRowId === exRowId) {
+      holdCueStateRef.current = null;
+      setHoldTimer(null);
+    }
+    const removedEx = workout.exercises.find((e) => e.id === exRowId);
+    const filtered = workout.exercises.filter((e) => e.id !== exRowId);
+    const removedGroup = removedEx?.supersetGroup ?? null;
+    const remainingInGroup = removedGroup
+      ? filtered.filter((e) => e.supersetGroup === removedGroup).length
+      : 0;
+    const next = filtered.map((e, i) => ({
+      ...e,
+      orderIndex: i,
+      supersetGroup:
+        removedGroup && remainingInGroup <= 1 && e.supersetGroup === removedGroup
+          ? null
+          : e.supersetGroup,
+    }));
     touchWorkout(next);
   };
 
@@ -909,6 +947,23 @@ export function ActiveWorkout({
         </div>
       </header>
 
+      {notificationMessage && (
+        <div className="max-w-xl mx-auto px-4 pt-3">
+          <div className="rounded-xl border border-[var(--amber)]/40 bg-[var(--amber-soft)] px-3 py-2 text-xs text-[var(--text-primary)] flex items-center justify-between gap-2">
+            <span>{notificationMessage}</span>
+            {onDismissNotificationMessage && (
+              <button
+                type="button"
+                onClick={onDismissNotificationMessage}
+                className="font-semibold underline shrink-0"
+              >
+                Dismiss
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       {prBanner && (
         <div className="fixed top-20 left-1/2 -translate-x-1/2 z-40 px-4 py-2 rounded-full bg-[var(--amber)] text-slate-950 font-bold text-xs shadow-lg flex items-center gap-1.5 animate-bounce">
           <Award className="h-4 w-4" />
@@ -935,7 +990,7 @@ export function ActiveWorkout({
           const pref = preferences[exRow.exerciseId];
           const isPinned = Boolean(pref?.pinned);
           const cueOpen = Boolean(expandedCues[exRow.id]);
-          const history = getExerciseHistory(exRow.exerciseId, completedWorkouts);
+          const history = exerciseHistoryMap[exRow.exerciseId] ?? [];
           const lastSession = history[0];
           const isPairingSource = pairingFromId === exRow.id;
           const workingSets = exRow.sets.filter((s) => !s.isWarmup);
@@ -1173,7 +1228,10 @@ export function ActiveWorkout({
                 {def.loadType === 'barbell' && (
                   <button
                     onClick={() =>
-                      setPlateModal({ exId: exRow.id, weight: firstWorkingWeight })
+                      setPlateModal({
+                        exId: exRow.id,
+                        weight: nextUncompletedSet?.weight ?? firstWorkingWeight,
+                      })
                     }
                     className="h-8 px-2.5 rounded-lg bg-[var(--bg-surface)] text-xs font-medium text-[var(--text-secondary)] flex items-center gap-1 active:scale-95"
                   >
@@ -1236,11 +1294,28 @@ export function ActiveWorkout({
                   </p>
                   <input
                     type="text"
-                    value={pref?.personalNote ?? ''}
-                    onChange={(e) =>
-                      onUpdatePreference(exRow.exerciseId, { personalNote: e.target.value })
-                    }
-                    placeholder="Personal note (e.g. rack pin #7, bench 30°..."
+                    value={noteDrafts[exRow.exerciseId] ?? pref?.personalNote ?? ''}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setNoteDrafts((prev) => ({ ...prev, [exRow.exerciseId]: val }));
+                      const existingTimer = noteDebounceTimersRef.current[exRow.exerciseId];
+                      if (existingTimer) window.clearTimeout(existingTimer);
+                      noteDebounceTimersRef.current[exRow.exerciseId] = window.setTimeout(() => {
+                        delete noteDebounceTimersRef.current[exRow.exerciseId];
+                        onUpdatePreference(exRow.exerciseId, { personalNote: val });
+                      }, 400);
+                    }}
+                    onBlur={(e) => {
+                      const existingTimer = noteDebounceTimersRef.current[exRow.exerciseId];
+                      if (existingTimer) {
+                        window.clearTimeout(existingTimer);
+                        delete noteDebounceTimersRef.current[exRow.exerciseId];
+                      }
+                      if (e.target.value !== (pref?.personalNote ?? '')) {
+                        onUpdatePreference(exRow.exerciseId, { personalNote: e.target.value });
+                      }
+                    }}
+                    placeholder="Personal note (e.g. rack pin #7, bench 30°...)"
                     className="w-full h-9 px-2.5 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] text-xs focus:outline-none focus:border-[var(--accent)]"
                   />
                 </div>
@@ -1380,17 +1455,53 @@ export function ActiveWorkout({
                       }`}
                     >
                       <button
-                        onClick={() => handleDeleteSet(exRow.id, set.id)}
-                        title="Tap to remove set (when >1 set)"
-                        className={`h-9 w-9 rounded-lg font-bold text-xs tabular-nums flex items-center justify-center ${
-                          set.isWarmup
+                        type="button"
+                        onClick={() => {
+                          if (exRow.sets.length <= 1) return;
+                          const setKey = `${exRow.id}:${set.id}`;
+                          if (confirmDeleteSetKey === setKey) {
+                            setConfirmDeleteSetKey(null);
+                            if (deleteSetTimerRef.current !== null) {
+                              window.clearTimeout(deleteSetTimerRef.current);
+                              deleteSetTimerRef.current = null;
+                            }
+                            handleDeleteSet(exRow.id, set.id);
+                          } else {
+                            setConfirmDeleteSetKey(setKey);
+                            if (deleteSetTimerRef.current !== null) {
+                              window.clearTimeout(deleteSetTimerRef.current);
+                            }
+                            deleteSetTimerRef.current = window.setTimeout(() => {
+                              setConfirmDeleteSetKey((prev) => (prev === setKey ? null : prev));
+                              deleteSetTimerRef.current = null;
+                            }, 3000);
+                          }
+                        }}
+                        aria-label={
+                          exRow.sets.length <= 1
+                            ? `Set ${displayLabel}`
+                            : confirmDeleteSetKey === `${exRow.id}:${set.id}`
+                            ? `Confirm delete set ${displayLabel}`
+                            : `Set ${displayLabel} (tap twice to remove)`
+                        }
+                        title={
+                          exRow.sets.length <= 1
+                            ? `Set ${displayLabel}`
+                            : confirmDeleteSetKey === `${exRow.id}:${set.id}`
+                            ? 'Tap again to remove this set'
+                            : 'Tap twice to remove set'
+                        }
+                        className={`h-9 w-9 rounded-lg font-bold text-xs tabular-nums flex items-center justify-center transition ${
+                          confirmDeleteSetKey === `${exRow.id}:${set.id}`
+                            ? 'bg-red-500 text-white'
+                            : set.isWarmup
                             ? 'bg-[var(--amber-soft)] text-[var(--amber)]'
                             : set.completed
                             ? 'bg-[var(--emerald)] text-white'
                             : 'bg-[var(--bg-surface)] text-[var(--text-secondary)]'
                         }`}
                       >
-                        {displayLabel}
+                        {confirmDeleteSetKey === `${exRow.id}:${set.id}` ? '×' : displayLabel}
                       </button>
 
                       <div className="text-xs tabular-nums text-[var(--text-secondary)] truncate pl-1">
@@ -1450,12 +1561,31 @@ export function ActiveWorkout({
                         <input
                           type="number"
                           inputMode="decimal"
+                          min={0}
                           step="any"
-                          value={set.weight === 0 ? '' : set.weight}
+                          aria-label={`${def.name} set ${displayLabel} weight`}
+                          value={
+                            weightDrafts[set.id] !== undefined
+                              ? weightDrafts[set.id]
+                              : set.weight === 0
+                              ? ''
+                              : set.weight
+                          }
                           placeholder="0"
-                          onChange={(e) =>
-                            handleSetChange(exRow.id, set.id, {
-                              weight: e.target.value === '' ? 0 : Number(e.target.value),
+                          onChange={(e) => {
+                            const raw = e.target.value;
+                            setWeightDrafts((prev) => ({ ...prev, [set.id]: raw }));
+                            const parsed = raw === '' ? 0 : Math.max(0, Number(raw));
+                            if (Number.isFinite(parsed)) {
+                              handleSetChange(exRow.id, set.id, { weight: parsed });
+                            }
+                          }}
+                          onBlur={() =>
+                            setWeightDrafts((prev) => {
+                              if (!(set.id in prev)) return prev;
+                              const next = { ...prev };
+                              delete next[set.id];
+                              return next;
                             })
                           }
                           className={`h-11 w-full rounded-lg bg-[var(--bg-input)] border border-[var(--border-subtle)] text-center text-sm font-semibold tabular-nums focus:outline-none focus:border-[var(--accent)] ${
@@ -1467,11 +1597,16 @@ export function ActiveWorkout({
                       <input
                         type="number"
                         inputMode="numeric"
+                        min={0}
+                        aria-label={`${def.name} set ${displayLabel} ${isTimed ? 'seconds' : 'reps'}`}
                         value={set.reps === 0 ? '' : set.reps}
                         placeholder="0"
                         onChange={(e) =>
                           handleSetChange(exRow.id, set.id, {
-                            reps: e.target.value === '' ? 0 : Number(e.target.value),
+                            reps:
+                              e.target.value === ''
+                                ? 0
+                                : Math.max(0, Math.round(Number(e.target.value) || 0)),
                           })
                         }
                         className="h-11 w-full rounded-lg bg-[var(--bg-input)] border border-[var(--border-subtle)] text-center text-sm font-semibold tabular-nums focus:outline-none focus:border-[var(--accent)]"
@@ -1691,7 +1826,7 @@ export function ActiveWorkout({
           }}
           className="fixed bottom-5 right-5 z-30 h-12 px-4 rounded-full bg-[var(--bg-card)] border border-[var(--border-subtle)] shadow-lg flex items-center gap-2 text-xs font-semibold text-[var(--text-secondary)]"
         >
-          <RefreshCw className="h-3.5 w-3.5 text-[var(--accent)]" />
+          <Timer className="h-3.5 w-3.5 text-[var(--accent)]" />
           Rest Timer
         </button>
       )}

@@ -4,7 +4,7 @@ import type {
   PlanTemplateItem,
 } from '../types/coach';
 import type { PlannedWorkout, RunningPaceProfile } from '../types/running';
-import { addDaysToDateString } from './hybridPlan';
+import { addDaysToDateString, toLocalDateString } from './hybridPlan';
 import { estimateRunWorkoutTotals, RUN_WORKOUT_TEMPLATES } from './runningZones';
 
 const INVITE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -110,7 +110,11 @@ export function computeAthleteCompliance(
   }
 
   const completedLiftsInWindow = completedLifts.filter((l) => {
-    const datePart = (l.completedAt || '').slice(0, 10);
+    const parsed = l.completedAt ? new Date(l.completedAt) : null;
+    const datePart =
+      parsed && !Number.isNaN(parsed.getTime())
+        ? toLocalDateString(parsed)
+        : (l.completedAt || '').slice(0, 10);
     return datePart >= windowStartDate && datePart <= todayDate;
   }).length;
 

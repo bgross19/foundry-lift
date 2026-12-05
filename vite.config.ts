@@ -21,9 +21,10 @@ export default defineConfig({
         'sw-notifications.js',
       ],
       manifest: {
-        name: 'Foundry — Gym Tracker',
+        name: 'Foundry — Hybrid Strength & Running',
         short_name: 'Foundry',
-        description: 'Offline-first personal strength & hypertrophy workout tracker',
+        description:
+          'Offline-first hybrid strength, mobility, and running training platform with watch sync and coaching',
         theme_color: '#F4F6FA',
         background_color: '#F4F6FA',
         display: 'standalone',

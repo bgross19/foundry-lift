@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import {
   Activity,
   Calculator,
@@ -48,10 +48,11 @@ import { getSupabaseClient } from '../lib/supabase';
 import { isSupabaseConfigured } from '../lib/supabaseConfig';
 import type { SyncStatus } from '../lib/sync';
 import type { CoachAthleteLink } from '../types/coach';
-import type { IntervalsStatus } from '../types/running';
+import type { IntervalsStatus, PlannedWorkout } from '../types/running';
 import type {
   EquipmentKey,
   ExerciseDef,
+  ExercisePreference,
   GymProfileId,
   LineupSwipeAction,
   ProgressStatId,
@@ -69,6 +70,8 @@ import { StartingWeightEstimatorForm } from '../components/StartingWeightEstimat
 interface Props {
   settings: UserSettings;
   workouts: Workout[];
+  plannedWorkouts?: PlannedWorkout[];
+  preferences?: Record<string, ExercisePreference>;
   customExercises: ExerciseDef[];
   userEmail: string | null;
   syncStatus: SyncStatus;
@@ -174,6 +177,8 @@ function SettingsCard({
 export function SettingsView({
   settings,
   workouts,
+  plannedWorkouts = [],
+  preferences = {},
   customExercises,
   userEmail,
   syncStatus,
@@ -244,13 +249,19 @@ export function SettingsView({
 
   const isSectionOpen = (id: string, forceOpen = false): boolean => {
     if (forceOpen) return true;
-    if (activeCategory !== 'all') {
-      return collapsedSections[id] === false || !(id in collapsedSections)
-        ? true
-        : !collapsedSections[id];
-    }
     return !collapsedSections[id];
   };
+
+  useEffect(() => {
+    if (!stravaBusy) return;
+    const onFocus = () => {
+      if (!stravaStatus.connected) {
+        setStravaBusy(false);
+      }
+    };
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, [stravaBusy, stravaStatus.connected]);
 
   const toggleSection = (id: string) => {
     setCollapsedSections((prev) => ({ ...prev, [id]: !prev[id] }));
@@ -556,7 +567,11 @@ export function SettingsView({
                 onClick={() =>
                   downloadFile(
                     `foundry-backup-${new Date().toISOString().slice(0, 10)}.json`,
-                    JSON.stringify({ settings, workouts, customExercises }, null, 2),
+                    JSON.stringify(
+                      { settings, workouts, plannedWorkouts, preferences, customExercises },
+                      null,
+                      2
+                    ),
                     'application/json'
                   )
                 }
@@ -933,23 +948,29 @@ export function SettingsView({
                 <div className="flex items-center gap-1.5">
                   <input
                     type="number"
+                    min={3}
                     value={settings.compoundRepMin}
-                    onChange={(e) =>
+                    onChange={(e) => {
+                      const nextMin = Math.max(3, Number(e.target.value) || 5);
                       onUpdateSettings({
-                        compoundRepMin: Math.max(3, Number(e.target.value) || 5),
-                      })
-                    }
+                        compoundRepMin: nextMin,
+                        compoundRepMax: Math.max(nextMin, settings.compoundRepMax),
+                      });
+                    }}
                     className="w-full h-10 px-2 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)] text-center font-semibold tabular-nums"
                   />
                   <span>–</span>
                   <input
                     type="number"
+                    min={3}
                     value={settings.compoundRepMax}
-                    onChange={(e) =>
+                    onChange={(e) => {
+                      const nextMax = Math.max(3, Number(e.target.value) || 8);
                       onUpdateSettings({
-                        compoundRepMax: Math.max(5, Number(e.target.value) || 8),
-                      })
-                    }
+                        compoundRepMin: Math.min(settings.compoundRepMin, nextMax),
+                        compoundRepMax: nextMax,
+                      });
+                    }}
                     className="w-full h-10 px-2 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)] text-center font-semibold tabular-nums"
                   />
                 </div>
@@ -959,23 +980,29 @@ export function SettingsView({
                 <div className="flex items-center gap-1.5">
                   <input
                     type="number"
+                    min={5}
                     value={settings.isolationRepMin}
-                    onChange={(e) =>
+                    onChange={(e) => {
+                      const nextMin = Math.max(5, Number(e.target.value) || 8);
                       onUpdateSettings({
-                        isolationRepMin: Math.max(6, Number(e.target.value) || 8),
-                      })
-                    }
+                        isolationRepMin: nextMin,
+                        isolationRepMax: Math.max(nextMin, settings.isolationRepMax),
+                      });
+                    }}
                     className="w-full h-10 px-2 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)] text-center font-semibold tabular-nums"
                   />
                   <span>–</span>
                   <input
                     type="number"
+                    min={5}
                     value={settings.isolationRepMax}
-                    onChange={(e) =>
+                    onChange={(e) => {
+                      const nextMax = Math.max(5, Number(e.target.value) || 12);
                       onUpdateSettings({
-                        isolationRepMax: Math.max(8, Number(e.target.value) || 12),
-                      })
-                    }
+                        isolationRepMin: Math.min(settings.isolationRepMin, nextMax),
+                        isolationRepMax: nextMax,
+                      });
+                    }}
                     className="w-full h-10 px-2 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)] text-center font-semibold tabular-nums"
                   />
                 </div>
@@ -1605,9 +1632,17 @@ export function SettingsView({
               )
             }
             badge={
-              <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[var(--bg-surface)] text-[var(--text-secondary)]">
+              <span
+                className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${
+                  syncStatus === 'error'
+                    ? 'bg-red-500/15 text-red-400'
+                    : 'bg-[var(--bg-surface)] text-[var(--text-secondary)]'
+                }`}
+              >
                 {syncStatus === 'syncing'
                   ? 'Syncing...'
+                  : syncStatus === 'error'
+                  ? `Sync error${pendingSyncCount > 0 ? ` (${pendingSyncCount})` : ''}`
                   : syncStatus === 'offline'
                   ? `Offline (${pendingSyncCount} queued)`
                   : userEmail
@@ -1622,8 +1657,8 @@ export function SettingsView({
           >
             {!isSupabaseConfigured ? (
               <p className="text-xs text-[var(--text-secondary)]">
-                Running in local-only mode. Add `VITE_SUPABASE_URL` and
-                `VITE_SUPABASE_PUBLISHABLE_KEY` to enable cloud backup.
+                Running in local-only mode. Configure your Supabase environment variables to
+                enable cloud backup.
               </p>
             ) : userEmail ? (
               <div className="space-y-3">

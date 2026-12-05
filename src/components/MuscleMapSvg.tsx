@@ -1,3 +1,4 @@
+import { useId, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { MUSCLE_LABELS } from '../data/splits';
 import type { MuscleFreshness, MuscleGroup } from '../types/workout';
 
@@ -24,7 +25,7 @@ function getMuscleStyle(
   return {
     fill,
     opacity: hasSelection ? (isSelected ? 0.94 : 0.28) : 0.84,
-    stroke: isSelected ? '#ffffff' : 'var(--bg-input)',
+    stroke: isSelected ? 'var(--text-primary)' : 'var(--bg-input)',
     strokeWidth: isSelected ? 1.5 : 1.05,
   };
 }
@@ -35,13 +36,34 @@ export function MuscleMapSvg({
   onSelectMuscle,
   compact = false,
 }: Props) {
+  const uid = useId();
+  const frontGradId = `foundryBodyGradFront-${uid}`;
+  const backGradId = `foundryBodyGradBack-${uid}`;
   const clickable = Boolean(onSelectMuscle);
   const groupClass = clickable
-    ? 'cursor-pointer transition-opacity duration-150 hover:opacity-100'
+    ? 'cursor-pointer transition-opacity duration-150 hover:opacity-100 focus:outline-none'
     : '';
 
   const labelFor = (m: MuscleGroup) =>
     `${MUSCLE_LABELS[m]}: ${freshness[m]?.freshnessPct ?? 100}% fresh`;
+
+  const muscleGroupProps = (m: MuscleGroup) => ({
+    className: groupClass,
+    onClick: () => onSelectMuscle?.(m),
+    ...(clickable
+      ? {
+          role: 'button' as const,
+          tabIndex: 0,
+          'aria-label': labelFor(m),
+          onKeyDown: (e: ReactKeyboardEvent) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              onSelectMuscle?.(m);
+            }
+          },
+        }
+      : {}),
+  });
 
   const propsFor = (m: MuscleGroup) => {
     const s = getMuscleStyle(m, freshness, selectedMuscles);
@@ -57,7 +79,7 @@ export function MuscleMapSvg({
   const renderHalfFrontMuscles = () => (
     <>
       {/* Neck: Sternocleidomastoid & upper trap slope */}
-      <g className={groupClass} onClick={() => onSelectMuscle?.('neck')}>
+      <g {...muscleGroupProps('neck')}>
         <title>{labelFor('neck')}</title>
         <path
           d="M90,52 Q95,56 99.2,72 L94,74 Q88,67 87,56 Z"
@@ -70,7 +92,7 @@ export function MuscleMapSvg({
       </g>
 
       {/* Shoulders: Contoured anterior + lateral deltoid cap */}
-      <g className={groupClass} onClick={() => onSelectMuscle?.('shoulders')}>
+      <g {...muscleGroupProps('shoulders')}>
         <title>{labelFor('shoulders')}</title>
         <path
           d="M68,71 C56,72 47,80 46,94 C45,101 49,107 55,107 C58,100 62,92 67,85 C70,80 71,74 68,71 Z"
@@ -79,7 +101,7 @@ export function MuscleMapSvg({
       </g>
 
       {/* Chest: Sculpted pectoralis major */}
-      <g className={groupClass} onClick={() => onSelectMuscle?.('chest')}>
+      <g {...muscleGroupProps('chest')}>
         <title>{labelFor('chest')}</title>
         <path
           d="M98.5,76 C90,74 78,75 68,76 C63,81 59,89 58,99 C61,111 72,118 85,117 C93,116 98,111 98.8,103 Z"
@@ -88,7 +110,7 @@ export function MuscleMapSvg({
       </g>
 
       {/* Biceps: Fusiform biceps brachii & outer brachialis */}
-      <g className={groupClass} onClick={() => onSelectMuscle?.('biceps')}>
+      <g {...muscleGroupProps('biceps')}>
         <title>{labelFor('biceps')}</title>
         <path
           d="M46,105 C42,116 40,132 42,146 C44,151 49,152 52,147 C56,136 58,120 56,107 C53,109 49,108 46,105 Z"
@@ -97,7 +119,7 @@ export function MuscleMapSvg({
       </g>
 
       {/* Core: 3-tier rectus abdominis + lower taper + external obliques */}
-      <g className={groupClass} onClick={() => onSelectMuscle?.('core')}>
+      <g {...muscleGroupProps('core')}>
         <title>{labelFor('core')}</title>
         {/* Rectus segments */}
         <path d="M84,119 Q91,118 98.8,120 L98.8,137 Q91,138 84,136 Z" {...propsFor('core')} />
@@ -112,7 +134,7 @@ export function MuscleMapSvg({
       </g>
 
       {/* Quads: Vastus lateralis, rectus femoris, vastus medialis (VMO) */}
-      <g className={groupClass} onClick={() => onSelectMuscle?.('quads')}>
+      <g {...muscleGroupProps('quads')}>
         <title>{labelFor('quads')}</title>
         {/* Vastus Lateralis */}
         <path
@@ -132,7 +154,7 @@ export function MuscleMapSvg({
       </g>
 
       {/* Calves (anterior view outer/inner gastroc silhouettes) */}
-      <g className={groupClass} onClick={() => onSelectMuscle?.('calves')}>
+      <g {...muscleGroupProps('calves')}>
         <title>{labelFor('calves')}</title>
         <path
           d="M67,330 C63,344 64,362 69,375 C72,364 72,346 71,330 Z"
@@ -149,7 +171,7 @@ export function MuscleMapSvg({
   const renderHalfBackMuscles = () => (
     <>
       {/* Posterior Neck */}
-      <g className={groupClass} onClick={() => onSelectMuscle?.('neck')}>
+      <g {...muscleGroupProps('neck')}>
         <title>{labelFor('neck')}</title>
         <path
           d="M90,48 C93,50 96,50 99.2,49 L99.2,65 C94,66 89,65 86,62 C88,57 89,52 90,48 Z"
@@ -158,7 +180,7 @@ export function MuscleMapSvg({
       </g>
 
       {/* Rear Deltoids */}
-      <g className={groupClass} onClick={() => onSelectMuscle?.('shoulders')}>
+      <g {...muscleGroupProps('shoulders')}>
         <title>{labelFor('shoulders')}</title>
         <path
           d="M69,71 C56,72 47,80 45,94 C44,102 48,108 55,106 C59,98 64,90 71,84 C73,79 72,74 69,71 Z"
@@ -167,7 +189,7 @@ export function MuscleMapSvg({
       </g>
 
       {/* Back: Diamond Trapezius, Latissimus Dorsi V-taper, Erector Spinae */}
-      <g className={groupClass} onClick={() => onSelectMuscle?.('back')}>
+      <g {...muscleGroupProps('back')}>
         <title>{labelFor('back')}</title>
         {/* Trapezius */}
         <path
@@ -187,7 +209,7 @@ export function MuscleMapSvg({
       </g>
 
       {/* Triceps: Lateral + Long Head */}
-      <g className={groupClass} onClick={() => onSelectMuscle?.('triceps')}>
+      <g {...muscleGroupProps('triceps')}>
         <title>{labelFor('triceps')}</title>
         <path
           d="M46,105 C41,118 40,134 42,149 C45,153 50,152 53,146 C57,135 58,119 56,106 C53,108 49,108 46,105 Z"
@@ -196,7 +218,7 @@ export function MuscleMapSvg({
       </g>
 
       {/* Glutes: Gluteus Medius + Gluteus Maximus */}
-      <g className={groupClass} onClick={() => onSelectMuscle?.('glutes')}>
+      <g {...muscleGroupProps('glutes')}>
         <title>{labelFor('glutes')}</title>
         {/* Gluteus Medius shelf */}
         <path
@@ -211,7 +233,7 @@ export function MuscleMapSvg({
       </g>
 
       {/* Hamstrings: Biceps Femoris + Semitendinosus */}
-      <g className={groupClass} onClick={() => onSelectMuscle?.('hamstrings')}>
+      <g {...muscleGroupProps('hamstrings')}>
         <title>{labelFor('hamstrings')}</title>
         {/* Lateral Biceps Femoris */}
         <path
@@ -226,7 +248,7 @@ export function MuscleMapSvg({
       </g>
 
       {/* Calves: Medial + Lateral Gastrocnemius + Soleus */}
-      <g className={groupClass} onClick={() => onSelectMuscle?.('calves')}>
+      <g {...muscleGroupProps('calves')}>
         <title>{labelFor('calves')}</title>
         {/* Lateral Gastrocnemius */}
         <path
@@ -285,16 +307,16 @@ export function MuscleMapSvg({
             aria-label="Anterior anatomical muscle freshness map"
           >
             <defs>
-              <linearGradient id="foundryBodyGradFront" x1="0" y1="0" x2="0" y2="1">
+              <linearGradient id={frontGradId} x1="0" y1="0" x2="0" y2="1">
                 <stop offset="0%" stopColor="var(--bg-surface)" stopOpacity="0.95" />
                 <stop offset="100%" stopColor="var(--bg-card)" stopOpacity="0.95" />
               </linearGradient>
             </defs>
 
             {/* Symmetric body silhouette */}
-            {renderHalfSilhouette('foundryBodyGradFront')}
+            {renderHalfSilhouette(frontGradId)}
             <g transform="translate(200, 0) scale(-1, 1)">
-              {renderHalfSilhouette('foundryBodyGradFront')}
+              {renderHalfSilhouette(frontGradId)}
             </g>
 
             {/* Subtle anatomical reference landmarks (clavicle, knees) */}
@@ -344,16 +366,16 @@ export function MuscleMapSvg({
             aria-label="Posterior anatomical muscle freshness map"
           >
             <defs>
-              <linearGradient id="foundryBodyGradBack" x1="0" y1="0" x2="0" y2="1">
+              <linearGradient id={backGradId} x1="0" y1="0" x2="0" y2="1">
                 <stop offset="0%" stopColor="var(--bg-surface)" stopOpacity="0.95" />
                 <stop offset="100%" stopColor="var(--bg-card)" stopOpacity="0.95" />
               </linearGradient>
             </defs>
 
             {/* Symmetric body silhouette */}
-            {renderHalfSilhouette('foundryBodyGradBack')}
+            {renderHalfSilhouette(backGradId)}
             <g transform="translate(200, 0) scale(-1, 1)">
-              {renderHalfSilhouette('foundryBodyGradBack')}
+              {renderHalfSilhouette(backGradId)}
             </g>
 
             {/* Subtle spine & popliteal crease landmarks */}

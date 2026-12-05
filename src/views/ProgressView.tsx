@@ -227,8 +227,8 @@ export function ProgressView({
       .sort((a, b) => b.history.length - a.history.length);
   }, [completed, customExercises, query]);
 
-  const activeExId = selectedExId ?? loggedExercises[0]?.ex.id ?? null;
-  const activeDetail = loggedExercises.find((l) => l.ex.id === activeExId) ?? null;
+  const activeDetail =
+    loggedExercises.find((l) => l.ex.id === selectedExId) ?? loggedExercises[0] ?? null;
 
   const chartPoints = useMemo(() => {
     if (!activeDetail) return [];
@@ -439,7 +439,7 @@ export function ProgressView({
           </h3>
           <span className="text-[11px] text-[var(--text-muted)]">
             {runningLoad.weeklyMiles > 0
-              ? `${runningLoad.weeklyMiles} mi · Powered by Strava`
+              ? `${formatDistanceMeters(Math.round(runningLoad.weeklyMiles * 1609.344), runUnit)} · Powered by Strava`
               : 'Tap muscle to inspect'}
           </span>
         </div>

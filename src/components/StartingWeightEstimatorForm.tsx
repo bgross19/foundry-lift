@@ -12,7 +12,7 @@ interface Props {
   initialUnits: Units;
   hasExistingEstimates?: boolean;
   onApply: (result: { baselines: StartingWeightBaselines; units: Units }) => void;
-  onSkip: () => void;
+  onSkip: (units: Units) => void;
   onBack?: () => void;
   onResetDefaults?: () => void;
 }
@@ -67,13 +67,17 @@ export function StartingWeightEstimatorForm({
   const handleToggleUnits = (nextUnits: Units) => {
     if (nextUnits === units) return;
     if (nextUnits === 'kg') {
-      const totalIn = (Number(heightFeet) || 5) * 12 + (Number(heightInches) || 9);
+      const ft = heightFeet.trim() === '' ? 5 : Number(heightFeet);
+      const inc = heightInches.trim() === '' ? 0 : Number(heightInches);
+      const totalIn =
+        (Number.isFinite(ft) ? ft : 5) * 12 + (Number.isFinite(inc) ? inc : 0);
       setHeightCm(String(Math.round(totalIn * 2.54)));
       if (parsedWeight > 0) {
         setBodyWeight(String(Math.round(parsedWeight / 2.20462)));
       }
     } else {
-      const totalIn = Math.round((Number(heightCm) || 175) / 2.54);
+      const rawCm = heightCm.trim() === '' ? 175 : Number(heightCm);
+      const totalIn = Math.round((Number.isFinite(rawCm) ? rawCm : 175) / 2.54);
       setHeightFeet(String(Math.floor(totalIn / 12)));
       setHeightInches(String(totalIn % 12));
       if (parsedWeight > 0) {
@@ -230,8 +234,8 @@ export function StartingWeightEstimatorForm({
             <input
               type="number"
               inputMode="decimal"
-              min={60}
-              max={500}
+              min={units === 'kg' ? 30 : 60}
+              max={units === 'kg' ? 250 : 500}
               value={bodyWeight}
               onChange={(e) => setBodyWeight(e.target.value)}
               placeholder={units === 'kg' ? 'e.g. 78' : 'e.g. 170'}
@@ -304,7 +308,7 @@ export function StartingWeightEstimatorForm({
 
         <button
           type="button"
-          onClick={onSkip}
+          onClick={() => onSkip(units)}
           className="w-full h-10 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-xs font-semibold text-[var(--text-secondary)]"
         >
           Skip (Use Standard Default Weights)

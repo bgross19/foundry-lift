@@ -10,6 +10,16 @@ export interface ReleaseNote {
  */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '2.16.3',
+    date: '2026-12-05',
+    title: 'Pre-Launch Reliability, Light Mode & Performance Polish',
+    highlights: [
+      'Improved reliability across Coach Workspace refreshes, quick gym profile switching, History workout editing, Strava unlink persistence, and starting weight conversions.',
+      'Crisper Light Mode contrast on selected Consistency Heatmap squares and the interactive Muscle Heat Map, plus faster in-workout timer and search responsiveness.',
+      'Updated app metadata, accessibility controls, and native export handling across mobile and web.',
+    ],
+  },
+  {
     version: '2.16.2',
     date: '2026-12-05',
     title: '3-Second Hold Timer Countdown',

@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { Award, CheckCircle2, Clock, Flame, Wind, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { ArrowLeft, Award, CheckCircle2, Clock, Flame, Wind, X } from 'lucide-react';
 import { formatDuration, formatVolume } from '../lib/format';
 import { playSoftBreathCue } from '../lib/audio';
 import type { Units } from '../types/workout';
@@ -50,29 +50,47 @@ export function CooldownModal({
 }: Props) {
   const [notes, setNotes] = useState(initialNotes);
   const [step, setStep] = useState<'summary' | 'cooldown'>('summary');
+  const [cooldownEndsAtMs, setCooldownEndsAtMs] = useState<number | null>(null);
   const [remaining, setRemaining] = useState(COOLDOWN_TOTAL_SEC);
   const [cooldownDone, setCooldownDone] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const lastCueCycleRef = useRef(-1);
+  const doneChimedRef = useRef(false);
+
+  const startCooldown = () => {
+    const now = Date.now();
+    lastCueCycleRef.current = 0;
+    doneChimedRef.current = false;
+    setCooldownDone(false);
+    setRemaining(COOLDOWN_TOTAL_SEC);
+    setCooldownEndsAtMs(now + COOLDOWN_TOTAL_SEC * 1000);
+    setStep('cooldown');
+  };
 
   useEffect(() => {
-    if (step !== 'cooldown') return;
-    const id = window.setInterval(() => {
-      setRemaining((prev) => {
-        if (prev <= 1) {
-          setCooldownDone(true);
-          playSoftBreathCue(soundEnabled);
-          window.clearInterval(id);
-          return 0;
-        }
-        const elapsed = COOLDOWN_TOTAL_SEC - (prev - 1);
-        if (elapsed % 9 === 0) {
+    if (step !== 'cooldown' || cooldownEndsAtMs === null) return;
+    const tick = () => {
+      const rem = Math.max(0, Math.ceil((cooldownEndsAtMs - Date.now()) / 1000));
+      setRemaining(rem);
+      if (rem <= 0) {
+        setCooldownDone(true);
+        if (!doneChimedRef.current) {
+          doneChimedRef.current = true;
           playSoftBreathCue(soundEnabled);
         }
-        return prev - 1;
-      });
-    }, 1000);
+        return;
+      }
+      const elapsedSec = COOLDOWN_TOTAL_SEC - rem;
+      const cycle = Math.floor(elapsedSec / 9);
+      if (elapsedSec > 0 && elapsedSec % 9 === 0 && cycle !== lastCueCycleRef.current) {
+        lastCueCycleRef.current = cycle;
+        playSoftBreathCue(soundEnabled);
+      }
+    };
+    tick();
+    const id = window.setInterval(tick, 250);
     return () => window.clearInterval(id);
-  }, [step, soundEnabled]);
+  }, [step, cooldownEndsAtMs, soundEnabled]);
 
   const elapsed = COOLDOWN_TOTAL_SEC - remaining;
   const breath = getBreathCue(elapsed);
@@ -112,10 +130,10 @@ export function CooldownModal({
               <div className="rounded-xl bg-[var(--bg-surface)] p-3 text-center">
                 <Flame className="h-4 w-4 text-[var(--emerald)] mx-auto mb-1" />
                 <div className="text-base font-bold tabular-nums">
-                  {formatVolume(totalVolume, units)}
+                  {totalVolume > 0 ? formatVolume(totalVolume, units) : `${completedSets} sets`}
                 </div>
                 <div className="text-[11px] text-[var(--text-secondary)]">
-                  {completedSets} working sets
+                  {totalVolume > 0 ? `${completedSets} working sets` : 'Bodyweight / hold'}
                 </div>
               </div>
               <div className="rounded-xl bg-[var(--bg-surface)] p-3 text-center">
@@ -140,7 +158,7 @@ export function CooldownModal({
 
             <div className="space-y-2.5">
               <button
-                onClick={() => setStep('cooldown')}
+                onClick={startCooldown}
                 className="w-full h-12 rounded-xl border border-[var(--blue)]/40 bg-[var(--blue-soft)] text-[var(--blue)] font-semibold text-sm flex items-center justify-center gap-2 active:scale-[0.99] transition"
               >
                 <Wind className="h-4 w-4" />
@@ -183,6 +201,27 @@ export function CooldownModal({
           </>
         ) : (
           <div className="text-center py-2">
+            <div className="flex items-center justify-between mb-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setCooldownEndsAtMs(null);
+                  setStep('summary');
+                }}
+                className="h-8 px-2.5 rounded-lg bg-[var(--bg-surface)] text-xs font-medium text-[var(--text-secondary)] inline-flex items-center gap-1"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" />
+                Back
+              </button>
+              <button
+                type="button"
+                onClick={onCancel}
+                className="h-8 w-8 rounded-full bg-[var(--bg-surface)] flex items-center justify-center text-[var(--text-secondary)]"
+                aria-label="Back to workout"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
             <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--blue)] bg-[var(--blue-soft)] px-3 py-1 rounded-full mb-3">
               <Wind className="h-3.5 w-3.5" />
               Post-Lift Shift to Recovery

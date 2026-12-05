@@ -85,7 +85,7 @@ export async function postWorkoutToStrava(
   });
 }
 
-export async function fetchRecentStravaRuns(days = 7): Promise<StravaRunSummary[]> {
+export async function fetchRecentStravaRuns(days = 30): Promise<StravaRunSummary[]> {
   const res = await invokeBridge<{ runs: StravaRunSummary[] }>({
     action: 'get_recent_runs',
     days,
