@@ -148,6 +148,26 @@ export const FOUNDRY_TO_FIT_EXERCISE: Record<string, FitExerciseMapping> = {
   dead_bug: { category: FIT_EXERCISE_CATEGORY.hipStability, categorySubtype: 2 }, // weightedDeadBug
   neck_flexion_plate: { category: FIT_EXERCISE_CATEGORY.warmUp, categorySubtype: 1 }, // neckTilts
 
+  // ==================== BODYWEIGHT TRAVEL ESSENTIALS ====================
+  bw_tempo_squat: { category: FIT_EXERCISE_CATEGORY.squat, categorySubtype: 61 }, // squat
+  bw_reverse_lunge: { category: FIT_EXERCISE_CATEGORY.lunge, categorySubtype: 32 }, // lunge
+  bw_split_squat: { category: FIT_EXERCISE_CATEGORY.lunge, categorySubtype: 18 }, // splitSquat
+  single_leg_glute_bridge: { category: FIT_EXERCISE_CATEGORY.bandedExercises, categorySubtype: 17 }, // gluteBridge
+  bw_single_leg_rdl: { category: FIT_EXERCISE_CATEGORY.deadlift, categorySubtype: 23 }, // romanianDeadlift
+  bw_single_leg_calf_raise: { category: FIT_EXERCISE_CATEGORY.calfRaise, categorySubtype: 18 }, // standingCalfRaise
+  pike_pushup: { category: FIT_EXERCISE_CATEGORY.pushUp, categorySubtype: 40 }, // pushUp
+  decline_pushup: { category: FIT_EXERCISE_CATEGORY.pushUp, categorySubtype: 40 }, // pushUp
+  archer_pushup: { category: FIT_EXERCISE_CATEGORY.pushUp, categorySubtype: 40 }, // pushUp
+  diamond_pushup: { category: FIT_EXERCISE_CATEGORY.pushUp, categorySubtype: 11 }, // closeHandsPushUp
+  bw_tricep_floor_ext: { category: FIT_EXERCISE_CATEGORY.tricepsExtension, categorySubtype: 39 }, // tricepsPressdown
+  prone_superman_pulldown: { category: FIT_EXERCISE_CATEGORY.pullUp, categorySubtype: 13 }, // latPulldown
+  towel_door_row: { category: FIT_EXERCISE_CATEGORY.row, categorySubtype: 35 }, // invertedRow
+  reverse_snow_angels: { category: FIT_EXERCISE_CATEGORY.row, categorySubtype: 36 }, // row
+  prone_y_t_w_raises: { category: FIT_EXERCISE_CATEGORY.lateralRaise, categorySubtype: 3 }, // bentOverLateralRaise
+  isometric_towel_curl: { category: FIT_EXERCISE_CATEGORY.curl, categorySubtype: 36 }, // bicepsCurl
+  hollow_body_hold: { category: FIT_EXERCISE_CATEGORY.plank, categorySubtype: 14, isTimed: true }, // extendedPlank
+  side_plank: { category: FIT_EXERCISE_CATEGORY.plank, categorySubtype: 43, isTimed: true }, // plank
+
   // ==================== STRETCHING & MOBILITY ====================
   mob_90_90_hip: { category: FIT_EXERCISE_CATEGORY.warmUp, categorySubtype: 74, isTimed: true }, // ninetyNinetyHipSwitch
   mob_worlds_greatest: { category: FIT_EXERCISE_CATEGORY.warmUp, categorySubtype: 48, isTimed: true }, // stretchLungeWithSpinalTwist

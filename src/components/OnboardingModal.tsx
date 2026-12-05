@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Building2, Dumbbell, Home, School } from 'lucide-react';
+import { Building2, Dumbbell, Footprints, Home, School } from 'lucide-react';
 import { SPLITS } from '../data/splits';
 import type {
   GymProfileId,
@@ -43,6 +43,12 @@ const GYM_CHOICES: Array<{
     label: 'Home Gym',
     desc: 'Dumbbells, adjustable bench, kettlebells, bands & pull-up bar',
     icon: Home,
+  },
+  {
+    id: 'bodyweight',
+    label: 'Body Weight Workout',
+    desc: 'Travel / zero equipment: squats, push-ups, hinges, isometric pulls & core',
+    icon: Footprints,
   },
 ];
 

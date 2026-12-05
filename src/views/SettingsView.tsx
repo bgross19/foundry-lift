@@ -829,7 +829,7 @@ export function SettingsView({
             onToggle={() => toggleSection('equipment')}
           >
             <div className="flex flex-wrap gap-1.5">
-              {(['school', 'commercial', 'home'] as const).map((preset) => (
+              {(['school', 'commercial', 'home', 'bodyweight'] as const).map((preset) => (
                 <button
                   key={preset}
                   type="button"

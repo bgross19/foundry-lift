@@ -722,6 +722,8 @@ export function TrainView({
                   ? 'commercial'
                   : settings.activeGymProfile === 'commercial'
                   ? 'home'
+                  : settings.activeGymProfile === 'home'
+                  ? 'bodyweight'
                   : 'school'
               )
             }

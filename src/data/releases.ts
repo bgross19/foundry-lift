@@ -10,6 +10,15 @@ export interface ReleaseNote {
  */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '2.14.0',
+    date: '2026-12-05',
+    title: 'Body Weight Travel Gym & Expanded Exercise Library',
+    highlights: [
+      'Added Body Weight Workout as a selectable gym equipment profile across Settings, Onboarding, and the quick-switch header button in Train.',
+      'Expanded the built-in exercise catalog to 109 movements with 18 new zero-equipment bodyweight exercises across legs, push, pull, and core for hotel or travel training.',
+    ],
+  },
+  {
     version: '2.13.0',
     date: '2026-12-04',
     title: 'Smart Strava Run Matching, Searchable History & Deeper Customization',
