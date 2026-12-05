@@ -1,9 +1,10 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Dumbbell, Pin, Plus, Search, X } from 'lucide-react';
 import { buildExerciseMap, getAllExercises } from '../data/exercises';
-import { MUSCLE_LABELS } from '../data/splits';
+import { EQUIPMENT_LABELS, MUSCLE_LABELS } from '../data/splits';
 import { getSwapCandidates, isExerciseAvailable } from '../engine/generator';
 import { formatWeightDisplay, getExerciseHistory } from '../engine/progression';
+import { isTimedExercise } from '../lib/liftDetail';
 import type {
   ExerciseDef,
   ExercisePreference,
@@ -38,6 +39,14 @@ export function SwapExerciseModal({
 }: Props) {
   const [query, setQuery] = useState('');
   const [showUnavailable, setShowUnavailable] = useState(false);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
 
   const exerciseMap = useMemo(
     () => buildExerciseMap(customExercises),
@@ -94,6 +103,9 @@ export function SwapExerciseModal({
   return (
     <div
       data-no-ptr="true"
+      role="dialog"
+      aria-modal="true"
+      aria-label={mode === 'swap' ? `Swap ${currentDef?.name ?? 'Exercise'}` : 'Add Exercise'}
       className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-xs"
       onClick={onClose}
     >
@@ -172,6 +184,11 @@ export function SwapExerciseModal({
               const last = lastHistoryById[ex.id];
               const available = isExerciseAvailable(ex, settings.equipment);
               const pinned = preferences[ex.id]?.pinned;
+              const isTimed = isTimedExercise(ex);
+              const repRange =
+                ex.category === 'compound'
+                  ? `${settings.compoundRepMin}-${settings.compoundRepMax}`
+                  : `${settings.isolationRepMin}-${settings.isolationRepMax}`;
 
               return (
                 <button
@@ -192,21 +209,24 @@ export function SwapExerciseModal({
                     <div className="flex flex-wrap items-center gap-1.5 mt-1">
                       <span
                         className={`text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded ${
-                          ex.category === 'compound'
+                          isTimed
+                            ? 'bg-[var(--emerald-soft)] text-[var(--emerald)]'
+                            : ex.category === 'compound'
                             ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
                             : 'bg-[var(--blue-soft)] text-[var(--blue)]'
                         }`}
                       >
-                        {ex.category === 'compound'
-                          ? `${settings.compoundRepMin}-${settings.compoundRepMax} reps`
-                          : `${settings.isolationRepMin}-${settings.isolationRepMax} reps`}
+                        {isTimed ? `${repRange}s hold` : `${repRange} reps`}
                       </span>
                       <span className="text-[11px] text-[var(--text-secondary)]">
                         {ex.primaryMuscles.map((m) => MUSCLE_LABELS[m]).join(' · ')}
                       </span>
                       {!available && (
                         <span className="text-[10px] text-[var(--amber)] bg-[var(--amber-soft)] px-1.5 py-0.5 rounded">
-                          Needs {ex.requiredEquipment.join('/')}
+                          Needs{' '}
+                          {ex.requiredEquipment
+                            .map((eq) => EQUIPMENT_LABELS[eq] ?? eq)
+                            .join(' / ')}
                         </span>
                       )}
                     </div>
@@ -214,13 +234,14 @@ export function SwapExerciseModal({
                   <div className="text-right shrink-0">
                     {last ? (
                       <div className="text-xs font-medium tabular-nums text-[var(--emerald)]">
-                        {formatWeightDisplay(
-                          last.topWeight,
-                          ex.loadType,
-                          settings.units,
-                          ex.dumbbellMode
-                        )}{' '}
-                        × {last.topReps}
+                        {last.topWeight > 0
+                          ? `${formatWeightDisplay(
+                              last.topWeight,
+                              ex.loadType,
+                              settings.units,
+                              ex.dumbbellMode
+                            )} × ${last.topReps}${isTimed ? 's' : ''}`
+                          : `${last.topReps}${isTimed ? 's' : ' reps'}`}
                       </div>
                     ) : (
                       <Dumbbell className="h-4 w-4 text-[var(--text-muted)] ml-auto" />

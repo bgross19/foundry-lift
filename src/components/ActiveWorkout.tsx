@@ -11,6 +11,7 @@ import {
   ChevronUp,
   Copy,
   Disc3,
+  Info,
   Link2,
   Minimize2,
   Pause,
@@ -74,6 +75,7 @@ import type {
 } from '../types/workout';
 import { CooldownModal } from './CooldownModal';
 import { CustomExerciseModal } from './CustomExerciseModal';
+import { LiftDetailModal } from './LiftDetailModal';
 import { PlateCalculatorModal } from './PlateCalculatorModal';
 import { SwapExerciseModal } from './SwapExerciseModal';
 
@@ -153,6 +155,7 @@ export function ActiveWorkout({
   const [expandedCompleted, setExpandedCompleted] = useState<Record<string, boolean>>({});
   const [supersetFocusId, setSupersetFocusId] = useState<string | null>(null);
   const [confirmDeleteSetKey, setConfirmDeleteSetKey] = useState<string | null>(null);
+  const [detailExRowId, setDetailExRowId] = useState<string | null>(null);
   const [noteDrafts, setNoteDrafts] = useState<Record<string, string>>({});
   const [weightDrafts, setWeightDrafts] = useState<Record<string, string>>({});
   const exerciseRefs = useRef<Record<string, HTMLElement | null>>({});
@@ -495,8 +498,14 @@ export function ActiveWorkout({
     const nextSupersetPartnerId = completedWorkingSet
       ? findNextSupersetPartnerId(nextExercises, exRowId)
       : null;
+    const nextRemainingId = completedWorkingSet
+      ? findNextIncompleteExerciseId(nextExercises, exRowId)
+      : 'pending';
 
-    if (
+    if (completedWorkingSet && nextRemainingId === null) {
+      triggerRest = null;
+      setRestTimer(null);
+    } else if (
       completedWorkingSet &&
       autoStartRest &&
       autoStartRestPref &&
@@ -828,6 +837,29 @@ export function ActiveWorkout({
     () => workout.exercises.some((ex) => isExerciseCompleted(ex)),
     [workout.exercises]
   );
+  const allExercisesComplete = workout.exercises.length > 0 && nextFocusExId === null;
+  const prHighlights = useMemo(() => {
+    const out: Array<{ exerciseName: string; summary: string }> = [];
+    for (const exRow of workout.exercises) {
+      const def = exerciseMap[exRow.exerciseId];
+      if (!def) continue;
+      for (const s of exRow.sets) {
+        if (!s.isWarmup && s.completed && s.isPr) {
+          const repLabel = isTimedExercise(def) ? `${s.reps}s` : `${s.reps} reps`;
+          const summary =
+            s.weight > 0
+              ? `${formatWeightDisplay(s.weight, def.loadType, settings.units, def.dumbbellMode)} × ${repLabel}`
+              : repLabel;
+          out.push({ exerciseName: def.name, summary });
+        }
+      }
+    }
+    return out;
+  }, [workout.exercises, exerciseMap, settings.units]);
+  const detailExRow = detailExRowId
+    ? workout.exercises.find((e) => e.id === detailExRowId) ?? null
+    : null;
+  const detailExDef = detailExRow ? exerciseMap[detailExRow.exerciseId] ?? null : null;
 
   return (
     <div className="min-h-screen pb-40">
@@ -1105,6 +1137,43 @@ export function ActiveWorkout({
                     <ChevronDown className="h-3.5 w-3.5" />
                   </span>
                 </button>
+                {!exRow.effortRating && (
+                  <div className="mt-2 pt-2 border-t border-[var(--border-subtle)]/60 flex items-center justify-between gap-2">
+                    <span className="text-[10px] font-medium text-[var(--text-muted)]">
+                      Rate effort:
+                    </span>
+                    <div className="flex items-center gap-1">
+                      {(
+                        [
+                          {
+                            key: 'easy',
+                            label: 'Easy',
+                            cls: 'hover:bg-[var(--blue-soft)] hover:text-[var(--blue)]',
+                          },
+                          {
+                            key: 'target',
+                            label: '1–2 RIR',
+                            cls: 'hover:bg-[var(--emerald-soft)] hover:text-[var(--emerald)]',
+                          },
+                          {
+                            key: 'hard',
+                            label: 'Hard',
+                            cls: 'hover:bg-[var(--accent-soft)] hover:text-[var(--accent)]',
+                          },
+                        ] as const
+                      ).map((item) => (
+                        <button
+                          key={item.key}
+                          type="button"
+                          onClick={() => handleSetEffort(exRow.id, item.key)}
+                          className={`h-6 px-2 rounded-md bg-[var(--bg-surface)] text-[10px] font-semibold text-[var(--text-secondary)] transition ${item.cls}`}
+                        >
+                          {item.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </section>
             );
           }
@@ -1161,7 +1230,15 @@ export function ActiveWorkout({
                       </span>
                     )}
                   </div>
-                  <h3 className="text-base font-bold leading-snug">{def.name}</h3>
+                  <button
+                    type="button"
+                    onClick={() => setDetailExRowId(exRow.id)}
+                    className="group flex items-center gap-1.5 text-left hover:text-[var(--accent)] transition"
+                    title="Inspect form cues & history"
+                  >
+                    <h3 className="text-base font-bold leading-snug">{def.name}</h3>
+                    <Info className="h-3.5 w-3.5 text-[var(--text-muted)] group-hover:text-[var(--accent)] shrink-0" />
+                  </button>
                   {exRow.progressionNote && (
                     <p
                       className={`text-xs mt-0.5 ${
@@ -1696,6 +1773,16 @@ export function ActiveWorkout({
         })}
 
         <div className="space-y-3 pt-1">
+          {allExercisesComplete && (
+            <button
+              type="button"
+              onClick={() => setShowFinishModal(true)}
+              className="w-full h-12 rounded-2xl bg-[var(--emerald)] text-white font-bold text-sm shadow-lg flex items-center justify-center gap-2 active:scale-[0.99] transition"
+            >
+              <Check className="h-4 w-4" />
+              All Sets Complete — Finish Workout
+            </button>
+          )}
           <button
             onClick={() => setSwapModal({ mode: 'add' })}
             className="w-full h-12 rounded-2xl border border-dashed border-[var(--border-subtle)] bg-[var(--bg-card)] text-sm font-semibold text-[var(--text-secondary)] flex items-center justify-center gap-2 active:scale-[0.99]"
@@ -1897,6 +1984,7 @@ export function ActiveWorkout({
           totalVolume={stats.totalVolume}
           completedSets={stats.completedSets}
           prCount={stats.prCount}
+          prHighlights={prHighlights}
           units={settings.units}
           initialNotes={workout.notes}
           soundEnabled={settings.soundEnabled}
@@ -1918,6 +2006,23 @@ export function ActiveWorkout({
               updatedAt: now,
             });
           }}
+        />
+      )}
+
+      {detailExRow && detailExDef && (
+        <LiftDetailModal
+          exercise={detailExDef}
+          workoutExercise={detailExRow}
+          settings={settings}
+          completedWorkouts={completedWorkouts}
+          preference={preferences[detailExRow.exerciseId]}
+          onUpdatePreference={onUpdatePreference}
+          onSwap={() => {
+            const targetId = detailExRow.id;
+            setDetailExRowId(null);
+            setSwapModal({ mode: 'swap', targetExRowId: targetId });
+          }}
+          onClose={() => setDetailExRowId(null)}
         />
       )}
     </div>

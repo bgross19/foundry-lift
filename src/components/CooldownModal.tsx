@@ -10,6 +10,7 @@ interface Props {
   totalVolume: number;
   completedSets: number;
   prCount: number;
+  prHighlights?: Array<{ exerciseName: string; summary: string }>;
   units: Units;
   initialNotes: string;
   soundEnabled: boolean;
@@ -41,6 +42,7 @@ export function CooldownModal({
   totalVolume,
   completedSets,
   prCount,
+  prHighlights = [],
   units,
   initialNotes,
   soundEnabled,
@@ -56,6 +58,14 @@ export function CooldownModal({
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const lastCueCycleRef = useRef(-1);
   const doneChimedRef = useRef(false);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onCancel();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onCancel]);
 
   const startCooldown = () => {
     const now = Date.now();
@@ -98,8 +108,13 @@ export function CooldownModal({
   const inOptimalWindow = durationMin >= 35 && durationMin <= 65;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/80 backdrop-blur-sm p-0 sm:p-4">
-      <div className="w-full max-w-md rounded-t-3xl sm:rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-5 safe-bottom shadow-2xl">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Workout summary"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/80 backdrop-blur-sm p-0 sm:p-4"
+    >
+      <div className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-t-3xl sm:rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-5 safe-bottom shadow-2xl">
         {step === 'summary' ? (
           <>
             <div className="flex items-start justify-between mb-4">
@@ -142,6 +157,30 @@ export function CooldownModal({
                 <div className="text-[11px] text-[var(--text-secondary)]">New PRs</div>
               </div>
             </div>
+
+            {prHighlights.length > 0 && (
+              <div className="mb-4 rounded-xl border border-[var(--amber)]/35 bg-[var(--amber-soft)] p-3 space-y-1.5">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--amber)] flex items-center gap-1.5">
+                  <Award className="h-3.5 w-3.5" />
+                  Personal Records Hit Today
+                </div>
+                <div className="space-y-1">
+                  {prHighlights.map((item, idx) => (
+                    <div
+                      key={`${item.exerciseName}-${idx}`}
+                      className="flex items-center justify-between gap-2 text-xs"
+                    >
+                      <span className="font-semibold text-[var(--text-primary)] truncate">
+                        {item.exerciseName}
+                      </span>
+                      <span className="font-bold tabular-nums text-[var(--amber)] shrink-0">
+                        {item.summary}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
             <label className="block mb-4">
               <span className="text-xs font-medium text-[var(--text-secondary)] block mb-1.5">

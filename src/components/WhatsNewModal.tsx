@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Check, ChevronDown, ChevronUp, Sparkles, X } from 'lucide-react';
 import { LATEST_RELEASE, RELEASES } from '../data/releases';
 
@@ -10,9 +10,20 @@ export function WhatsNewModal({ onClose }: Props) {
   const [showEarlier, setShowEarlier] = useState(false);
   const earlierReleases = RELEASES.slice(1);
 
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
+
   return (
     <div
       data-no-ptr="true"
+      role="dialog"
+      aria-modal="true"
+      aria-label={`What's new in version ${LATEST_RELEASE.version}`}
       className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-xs p-0 sm:p-4"
       onClick={onClose}
     >

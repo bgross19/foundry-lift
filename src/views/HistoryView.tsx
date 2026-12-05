@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Award,
   Calendar,
@@ -191,6 +191,33 @@ export function HistoryView({
     setEditing(null);
   };
 
+  const closeDetailRef = useRef(handleRequestCloseDetail);
+  closeDetailRef.current = handleRequestCloseDetail;
+  const isDetailOpen = Boolean(activeDetail && editing);
+
+  useEffect(() => {
+    if (!isDetailOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') closeDetailRef.current();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isDetailOpen]);
+
+  const filteredSummary = useMemo(() => {
+    let totalVolume = 0;
+    let totalPrs = 0;
+    for (const w of filteredWorkouts) {
+      totalVolume += w.totalVolume || 0;
+      for (const ex of w.exercises) {
+        for (const s of ex.sets) {
+          if (s.isPr && !s.isWarmup) totalPrs++;
+        }
+      }
+    }
+    return { totalVolume, totalPrs };
+  }, [filteredWorkouts]);
+
   return (
     <div className="space-y-5 pb-28">
       <div className="flex items-center justify-between">
@@ -288,6 +315,20 @@ export function HistoryView({
               </label>
             </div>
           )}
+        </div>
+      )}
+
+      {filteredWorkouts.length > 0 && (
+        <div className="rounded-xl bg-[var(--bg-surface)]/70 border border-[var(--border-subtle)] px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs tabular-nums">
+          <span className="font-semibold text-[var(--text-primary)]">
+            {filteredWorkouts.length} session{filteredWorkouts.length === 1 ? '' : 's'}
+          </span>
+          <span className="text-[var(--text-secondary)]">
+            {formatVolume(filteredSummary.totalVolume, units)} ·{' '}
+            <span className="text-[var(--amber)] font-semibold">
+              {filteredSummary.totalPrs} PR{filteredSummary.totalPrs === 1 ? '' : 's'}
+            </span>
+          </span>
         </div>
       )}
 
@@ -464,6 +505,9 @@ export function HistoryView({
       {activeDetail && editing && (
         <div
           data-no-ptr="true"
+          role="dialog"
+          aria-modal="true"
+          aria-label={editing.title}
           className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-xs"
           onClick={handleRequestCloseDetail}
         >

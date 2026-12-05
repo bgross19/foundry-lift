@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import { EQUIPMENT_LABELS, MUSCLE_LABELS } from '../data/splits';
 import type {
@@ -58,6 +58,14 @@ export function CustomExerciseModal({
   );
   const [formCue, setFormCue] = useState(initialExercise?.formCue ?? '');
 
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
+
   const toggleMuscle = (m: MuscleGroup) => {
     if (primaryMuscles.includes(m)) {
       if (primaryMuscles.length <= 1) return;
@@ -116,6 +124,9 @@ export function CustomExerciseModal({
   return (
     <div
       data-no-ptr="true"
+      role="dialog"
+      aria-modal="true"
+      aria-label={initialExercise ? 'Edit Custom Exercise' : 'Create Custom Exercise'}
       className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-xs"
       onClick={onClose}
     >
