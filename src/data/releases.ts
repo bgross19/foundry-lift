@@ -10,6 +10,15 @@ export interface ReleaseNote {
  */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '2.16.2',
+    date: '2026-12-05',
+    title: '3-Second Hold Timer Countdown',
+    highlights: [
+      'Starting an isometric hold or timed carry now gives a 3-second get-into-position countdown with gentle tick/start sound & haptic cues before counting up.',
+      'Includes a Start Now shortcut to begin immediately if you are already set, plus Cancel support without logging an accidental set.',
+    ],
+  },
+  {
     version: '2.16.1',
     date: '2026-12-05',
     title: 'Superset Auto-Scroll to Partner Lift',
