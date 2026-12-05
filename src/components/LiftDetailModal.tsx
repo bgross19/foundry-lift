@@ -7,6 +7,7 @@ import {
   Pin,
   Sparkles,
   StickyNote,
+  Trash2,
   Trophy,
   X,
 } from 'lucide-react';
@@ -31,21 +32,22 @@ interface Props {
   preference?: ExercisePreference;
   onUpdatePreference: (exerciseId: string, patch: Partial<ExercisePreference>) => void;
   onSwap?: () => void;
+  onRemove?: () => void;
   onClose: () => void;
 }
 
 const EFFORT_BADGE: Record<EffortRating, { label: string; className: string }> = {
   easy: {
     label: 'Easy',
-    className: 'bg-[var(--emerald-soft)] text-[var(--emerald)]',
+    className: 'bg-[var(--blue-soft)] text-[var(--blue)]',
   },
   target: {
-    label: 'On Target',
-    className: 'bg-[var(--blue-soft)] text-[var(--blue)]',
+    label: '1–2 RIR',
+    className: 'bg-[var(--emerald-soft)] text-[var(--emerald)]',
   },
   hard: {
     label: 'Hard',
-    className: 'bg-[var(--amber-soft)] text-[var(--amber)]',
+    className: 'bg-[var(--accent-soft)] text-[var(--accent)]',
   },
 };
 
@@ -57,6 +59,7 @@ export function LiftDetailModal({
   preference,
   onUpdatePreference,
   onSwap,
+  onRemove,
   onClose,
 }: Props) {
   const [noteDraft, setNoteDraft] = useState(preference?.personalNote ?? '');
@@ -515,6 +518,17 @@ export function LiftDetailModal({
             >
               <ArrowLeftRight className="h-3.5 w-3.5 text-[var(--amber)]" />
               Exchange Lift
+            </button>
+          )}
+          {onRemove && (
+            <button
+              type="button"
+              onClick={onRemove}
+              className="h-11 px-3 rounded-xl bg-red-500/10 border border-red-500/30 text-xs font-semibold text-red-400 flex items-center justify-center gap-1.5 active:scale-95 transition"
+              aria-label="Remove lift"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              Remove
             </button>
           )}
           <button

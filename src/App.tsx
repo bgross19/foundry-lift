@@ -23,6 +23,7 @@ import { DEFAULT_SETTINGS, GYM_PROFILE_PRESETS, SPLITS } from './data/splits';
 import { buildRepeatWorkout } from './engine/generator';
 import { deleteCurrentAccount } from './lib/accountClient';
 import { fetchCoachLinks } from './lib/coachClient';
+import { buildInvestorDemoDataset, type DemoCoachData } from './lib/demoData';
 import {
   connectIntervalsApiKey,
   disconnectIntervals,
@@ -191,6 +192,19 @@ export function App() {
   const [updateDismissed, setUpdateDismissed] = useState(false);
   const pwaUpdaterRef = useRef<PwaUpdaterControls | null>(null);
   const dismissedStravaMatchIdsRef = useRef<Set<string>>(new Set());
+  const [demoMode, setDemoMode] = useState(false);
+  const demoModeRef = useRef(false);
+  demoModeRef.current = demoMode;
+  const [demoCoachData, setDemoCoachData] = useState<DemoCoachData | null>(null);
+  const realSnapshotRef = useRef<{
+    settings: UserSettings;
+    workouts: Workout[];
+    preferences: Record<string, ExercisePreference>;
+    plannedWorkouts: PlannedWorkout[];
+    stravaRuns: StravaRunSummary[];
+    activeDraft: Workout | null;
+    tab: TabId;
+  } | null>(null);
 
   const resetLocalReactState = useCallback(() => {
     setSettings({ ...DEFAULT_SETTINGS, equipment: { ...DEFAULT_SETTINGS.equipment } });
@@ -288,8 +302,83 @@ export function App() {
     }
   }, []);
 
+  const enterDemoMode = useCallback(() => {
+    if (!demoModeRef.current) {
+      realSnapshotRef.current = {
+        settings,
+        workouts,
+        preferences,
+        plannedWorkouts,
+        stravaRuns,
+        activeDraft,
+        tab,
+      };
+    }
+    const demo = buildInvestorDemoDataset();
+    setSettings(demo.settings);
+    setWorkouts(demo.workouts);
+    setPreferences(demo.preferences);
+    setPlannedWorkouts(demo.plannedWorkouts);
+    setStravaRuns(demo.stravaRuns);
+    setDemoCoachData(demo.coachData);
+    setActiveDraft(null);
+    setIsWorkoutFullscreen(false);
+    setConfirmMinimizedCancel(false);
+    setShowOnboarding(false);
+    setShowWhatsNew(false);
+    setStravaMessage(null);
+    demoModeRef.current = true;
+    setDemoMode(true);
+    setTab('train');
+  }, [settings, workouts, preferences, plannedWorkouts, stravaRuns, activeDraft, tab, setTab]);
+
+  const exitDemoMode = useCallback(() => {
+    const snap = realSnapshotRef.current;
+    if (snap) {
+      setSettings(snap.settings);
+      setWorkouts(snap.workouts);
+      setPreferences(snap.preferences);
+      setPlannedWorkouts(snap.plannedWorkouts);
+      setStravaRuns(snap.stravaRuns);
+      setActiveDraft(snap.activeDraft);
+      setTab(snap.tab);
+      realSnapshotRef.current = null;
+    } else {
+      setSettings(loadSettings());
+      setWorkouts(loadWorkouts());
+      setPreferences(loadPreferences());
+      setPlannedWorkouts(loadPlannedWorkouts());
+      setStravaRuns(loadStravaRuns());
+      setActiveDraft(loadActiveDraft());
+    }
+    demoModeRef.current = false;
+    setDemoMode(false);
+    setDemoCoachData(null);
+    setIsWorkoutFullscreen(false);
+    setConfirmMinimizedCancel(false);
+    if (typeof window !== 'undefined') {
+      const url = new URL(window.location.href);
+      if (url.searchParams.has('demo')) {
+        url.searchParams.delete('demo');
+        const nextUrl = `${url.pathname}${url.search}${url.hash}`;
+        window.history.replaceState({}, '', nextUrl);
+      }
+    }
+  }, [setTab]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('demo') === '1') {
+      enterDemoMode();
+    }
+    // Run once on initial mount for deep links like ?demo=1
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const runSync = useCallback(
     async (uid: string | null, pull = false) => {
+      if (demoModeRef.current) return;
       if (!uid) {
         setSyncStatus(
           typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'signed_out'
@@ -337,6 +426,7 @@ export function App() {
     if (!sb) return;
 
     const handleAuthenticatedUser = (uid: string) => {
+      if (demoModeRef.current) return;
       if (shouldResetLocalCacheForUser(loadOwnerUserId(), uid)) {
         clearLocalUserData();
         resetLocalReactState();
@@ -451,6 +541,7 @@ export function App() {
   const commitSettings = (next: UserSettings) => {
     const stamped = { ...next, updatedAt: new Date().toISOString() };
     setSettings(stamped);
+    if (demoModeRef.current) return;
     saveSettings(stamped);
     const q = enqueueSyncOp({ type: 'upsert_settings', payload: stamped });
     setPendingSyncCount(q.length);
@@ -497,6 +588,7 @@ export function App() {
     };
     const nextMap = { ...preferences, [exerciseId]: updated };
     setPreferences(nextMap);
+    if (demoModeRef.current) return;
     savePreferences(nextMap);
     const q = enqueueSyncOp({ type: 'upsert_preference', payload: updated });
     setPendingSyncCount(q.length);
@@ -514,6 +606,7 @@ export function App() {
       ? customExercises.map((e) => (e.id === stamped.id ? stamped : e))
       : [...customExercises, stamped].sort((a, b) => a.name.localeCompare(b.name));
     setCustomExercises(next);
+    if (demoModeRef.current) return;
     saveCustomExercises(next);
     const q = enqueueSyncOp({ type: 'upsert_custom_exercise', payload: stamped });
     setPendingSyncCount(q.length);
@@ -523,6 +616,7 @@ export function App() {
   const handleDeleteCustomExercise = (exerciseId: string) => {
     const next = customExercises.filter((e) => e.id !== exerciseId);
     setCustomExercises(next);
+    if (demoModeRef.current) return;
     saveCustomExercises(next);
     const q = enqueueSyncOp({ type: 'delete_custom_exercise', payload: { exerciseId } });
     setPendingSyncCount(q.length);
@@ -530,6 +624,10 @@ export function App() {
   };
 
   const handlePostToStrava = async (workout: Workout) => {
+    if (demoModeRef.current) {
+      setStravaMessage('Interactive Demo Mode — Strava uploads are disabled.');
+      return;
+    }
     if (!userId) {
       setStravaMessage('Sign in to Supabase in Settings before posting to Strava.');
       return;
@@ -561,6 +659,10 @@ export function App() {
   };
 
   const handleConnectStrava = async () => {
+    if (demoModeRef.current) {
+      setStravaMessage('Interactive Demo Mode — external Strava auth is disabled.');
+      return;
+    }
     const redirectUri = isNativePlatform()
       ? 'foundrylift://auth-callback'
       : `${window.location.origin}${window.location.pathname}`;
@@ -578,6 +680,10 @@ export function App() {
   };
 
   const handleRefreshStravaRuns = async () => {
+    if (demoModeRef.current) {
+      setStravaMessage('Interactive Demo Mode includes 10 pre-loaded sample runs.');
+      return;
+    }
     const runs = await fetchRecentStravaRuns(30);
     setStravaRuns(runs);
     saveStravaRuns(runs);
@@ -711,7 +817,8 @@ export function App() {
     gymProfile: Exclude<GymProfileId, 'custom'>,
     splitId: SplitId,
     startingWeights: StartingWeightBaselines | null,
-    chosenUnits: Units
+    chosenUnits: Units,
+    runnerEnabled: boolean
   ) => {
     markOnboarded();
     saveLastSeenRelease(LATEST_RELEASE.version);
@@ -724,6 +831,7 @@ export function App() {
       activeSplit: splitId,
       liftsPerWorkout: SPLITS[splitId].defaultLifts,
       units: chosenUnits,
+      runnerFeaturesEnabled: runnerEnabled,
       barbellWeight: unitsChanged
         ? chosenUnits === 'kg'
           ? 20
@@ -740,7 +848,9 @@ export function App() {
 
   const handleChangeDraft = (next: Workout | null) => {
     setActiveDraft(next);
-    saveActiveDraft(next);
+    if (!demoModeRef.current) {
+      saveActiveDraft(next);
+    }
   };
 
   const handleStartWorkout = (workout: Workout) => {
@@ -757,11 +867,12 @@ export function App() {
   const handleFinishWorkout = (finalWorkout: Workout) => {
     const nextWorkouts = [finalWorkout, ...workouts];
     setWorkouts(nextWorkouts);
-    saveWorkouts(nextWorkouts);
     handleChangeDraft(null);
     setIsWorkoutFullscreen(false);
     setTab('history');
+    if (demoModeRef.current) return;
 
+    saveWorkouts(nextWorkouts);
     const q = enqueueSyncOp({ type: 'upsert_workout', payload: finalWorkout });
     setPendingSyncCount(q.length);
     if (userId) {
@@ -776,6 +887,7 @@ export function App() {
   const handleUpdateWorkout = (updated: Workout) => {
     const nextWorkouts = workouts.map((w) => (w.id === updated.id ? updated : w));
     setWorkouts(nextWorkouts);
+    if (demoModeRef.current) return;
     saveWorkouts(nextWorkouts);
     const q = enqueueSyncOp({ type: 'upsert_workout', payload: updated });
     setPendingSyncCount(q.length);
@@ -785,6 +897,7 @@ export function App() {
   const handleDeleteWorkout = (workoutId: string) => {
     const nextWorkouts = workouts.filter((w) => w.id !== workoutId);
     setWorkouts(nextWorkouts);
+    if (demoModeRef.current) return;
     saveWorkouts(nextWorkouts);
     const q = enqueueSyncOp({ type: 'delete_workout', payload: { workoutId } });
     setPendingSyncCount(q.length);
@@ -808,6 +921,7 @@ export function App() {
         : [...plannedWorkouts, item]
     ).sort((a, b) => a.scheduledDate.localeCompare(b.scheduledDate));
     setPlannedWorkouts(next);
+    if (demoModeRef.current) return;
     savePlannedWorkouts(next);
     const q = enqueueSyncOp({ type: 'upsert_planned_workout', payload: item });
     setPendingSyncCount(q.length);
@@ -818,6 +932,7 @@ export function App() {
     dismissedStravaMatchIdsRef.current.delete(plannedId);
     const next = plannedWorkouts.filter((p) => p.id !== plannedId);
     setPlannedWorkouts(next);
+    if (demoModeRef.current) return;
     savePlannedWorkouts(next);
     const q = enqueueSyncOp({ type: 'delete_planned_workout', payload: { plannedId } });
     setPendingSyncCount(q.length);
@@ -851,6 +966,7 @@ export function App() {
       .map((pw) => matchById.get(pw.id) ?? pw)
       .sort((a, b) => a.scheduledDate.localeCompare(b.scheduledDate));
     setPlannedWorkouts(next);
+    if (demoModeRef.current) return;
     savePlannedWorkouts(next);
     let qLen = 0;
     for (const m of matches) {
@@ -928,10 +1044,17 @@ export function App() {
             )}
 
             <button
-              onClick={() => (userId ? runSync(userId, true) : setTab('settings'))}
+              onClick={() =>
+                demoMode ? setTab('settings') : userId ? runSync(userId, true) : setTab('settings')
+              }
               className="h-8 px-2.5 rounded-full bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[11px] font-medium text-[var(--text-secondary)] flex items-center gap-1.5"
             >
-              {syncStatus === 'synced' ? (
+              {demoMode ? (
+                <>
+                  <Sparkles className="h-3.5 w-3.5 text-[var(--accent)]" />
+                  <span className="text-[var(--accent)] font-semibold">Demo</span>
+                </>
+              ) : syncStatus === 'synced' ? (
                 <>
                   <Cloud className="h-3.5 w-3.5 text-[var(--emerald)]" />
                   <span>Synced</span>
@@ -961,6 +1084,24 @@ export function App() {
           </div>
         </div>
       </header>
+
+      {demoMode && (
+        <div className="max-w-xl w-full mx-auto px-4 pt-3">
+          <div className="rounded-xl bg-[var(--accent-soft)] border border-[var(--accent)]/40 px-3 py-2 text-xs font-medium flex items-center justify-between gap-2">
+            <span className="flex items-center gap-1.5 text-[var(--text-primary)] truncate">
+              <Sparkles className="h-3.5 w-3.5 text-[var(--accent)] shrink-0" />
+              Interactive Demo — 8-week hybrid data loaded locally
+            </span>
+            <button
+              type="button"
+              onClick={exitDemoMode}
+              className="px-2.5 py-1 rounded-lg bg-[var(--accent)] text-white font-bold text-[11px] shrink-0 active:scale-95"
+            >
+              Exit Demo
+            </button>
+          </div>
+        </div>
+      )}
 
       {updateAvailable && !updateDismissed && (
         <div className="max-w-xl w-full mx-auto px-4 pt-3">
@@ -1020,7 +1161,7 @@ export function App() {
               onConsumeRequestedDay={() => setRequestedTrainDayKey(null)}
               onChangeCustomMuscles={(m) => {
                 setCustomMuscles(m);
-                saveCustomMuscles(m);
+                if (!demoMode) saveCustomMuscles(m);
               }}
               onQuickSwitchGym={handleSelectGymPreset}
               onChangeModifier={(trainingModifier) =>
@@ -1066,6 +1207,7 @@ export function App() {
                 userId={userId}
                 userEmail={userEmail}
                 settings={settings}
+                demoCoachData={demoMode ? demoCoachData : null}
                 onGoToSettings={() => setTab('settings')}
                 onLinksUpdated={handleCoachLinksUpdated}
               />
@@ -1132,13 +1274,16 @@ export function App() {
                 onToggleLockScreenNotifications={handleToggleLockScreenNotifications}
                 onOpenWhatsNew={() => setShowWhatsNew(true)}
                 onApplyStartingWeights={handleApplyStartingWeights}
+                demoMode={demoMode}
+                onEnterDemoMode={enterDemoMode}
+                onExitDemoMode={exitDemoMode}
               />
             )}
           </Suspense>
         </PullToRefresh>
       </main>
 
-      {showOnboarding && !userId && (
+      {showOnboarding && !userId && !demoMode && (
         <OnboardingModal
           initialUnits={settings.units}
           onComplete={handleCompleteOnboarding}
@@ -1148,6 +1293,7 @@ export function App() {
             setShowOnboarding(false);
             setTab('settings');
           }}
+          onExploreDemo={enterDemoMode}
         />
       )}
 

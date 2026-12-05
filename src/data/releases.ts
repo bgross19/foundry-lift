@@ -10,6 +10,16 @@ export interface ReleaseNote {
  */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '2.17.0',
+    date: '2026-12-05',
+    title: 'Investor-Ready Polish, Interactive Demo Mode & In-Workout Lift Guides',
+    highlights: [
+      'One-click Interactive Demo Mode (?demo=1 or Settings/Onboarding) preloads 8 weeks of progressive lifts, PRs, Strava runs, 3-activity Consistency Heatmap days, hybrid plan lookahead, and a 3-athlete Coach Workspace without touching your local or cloud data.',
+      'In-workout upgrades: tap any lift title for the full Lift Detail guide & history, rate effort directly from auto-minimized completed cards, see an instant All Sets Complete — Finish Workout CTA with PR highlights in Summary, and enjoy a 1-tap Gym Popover in Train.',
+      'Faster navigation & insights: interactive tappable data points on Progress charts, Planned vs. Actual run distance badges and a Today button in Plan, filtered History stats strips, direct weight entry in Plate Calculator, and Escape-key / ARIA dialog polish across all modals.',
+    ],
+  },
+  {
     version: '2.16.3',
     date: '2026-12-05',
     title: 'Pre-Launch Reliability, Light Mode & Performance Polish',

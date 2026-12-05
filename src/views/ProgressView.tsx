@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Award, BarChart3, Flame, HelpCircle, Search, SlidersHorizontal, TrendingUp } from 'lucide-react';
 import { buildExerciseMap, getAllExercises } from '../data/exercises';
 import { MUSCLE_LABELS } from '../data/splits';
@@ -48,6 +48,11 @@ function ProgressionChart({
   points: Array<{ label: string; value: number }>;
   units: Units;
 }) {
+  const [selectedIdx, setSelectedIdx] = useState(() => Math.max(0, points.length - 1));
+  useEffect(() => {
+    setSelectedIdx(Math.max(0, points.length - 1));
+  }, [points.length]);
+
   if (points.length === 0) return null;
 
   const width = 340;
@@ -70,6 +75,8 @@ function ProgressionChart({
     return { x, y, ...p };
   });
 
+  const safeIdx = Math.min(selectedIdx, coords.length - 1);
+  const activePoint = coords[safeIdx];
   const polyline = coords.map((c) => `${c.x},${c.y}`).join(' ');
   const areaPath =
     coords.length > 1
@@ -80,8 +87,14 @@ function ProgressionChart({
 
   return (
     <div className="rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)] p-3">
-      <div className="flex items-center justify-between text-[11px] text-[var(--text-secondary)] mb-1 tabular-nums">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--text-secondary)] mb-1 tabular-nums">
         <span>Low: {minVal} {units}</span>
+        <span className="font-semibold text-[var(--text-primary)]">
+          {activePoint.label}:{' '}
+          <span className="text-[var(--accent)]">
+            {activePoint.value} {units}
+          </span>
+        </span>
         <span>Peak: {maxVal} {units}</span>
       </div>
       <svg viewBox={`0 0 ${width} ${height}`} className="w-full h-36 overflow-visible">
@@ -103,12 +116,45 @@ function ProgressionChart({
             points={polyline}
           />
         )}
-        {coords.map((c, idx) => (
-          <g key={idx}>
-            <circle cx={c.x} cy={c.y} r="4" fill="var(--accent)" />
-            <circle cx={c.x} cy={c.y} r="2" fill="var(--bg-card)" />
-          </g>
-        ))}
+        {coords.map((c, idx) => {
+          const isActive = idx === safeIdx;
+          return (
+            <g
+              key={idx}
+              role="button"
+              tabIndex={0}
+              aria-label={`${c.label}: ${c.value} ${units}`}
+              onClick={() => setSelectedIdx(idx)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  setSelectedIdx(idx);
+                }
+              }}
+              className="cursor-pointer focus:outline-none"
+            >
+              <circle cx={c.x} cy={c.y} r="10" fill="transparent" />
+              {isActive && (
+                <circle
+                  cx={c.x}
+                  cy={c.y}
+                  r="7"
+                  fill="none"
+                  stroke="var(--accent)"
+                  strokeWidth="1.5"
+                  strokeOpacity="0.45"
+                />
+              )}
+              <circle
+                cx={c.x}
+                cy={c.y}
+                r={isActive ? '5' : '4'}
+                fill="var(--accent)"
+              />
+              <circle cx={c.x} cy={c.y} r="2" fill="var(--bg-card)" />
+            </g>
+          );
+        })}
       </svg>
       <div className="flex justify-between text-[10px] text-[var(--text-muted)] mt-1 tabular-nums">
         <span>{points[0].label}</span>

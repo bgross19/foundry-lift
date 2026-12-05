@@ -53,6 +53,7 @@ import {
   upsertPlanTemplate,
 } from '../lib/coachClient';
 import { formatDuration } from '../lib/format';
+import type { DemoCoachData } from '../lib/demoData';
 import type {
   AthleteRosterSummary,
   CoachAthleteLink,
@@ -70,6 +71,7 @@ interface Props {
   userId: string | null;
   userEmail: string | null;
   settings: UserSettings;
+  demoCoachData?: DemoCoachData | null;
   onGoToSettings: () => void;
   onLinksUpdated?: () => void;
 }
@@ -91,9 +93,12 @@ export function CoachView({
   userId,
   userEmail,
   settings,
+  demoCoachData,
   onGoToSettings,
   onLinksUpdated,
 }: Props) {
+  const isDemo = Boolean(demoCoachData);
+  const activeCoachUserId = userId ?? demoCoachData?.coachUserId ?? null;
   const unit = getEffectiveRunUnit(settings);
   const todayStr = toLocalDateString();
 
@@ -148,7 +153,7 @@ export function CoachView({
   );
 
   const refreshCoachWorkspace = useCallback(async () => {
-    if (!userId) return;
+    if (!userId || demoCoachData) return;
     setLoading(true);
     setErrorMsg(null);
     try {
@@ -183,10 +188,22 @@ export function CoachView({
   }, [userId, userEmail, weekStart]);
 
   useEffect(() => {
+    if (demoCoachData) {
+      setProfile(demoCoachData.profile);
+      setProfileName(demoCoachData.profile.displayName);
+      setProfileOrg(demoCoachData.profile.organization);
+      setCoachLinks(demoCoachData.links);
+      setGroups(demoCoachData.groups);
+      setTemplates(demoCoachData.templates);
+      setRosterData(demoCoachData.rosterData);
+      setErrorMsg(null);
+      setBannerMsg(null);
+      return;
+    }
     if (userId) {
       void refreshCoachWorkspace();
     }
-  }, [userId, refreshCoachWorkspace]);
+  }, [userId, demoCoachData, refreshCoachWorkspace]);
 
   useEffect(() => {
     if (activeAthletes.length > 0 && !target) {
@@ -216,7 +233,7 @@ export function CoachView({
     return grp ? `Group: ${grp.name} (${grp.memberAthleteIds.length})` : 'Group';
   };
 
-  if (!userId) {
+  if (!activeCoachUserId) {
     return (
       <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-6 text-center space-y-3">
         <Users className="h-8 w-8 text-[var(--accent)] mx-auto" />
@@ -291,6 +308,10 @@ export function CoachView({
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isDemo || !userId) {
+      setBannerMsg('Demo preview is read-only — sign in to save coach settings.');
+      return;
+    }
     setErrorMsg(null);
     try {
       const saved = await upsertCoachProfile({
@@ -308,6 +329,10 @@ export function CoachView({
 
   const handleGenerateInvite = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isDemo || !userId) {
+      setBannerMsg('Demo preview is read-only — sign in to generate real invite codes.');
+      return;
+    }
     setErrorMsg(null);
     try {
       const link = await createAthleteInvite(userId, inviteLabel);
@@ -322,6 +347,10 @@ export function CoachView({
   const handleCreateGroup = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newGroupName.trim()) return;
+    if (isDemo || !userId) {
+      setBannerMsg('Demo preview is read-only — sign in to create groups.');
+      return;
+    }
     setErrorMsg(null);
     try {
       const color = GROUP_COLORS[groups.length % GROUP_COLORS.length];
@@ -338,6 +367,10 @@ export function CoachView({
     group: TrainingGroup,
     athleteId: string
   ) => {
+    if (isDemo || !userId) {
+      setBannerMsg('Demo preview is read-only — sign in to edit squad membership.');
+      return;
+    }
     const isMember = group.memberAthleteIds.includes(athleteId);
     try {
       await setGroupMembership(group.id, athleteId, userId, !isMember);
@@ -361,6 +394,10 @@ export function CoachView({
   const handleCloneStarterTemplate = async (starterIdx: number) => {
     const starter = STARTER_COACH_TEMPLATES[starterIdx];
     if (!starter) return;
+    if (isDemo || !userId) {
+      setBannerMsg('Demo preview is read-only — sign in to customize templates.');
+      return;
+    }
     try {
       const saved = await upsertPlanTemplate({
         coachId: userId,
@@ -377,6 +414,10 @@ export function CoachView({
   };
 
   const handleApplyTemplate = async (tpl: PlanTemplate) => {
+    if (isDemo || !userId) {
+      setBannerMsg('Demo preview is read-only — sign in to prescribe templates.');
+      return;
+    }
     const athleteIds = resolveTargetAthleteIds(applyTarget);
     if (athleteIds.length === 0) {
       setErrorMsg('Select an athlete or non-empty training group first.');
@@ -413,6 +454,11 @@ export function CoachView({
             {activeAthletes.length} active athlete{activeAthletes.length === 1 ? '' : 's'} ·{' '}
             {groups.length} group{groups.length === 1 ? '' : 's'} · Hybrid coaching portal
           </p>
+          {isDemo && (
+            <p className="text-[11px] font-medium text-[var(--accent)] mt-0.5">
+              Interactive demo roster preview (read-only)
+            </p>
+          )}
         </div>
 
         <button
@@ -570,11 +616,15 @@ export function CoachView({
                         </button>
                         <button
                           type="button"
-                          onClick={() =>
+                          onClick={() => {
+                            if (isDemo || !userId) {
+                              setBannerMsg('Demo preview is read-only.');
+                              return;
+                            }
                             void deletePendingInvite(inv.id).then(() =>
                               setCoachLinks(coachLinks.filter((l) => l.id !== inv.id))
-                            )
-                          }
+                            );
+                          }}
                           className="h-7 w-7 rounded-lg bg-[var(--bg-card)] flex items-center justify-center text-[var(--text-muted)] hover:text-red-400"
                           aria-label="Delete invite"
                         >
@@ -638,6 +688,10 @@ export function CoachView({
                           <button
                             type="button"
                             onClick={async () => {
+                              if (isDemo || !userId) {
+                                setBannerMsg('Demo preview is read-only.');
+                                return;
+                              }
                               const label =
                                 a.athleteName || a.athleteEmail || a.inviteLabel || 'this athlete';
                               if (!window.confirm(`Disconnect ${label} from your coaching roster?`)) {
@@ -706,6 +760,10 @@ export function CoachView({
                     <button
                       type="button"
                       onClick={async () => {
+                        if (isDemo || !userId) {
+                          setBannerMsg('Demo preview is read-only.');
+                          return;
+                        }
                         if (!window.confirm(`Delete training group "${grp.name}"?`)) return;
                         setErrorMsg(null);
                         try {
@@ -982,14 +1040,18 @@ export function CoachView({
                               <Pencil className="h-3.5 w-3.5" />
                             </button>
                           )}
-                          {pw.coachId === userId && inspectedAthleteId && (
+                          {pw.coachId === activeCoachUserId && inspectedAthleteId && (
                             <button
                               type="button"
-                              onClick={() =>
+                              onClick={() => {
+                                if (isDemo || !userId) {
+                                  setBannerMsg('Demo preview is read-only.');
+                                  return;
+                                }
                                 void deletePrescribedWorkout(pw.id, inspectedAthleteId).then(() =>
                                   void refreshCoachWorkspace()
-                                )
-                              }
+                                );
+                              }}
                               className="h-8 w-8 rounded-lg bg-[var(--bg-surface)] flex items-center justify-center text-[var(--text-muted)] hover:text-red-400"
                               aria-label="Delete prescribed workout"
                             >
@@ -1031,7 +1093,11 @@ export function CoachView({
                           />
                           <button
                             type="button"
-                            onClick={() =>
+                            onClick={() => {
+                              if (isDemo || !userId) {
+                                setBannerMsg('Demo preview is read-only.');
+                                return;
+                              }
                               void prescribeWorkoutsToAthletes([
                                 {
                                   ...pw,
@@ -1042,8 +1108,8 @@ export function CoachView({
                               ]).then(() => {
                                 setEditingCommentKey(null);
                                 void refreshCoachWorkspace();
-                              })
-                            }
+                              });
+                            }}
                             className="h-9 px-3 rounded-lg bg-[var(--accent)] text-white font-bold"
                           >
                             Save
@@ -1158,6 +1224,10 @@ export function CoachView({
                   <button
                     type="button"
                     onClick={async () => {
+                      if (isDemo || !userId) {
+                        setBannerMsg('Demo preview is read-only.');
+                        return;
+                      }
                       if (!window.confirm(`Delete template "${tpl.name}"?`)) return;
                       setErrorMsg(null);
                       try {
@@ -1327,6 +1397,12 @@ export function CoachView({
           unit={unit}
           paceProfile={null}
           onSave={async (saved) => {
+            if (isDemo || !userId) {
+              setBannerMsg('Demo preview is read-only — sign in to prescribe runs.');
+              setShowRunModal(false);
+              setEditingCalendarRun(null);
+              return;
+            }
             try {
               if (editingCalendarRun) {
                 await prescribeWorkoutsToAthletes([
@@ -1368,6 +1444,11 @@ export function CoachView({
           targetLabel={getTargetLabel(target)}
           defaultDate={selectedDate}
           onSave={async (payload) => {
+            if (isDemo || !userId) {
+              setBannerMsg('Demo preview is read-only — sign in to prescribe strength days.');
+              setShowStrengthModal(false);
+              return;
+            }
             try {
               const now = new Date().toISOString();
               const rows = targetAthleteIds.map((aid, idx) => ({
@@ -1396,12 +1477,17 @@ export function CoachView({
         />
       )}
 
-      {editingTemplate && (
+      {editingTemplate && activeCoachUserId && (
         <PlanTemplateModal
           initialTemplate={editingTemplate === 'new' ? null : editingTemplate}
-          coachId={userId}
+          coachId={activeCoachUserId}
           unit={unit}
           onSave={async (tpl) => {
+            if (isDemo || !userId) {
+              setBannerMsg('Demo preview is read-only — sign in to save templates.');
+              setEditingTemplate(null);
+              return;
+            }
             const saved = await upsertPlanTemplate(tpl);
             setTemplates((prev) => {
               const exists = prev.some((p) => p.id === saved.id);

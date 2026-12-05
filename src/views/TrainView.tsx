@@ -10,6 +10,8 @@ import {
 } from 'react';
 import {
   ArrowLeftRight,
+  Check,
+  ChevronDown,
   Dumbbell,
   GripVertical,
   Link2,
@@ -46,6 +48,7 @@ import {
 import { computeRunningLegFatigue } from '../engine/strava';
 import { triggerHaptic } from '../lib/audio';
 import { formatRest } from '../lib/format';
+import { isTimedExercise } from '../lib/liftDetail';
 import {
   computeSwipeOffset,
   formatLineupSwipeHint,
@@ -108,6 +111,16 @@ const MODIFIERS: Array<{ id: TrainingModifier; label: string; hint: string }> = 
     label: 'Deload',
     hint: 'Recovery week: 2 sets per lift & -15% working weight across all lifts',
   },
+];
+
+const GYM_POPOVER_OPTIONS: Array<{
+  id: Exclude<GymProfileId, 'custom'>;
+  sub: string;
+}> = [
+  { id: 'commercial', sub: 'Barbells, racks, DBs, cables & machines' },
+  { id: 'school', sub: 'Racks, barbells, trap bar & pull-up bars' },
+  { id: 'home', sub: 'Dumbbells, bench, kettlebells & bands' },
+  { id: 'bodyweight', sub: 'Zero equipment / travel workout' },
 ];
 
 export function TrainView({
@@ -195,7 +208,29 @@ export function TrainView({
   );
   const [detailExRowId, setDetailExRowId] = useState<string | null>(null);
   const [showCustomModal, setShowCustomModal] = useState(false);
+  const [showGymMenu, setShowGymMenu] = useState(false);
+  const gymMenuRef = useRef<HTMLDivElement | null>(null);
   const suppressClickUntilRef = useRef(0);
+
+  useEffect(() => {
+    if (!showGymMenu) return;
+    const handleOutside = (e: MouseEvent | TouchEvent) => {
+      if (gymMenuRef.current && !gymMenuRef.current.contains(e.target as Node)) {
+        setShowGymMenu(false);
+      }
+    };
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowGymMenu(false);
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('touchstart', handleOutside);
+    window.addEventListener('keydown', handleKey);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('touchstart', handleOutside);
+      window.removeEventListener('keydown', handleKey);
+    };
+  }, [showGymMenu]);
 
   const [dragId, setDragId] = useState<string | null>(null);
   const [dragOffsetY, setDragOffsetY] = useState(0);
@@ -745,27 +780,73 @@ export function TrainView({
             </p>
           </div>
 
-          <button
-            onClick={() =>
-              onQuickSwitchGym(
-                settings.activeGymProfile === 'school'
-                  ? 'commercial'
-                  : settings.activeGymProfile === 'commercial'
-                  ? 'home'
-                  : settings.activeGymProfile === 'home'
-                  ? 'bodyweight'
-                  : 'school'
-              )
-            }
-            className="px-2.5 py-1.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[11px] font-semibold flex items-center gap-1.5 shrink-0 active:scale-95 transition"
-            title="Switch Gym Equipment Profile"
-          >
-            <GymProfileIcon
-              profile={settings.activeGymProfile}
-              className="h-3.5 w-3.5 text-[var(--accent)]"
-            />
-            {formatGymProfileLabel(settings.activeGymProfile)}
-          </button>
+          <div ref={gymMenuRef} className="relative shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowGymMenu((prev) => !prev)}
+              aria-expanded={showGymMenu}
+              aria-haspopup="menu"
+              className="px-2.5 py-1.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[11px] font-semibold flex items-center gap-1.5 active:scale-95 transition"
+              title="Switch Gym Equipment Profile"
+            >
+              <GymProfileIcon
+                profile={settings.activeGymProfile}
+                className="h-3.5 w-3.5 text-[var(--accent)]"
+              />
+              <span>{formatGymProfileLabel(settings.activeGymProfile)}</span>
+              <ChevronDown
+                className={`h-3 w-3 text-[var(--text-muted)] transition-transform ${
+                  showGymMenu ? 'rotate-180' : ''
+                }`}
+              />
+            </button>
+
+            {showGymMenu && (
+              <div
+                role="menu"
+                className="absolute right-0 mt-1.5 w-64 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-xl p-1.5 z-30 space-y-0.5"
+              >
+                {GYM_POPOVER_OPTIONS.map((opt) => {
+                  const active = settings.activeGymProfile === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={active}
+                      onClick={() => {
+                        onQuickSwitchGym(opt.id);
+                        setShowGymMenu(false);
+                      }}
+                      className={`w-full text-left px-2.5 py-2 rounded-xl flex items-center justify-between gap-2 transition ${
+                        active
+                          ? 'bg-[var(--accent-soft)] text-[var(--text-primary)]'
+                          : 'hover:bg-[var(--bg-surface)] text-[var(--text-secondary)]'
+                      }`}
+                    >
+                      <div className="flex items-start gap-2 min-w-0">
+                        <GymProfileIcon
+                          profile={opt.id}
+                          className={`h-3.5 w-3.5 mt-0.5 shrink-0 ${
+                            active ? 'text-[var(--accent)]' : 'text-[var(--text-muted)]'
+                          }`}
+                        />
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold truncate">
+                            {formatGymProfileLabel(opt.id)}
+                          </div>
+                          <div className="text-[10px] text-[var(--text-muted)] truncate">
+                            {opt.sub}
+                          </div>
+                        </div>
+                      </div>
+                      {active && <Check className="h-3.5 w-3.5 text-[var(--accent)] shrink-0" />}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         </div>
 
         {/* Day Selector Pills (Split Days + Optional Mobility Routine) */}
@@ -1055,7 +1136,7 @@ export function TrainView({
                   : 'Today’s Lineup (Compounds → Isolations)'}
               </span>
             </h3>
-            <p className="text-[10px] text-[var(--text-muted)] mt-0.5 pl-5 truncate">
+            <p className="text-[10px] text-[var(--text-muted)] mt-0.5 pl-5 leading-snug">
               Tap lift for guide ·{' '}
               {formatLineupSwipeHint(swipeConfig, previewWorkout.exercises.length > 1)}
             </p>
@@ -1322,7 +1403,7 @@ export function TrainView({
                       {def.movementPattern === 'mobility' ? 'mobility' : def.category}
                     </span>
                     <span className="text-[11px] text-[var(--text-muted)] tabular-nums">
-                      {def.movementPattern === 'mobility'
+                      {isTimedExercise(def)
                         ? `${workingSets.length} × ${exRow.targetRepMin}–${exRow.targetRepMax}s · ${formatRest(
                             exRow.restSec
                           )}`
@@ -1336,7 +1417,7 @@ export function TrainView({
                   <div className="text-xs text-[var(--text-secondary)] tabular-nums mt-0.5 flex items-center gap-2">
                     <span className="inline-flex items-center gap-1">
                       <Dumbbell className="h-3 w-3 text-[var(--text-muted)]" />
-                      {def.movementPattern === 'mobility' ? (
+                      {isTimedExercise(def) ? (
                         `Hold: ${firstWorking?.reps ?? exRow.targetRepMin}s per set`
                       ) : (
                         <>
@@ -1388,6 +1469,15 @@ export function TrainView({
             setDetailExRowId(null);
             setSwapModal({ mode: 'swap', targetExRowId: id });
           }}
+          onRemove={
+            previewWorkout.exercises.length > 1
+              ? () => {
+                  const id = detailExRow.id;
+                  setDetailExRowId(null);
+                  executeSwipeAction(id, 'remove');
+                }
+              : undefined
+          }
           onClose={() => setDetailExRowId(null)}
         />
       )}

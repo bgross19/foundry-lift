@@ -117,11 +117,21 @@ export function PlanView({
   const [syncingStrava, setSyncingStrava] = useState(false);
   const [linkingId, setLinkingId] = useState<string | null>(null);
 
+  const todayWeekStart = getWeekStartDateString(todayStr);
   const weekDates = useMemo(
     () => WEEKDAY_LABELS.map((_, idx) => addDaysToDateString(weekStart, idx)),
     [weekStart]
   );
   const weekEnd = weekDates[6];
+  const linkedStravaRunIds = useMemo(
+    () =>
+      new Set(
+        plannedWorkouts
+          .map((p) => p.completedStravaActivityId)
+          .filter((id): id is number => id != null)
+      ),
+    [plannedWorkouts]
+  );
 
   const liftCountByDate = useMemo(() => {
     const map = new Map<string, number>();
@@ -338,6 +348,18 @@ export function PlanView({
             >
               <ChevronRight className="h-4 w-4" />
             </button>
+            {weekStart !== todayWeekStart && (
+              <button
+                type="button"
+                onClick={() => {
+                  setWeekStart(todayWeekStart);
+                  setSelectedDate(todayStr);
+                }}
+                className="h-8 px-2 rounded-lg bg-[var(--accent-soft)] text-[var(--accent)] text-[11px] font-bold"
+              >
+                Today
+              </button>
+            )}
           </div>
           <span className="text-[11px] font-semibold text-[var(--text-secondary)] tabular-nums">
             {formatDistanceMeters(weeklyPlannedMeters, unit)} planned
@@ -691,6 +713,24 @@ export function PlanView({
                           <span>+{actualSummary.elevationLabel}</span>
                         </>
                       )}
+                      {pw.estimatedDistanceMeters != null &&
+                        pw.estimatedDistanceMeters > 0 &&
+                        linkedStravaRun.distanceMeters > 0 && (() => {
+                          const metersPerUnit = unit === 'km' ? 1000 : 1609.344;
+                          const deltaUnits =
+                            (linkedStravaRun.distanceMeters - pw.estimatedDistanceMeters) /
+                            metersPerUnit;
+                          const pct = Math.round(
+                            (linkedStravaRun.distanceMeters / pw.estimatedDistanceMeters) * 100
+                          );
+                          const sign = deltaUnits >= 0.05 ? '+' : deltaUnits <= -0.05 ? '-' : '±';
+                          return (
+                            <span className="px-1.5 py-0.5 rounded bg-[var(--bg-card)]/70 border border-[#FC4C02]/25 text-[10px] font-semibold text-[var(--text-primary)]">
+                              {sign}
+                              {Math.abs(deltaUnits).toFixed(1)} {unit} vs plan ({pct}%)
+                            </span>
+                          );
+                        })()}
                     </div>
                   </div>
                 )}
@@ -760,6 +800,7 @@ export function PlanView({
                             .map((run) => {
                               const runSum = formatStravaActualSummary(run, unit);
                               const runDate = toLocalDateString(new Date(run.startDate));
+                              const alreadyLinked = linkedStravaRunIds.has(run.id);
                               return (
                                 <button
                                   key={run.id}
@@ -776,8 +817,15 @@ export function PlanView({
                                   }}
                                   className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-[var(--bg-card)] flex items-center justify-between gap-2 text-[11px]"
                                 >
-                                  <span className="truncate font-semibold">
-                                    {runDate} · {run.name}
+                                  <span className="truncate font-semibold flex items-center gap-1.5 min-w-0">
+                                    <span className="truncate">
+                                      {runDate} · {run.name}
+                                    </span>
+                                    {alreadyLinked && (
+                                      <span className="px-1.5 py-0.5 rounded bg-[var(--emerald-soft)] text-[var(--emerald)] text-[9px] font-bold uppercase shrink-0">
+                                        Linked
+                                      </span>
+                                    )}
                                   </span>
                                   <span className="text-[var(--text-secondary)] tabular-nums shrink-0">
                                     {runSum.distanceLabel} ({runSum.durationLabel})

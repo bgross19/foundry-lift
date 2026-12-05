@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Minus, Plus, X } from 'lucide-react';
 import { calculatePlates } from '../engine/plates';
 import type { Units } from '../types/workout';
@@ -34,11 +34,31 @@ export function PlateCalculatorModal({
   const [weight, setWeight] = useState(
     initialWeight > 0 ? initialWeight : units === 'kg' ? 60 : 135
   );
+  const [weightInput, setWeightInput] = useState(() =>
+    String(initialWeight > 0 ? initialWeight : units === 'kg' ? 60 : 135)
+  );
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
+
+  const applyWeightVal = (next: number) => {
+    const clamped = Math.max(0, next);
+    setWeight(clamped);
+    setWeightInput(String(clamped));
+  };
 
   const breakdown = calculatePlates(weight, barWeight, units);
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Barbell Plate Calculator"
       className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/70 backdrop-blur-xs p-0 sm:p-4"
       onClick={onClose}
     >
@@ -62,35 +82,54 @@ export function PlateCalculatorModal({
           </button>
         </div>
 
-        {/* Weight Stepper */}
+        {/* Weight Stepper & Direct Entry */}
         <div className="flex items-center justify-between gap-3 rounded-2xl bg-[var(--bg-surface)] p-3 mb-5">
           <button
-            onClick={() => setWeight((w) => Math.max(barWeight, w - step))}
-            className="h-12 w-12 rounded-xl bg-[var(--bg-card)] border border-[var(--border-subtle)] flex items-center justify-center active:scale-95 transition"
+            type="button"
+            onClick={() => applyWeightVal(Math.max(barWeight, weight - step))}
+            className="h-12 w-12 rounded-xl bg-[var(--bg-card)] border border-[var(--border-subtle)] flex items-center justify-center active:scale-95 transition shrink-0"
             aria-label={`Subtract ${step} ${units}`}
           >
             <Minus className="h-5 w-5" />
           </button>
-          <div className="text-center">
-            <div className="text-3xl font-bold tabular-nums">
-              {weight}{' '}
+          <div className="text-center min-w-0 flex-1">
+            <div className="inline-flex items-baseline justify-center gap-1.5">
+              <input
+                type="number"
+                inputMode="decimal"
+                step={step}
+                min={0}
+                value={weightInput}
+                onChange={(e) => {
+                  const raw = e.target.value;
+                  setWeightInput(raw);
+                  const parsed = Number(raw);
+                  if (Number.isFinite(parsed) && parsed >= 0) {
+                    setWeight(parsed);
+                  }
+                }}
+                onBlur={() => setWeightInput(String(weight))}
+                aria-label={`Target barbell weight in ${units}`}
+                className="w-24 text-center text-3xl font-bold tabular-nums bg-transparent border-b border-dashed border-[var(--border-subtle)] focus:border-[var(--accent)] focus:outline-none"
+              />
               <span className="text-base font-medium text-[var(--text-secondary)]">{units}</span>
             </div>
             {breakdown.belowBar ? (
-              <p className="text-xs text-[var(--amber)]">
+              <p className="text-xs text-[var(--amber)] mt-1">
                 Bar alone weighs {barWeight} {units}
               </p>
             ) : (
               breakdown.remainder !== 0 && (
-                <p className="text-xs text-[var(--amber)]">
+                <p className="text-xs text-[var(--amber)] mt-1">
                   Closest loadable: {breakdown.achievedWeight} {units}
                 </p>
               )
             )}
           </div>
           <button
-            onClick={() => setWeight((w) => w + step)}
-            className="h-12 w-12 rounded-xl bg-[var(--bg-card)] border border-[var(--border-subtle)] flex items-center justify-center active:scale-95 transition"
+            type="button"
+            onClick={() => applyWeightVal(weight + step)}
+            className="h-12 w-12 rounded-xl bg-[var(--bg-card)] border border-[var(--border-subtle)] flex items-center justify-center active:scale-95 transition shrink-0"
             aria-label={`Add ${step} ${units}`}
           >
             <Plus className="h-5 w-5" />
@@ -147,7 +186,7 @@ export function PlateCalculatorModal({
           {(units === 'kg' ? [40, 60, 80, 100, 120] : [95, 135, 185, 225, 275, 315]).map((preset) => (
             <button
               key={preset}
-              onClick={() => setWeight(preset)}
+              onClick={() => applyWeightVal(preset)}
               className={`px-3 py-1.5 rounded-lg text-xs font-medium tabular-nums shrink-0 border transition ${
                 weight === preset
                   ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'

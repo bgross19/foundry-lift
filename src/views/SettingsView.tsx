@@ -101,6 +101,9 @@ interface Props {
   onToggleLockScreenNotifications: () => Promise<void>;
   onOpenWhatsNew: () => void;
   onApplyStartingWeights: (baselines: StartingWeightBaselines | null, units?: Units) => void;
+  demoMode?: boolean;
+  onEnterDemoMode?: () => void;
+  onExitDemoMode?: () => void;
 }
 
 type SettingsCategory = 'all' | 'preferences' | 'training' | 'integrations';
@@ -208,6 +211,9 @@ export function SettingsView({
   onToggleLockScreenNotifications,
   onOpenWhatsNew,
   onApplyStartingWeights,
+  demoMode = false,
+  onEnterDemoMode,
+  onExitDemoMode,
 }: Props) {
   const notifPermission = getNotificationPermission();
   const swipeConfig = resolveLineupSwipeConfig(settings);
@@ -604,6 +610,21 @@ export function SettingsView({
               <Sparkles className="h-3.5 w-3.5 text-[var(--accent)]" />
               What&apos;s New (v{LATEST_RELEASE.version})
             </button>
+
+            {(demoMode ? onExitDemoMode : onEnterDemoMode) && (
+              <button
+                type="button"
+                onClick={demoMode ? onExitDemoMode : onEnterDemoMode}
+                className={`w-full h-9 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 ${
+                  demoMode
+                    ? 'border-[var(--accent)] bg-[var(--accent)] text-white'
+                    : 'border-[var(--accent)]/40 bg-[var(--accent-soft)] text-[var(--accent)]'
+                }`}
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                {demoMode ? 'Exit Interactive Demo' : 'Launch Interactive Demo'}
+              </button>
+            )}
 
             <div className="grid grid-cols-2 gap-2.5">
               <a
