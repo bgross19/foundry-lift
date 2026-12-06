@@ -8,46 +8,32 @@ import {
 } from '../exerciseMedia';
 
 describe('exercise pose illustrations', () => {
-  it('covers all mobility exercises and at least 72 catalog movements with valid metadata', () => {
-    const byCatalogId = new Map(EXERCISES.map((ex) => [ex.id, ex]));
-    const mobilityExercises = EXERCISES.filter(
-      (ex) => ex.movementPattern === 'mobility'
-    );
+  it('provides a pose illustration entry for every exercise in the catalog', () => {
+    expect(EXERCISES.length).toBeGreaterThanOrEqual(109);
+    expect(ALL_EXERCISE_POSE_MEDIA.length).toBeGreaterThanOrEqual(EXERCISES.length);
 
-    expect(mobilityExercises.length).toBeGreaterThanOrEqual(10);
-    expect(ALL_EXERCISE_POSE_MEDIA.length).toBeGreaterThanOrEqual(72);
-
-    for (const ex of mobilityExercises) {
+    for (const ex of EXERCISES) {
       const media = getExercisePoseMedia(ex.id, true);
       expect(media).not.toBeNull();
-    }
-
-    for (const item of ALL_EXERCISE_POSE_MEDIA) {
-      expect(byCatalogId.has(item.id)).toBe(true);
-      const media = getExercisePoseMedia(item.id, true);
-      expect(media).not.toBeNull();
-      expect(media?.src).toContain(`exercises/${item.id}.jpg`);
+      expect(media?.src).toContain(`exercises/${ex.id}.jpg`);
       expect(media?.alt.length).toBeGreaterThan(5);
       expect(media?.caption.length).toBeGreaterThan(5);
     }
   });
 
-  it('matches alternating male/female parity for every non-mobility illustration', () => {
+  it('alternates male and female figures across all non-mobility exercises', () => {
     const nonMobility = EXERCISES.filter((ex) => ex.movementPattern !== 'mobility');
-    const nonMobilityIndex = new Map(nonMobility.map((ex, idx) => [ex.id, idx]));
+    const byId = new Map(ALL_EXERCISE_POSE_MEDIA.map((entry) => [entry.id, entry]));
 
-    const coveredNonMobility = ALL_EXERCISE_POSE_MEDIA.filter((entry) =>
-      nonMobilityIndex.has(entry.id)
-    );
-    expect(coveredNonMobility.length).toBeGreaterThanOrEqual(62);
-
-    for (const entry of coveredNonMobility) {
-      const idx = nonMobilityIndex.get(entry.id)!;
-      expect(entry.figure).toBe(idx % 2 === 0 ? 'male' : 'female');
-    }
+    expect(nonMobility.length).toBeGreaterThanOrEqual(99);
+    nonMobility.forEach((ex, index) => {
+      const entry = byId.get(ex.id);
+      expect(entry).toBeDefined();
+      expect(entry?.figure).toBe(index % 2 === 0 ? 'male' : 'female');
+    });
   });
 
-  it('stores compact non-empty JPEG assets on disk for every registered pose', async () => {
+  it('stores compact non-empty JPEG assets on disk for every exercise pose', async () => {
     const nodeFs = 'node:fs';
     const fs = (await import(/* @vite-ignore */ nodeFs)) as {
       existsSync(fileUrl: URL): boolean;

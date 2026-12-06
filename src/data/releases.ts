@@ -10,6 +10,15 @@ export interface ReleaseNote {
  */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '2.20.1',
+    date: '2026-12-06',
+    title: 'Complete Form Illustrations for All 109 Exercises',
+    highlights: [
+      'Added the remaining 37 minimalist blank-face pose diagrams (cable pulls, curls, core/pallof work, neck flexion, and full bodyweight catalog) so every exercise in Foundry now includes a visual form reference.',
+      'All 99 non-mobility diagrams follow strict alternating male and female figure styling and continue respecting your Settings toggle and on-demand device cache.',
+    ],
+  },
+  {
     version: '2.20.0',
     date: '2026-12-05',
     title: '72 Alternating Exercise Form Illustrations & Device Cache Toggle',
