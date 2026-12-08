@@ -1,21 +1,30 @@
 import { buildExerciseMap, getAllExercises } from '../data/exercises';
-import { MOBILITY_DAY_DEF, MOBILITY_DAY_KEY, SPLITS } from '../data/splits';
+import { MOBILITY_DAY_DEF, MOBILITY_DAY_KEY, MUSCLE_LABELS, SPLITS } from '../data/splits';
 import type {
   EquipmentMap,
   ExerciseDef,
   ExercisePreference,
+  MuscleFreshness,
   MuscleGroup,
   SplitDayDef,
   SplitId,
   SplitSlot,
+  StravaRunSummary,
   UserSettings,
   Workout,
   WorkoutExercise,
   WorkoutSet,
 } from '../types/workout';
+import { calculateMuscleFreshness, getLeastReadyMuscles } from './freshness';
 import { generateWarmupSets, suggestExerciseTargets } from './progression';
 
 const LOWER_MUSCLES: MuscleGroup[] = ['quads', 'hamstrings', 'glutes', 'calves'];
+const ALL_MUSCLE_KEYS = Object.keys(MUSCLE_LABELS) as MuscleGroup[];
+const MOBILITY_INDIRECT_COUPLING: Partial<Record<MuscleGroup, MuscleGroup[]>> = {
+  biceps: ['chest', 'shoulders', 'back'],
+  triceps: ['shoulders', 'back'],
+  neck: ['back', 'shoulders', 'chest'],
+};
 const HIGH_DOMS_EXERCISES = new Set([
   'bb_conventional_dl',
   'nordic_curl',
@@ -138,6 +147,154 @@ function buildCustomSlots(customMuscles: MuscleGroup[], count: number): SplitSlo
   return slots;
 }
 
+function rotateList<T>(items: T[], offset: number): T[] {
+  if (items.length <= 1 || offset === 0) return items;
+  const shift = ((offset % items.length) + items.length) % items.length;
+  return [...items.slice(shift), ...items.slice(0, shift)];
+}
+
+function buildEffectiveMobilityDeficit(
+  freshness: Record<MuscleGroup, MuscleFreshness>
+): Record<MuscleGroup, number> {
+  const deficit = {} as Record<MuscleGroup, number>;
+  for (const m of ALL_MUSCLE_KEYS) {
+    deficit[m] = Math.max(0, 100 - (freshness[m]?.freshnessPct ?? 100));
+  }
+  for (const [src, targets] of Object.entries(MOBILITY_INDIRECT_COUPLING) as Array<
+    [MuscleGroup, MuscleGroup[]]
+  >) {
+    const srcDeficit = Math.max(0, 100 - (freshness[src]?.freshnessPct ?? 100));
+    if (srcDeficit <= 0) continue;
+    for (const target of targets) {
+      deficit[target] = Math.min(100, (deficit[target] ?? 0) + 0.35 * srcDeficit);
+    }
+  }
+  return deficit;
+}
+
+function scoreMobilityRecovery(
+  def: ExerciseDef,
+  effectiveDeficit: Record<MuscleGroup, number>
+): number {
+  const primaryDeficits = def.primaryMuscles.map((m) => effectiveDeficit[m] ?? 0);
+  const secondaryDeficits = def.secondaryMuscles.map((m) => effectiveDeficit[m] ?? 0);
+  const maxPrimary = primaryDeficits.length > 0 ? Math.max(...primaryDeficits) : 0;
+  const avgPrimary =
+    primaryDeficits.length > 0
+      ? primaryDeficits.reduce((sum, v) => sum + v, 0) / primaryDeficits.length
+      : 0;
+  const maxSecondary = secondaryDeficits.length > 0 ? Math.max(...secondaryDeficits) : 0;
+  return maxPrimary * 1.0 + avgPrimary * 0.5 + maxSecondary * 0.35;
+}
+
+function selectMobilityDrills(params: {
+  mobilityPool: ExerciseDef[];
+  freshness: Record<MuscleGroup, MuscleFreshness>;
+  hasFatigue: boolean;
+  preferences: Record<string, ExercisePreference>;
+  variationSeed: number;
+}): ExerciseDef[] {
+  const { mobilityPool, freshness, hasFatigue, preferences, variationSeed } = params;
+  const count = Math.min(mobilityPool.length, 6);
+  if (count === 0) return [];
+
+  if (!hasFatigue) {
+    const pinned = mobilityPool.filter((ex) => Boolean(preferences[ex.id]?.pinned));
+    const unpinned = rotateList(
+      mobilityPool.filter((ex) => !preferences[ex.id]?.pinned),
+      variationSeed
+    );
+    return [...pinned, ...unpinned].slice(0, count);
+  }
+
+  const effectiveDeficit = buildEffectiveMobilityDeficit(freshness);
+  const catalogIndex = new Map(mobilityPool.map((ex, idx) => [ex.id, idx]));
+  const scored = mobilityPool.map((ex) => ({
+    ex,
+    pinned: Boolean(preferences[ex.id]?.pinned),
+    score: scoreMobilityRecovery(ex, effectiveDeficit),
+    idx: catalogIndex.get(ex.id) ?? 0,
+  }));
+
+  const sortByRecovery = (a: (typeof scored)[number], b: (typeof scored)[number]) => {
+    if (Math.abs(b.score - a.score) > 0.001) return b.score - a.score;
+    return a.idx - b.idx;
+  };
+
+  const pinned = scored.filter((item) => item.pinned).sort(sortByRecovery);
+  const targetedRaw = scored
+    .filter((item) => !item.pinned && item.score > 0)
+    .sort(sortByRecovery);
+  const generalRaw = scored.filter((item) => !item.pinned && item.score <= 0);
+
+  // When shuffling, rotate within near-tied recovery bands (<= 15 pts) and general fillers
+  // while keeping strongly fatigued-muscle drills ahead of rested-muscle drills.
+  let targeted = targetedRaw;
+  if (variationSeed > 0 && targetedRaw.length > 1) {
+    const rotatedBands: typeof targetedRaw = [];
+    let bandStart = 0;
+    while (bandStart < targetedRaw.length) {
+      let bandEnd = bandStart + 1;
+      while (
+        bandEnd < targetedRaw.length &&
+        targetedRaw[bandStart].score - targetedRaw[bandEnd].score <= 15
+      ) {
+        bandEnd++;
+      }
+      const band = targetedRaw.slice(bandStart, bandEnd);
+      rotatedBands.push(...rotateList(band, variationSeed));
+      bandStart = bandEnd;
+    }
+    targeted = rotatedBands;
+  }
+
+  const general = rotateList(generalRaw, variationSeed);
+  return [...pinned, ...targeted, ...general].slice(0, count).map((item) => item.ex);
+}
+
+function buildMobilityRecoveryNote(
+  def: ExerciseDef,
+  freshness: Record<MuscleGroup, MuscleFreshness>
+): string {
+  const drillMuscles = Array.from(new Set([...def.primaryMuscles, ...def.secondaryMuscles]));
+  const directFatigued = drillMuscles
+    .filter((m) => (freshness[m]?.freshnessPct ?? 100) < 100)
+    .sort(
+      (a, b) =>
+        (freshness[a]?.freshnessPct ?? 100) - (freshness[b]?.freshnessPct ?? 100)
+    );
+
+  if (directFatigued.length > 0) {
+    const label = directFatigued
+      .slice(0, 2)
+      .map((m) => `${MUSCLE_LABELS[m]} (${freshness[m].freshnessPct}%)`)
+      .join(' & ');
+    return `Targets ${label} · Hold 45–60s`;
+  }
+
+  const drillMuscleSet = new Set(drillMuscles);
+  const coupledFatigued = (
+    Object.entries(MOBILITY_INDIRECT_COUPLING) as Array<[MuscleGroup, MuscleGroup[]]>
+  )
+    .filter(
+      ([src, targets]) =>
+        (freshness[src]?.freshnessPct ?? 100) < 100 &&
+        targets.some((t) => drillMuscleSet.has(t))
+    )
+    .map(([src]) => src)
+    .sort(
+      (a, b) =>
+        (freshness[a]?.freshnessPct ?? 100) - (freshness[b]?.freshnessPct ?? 100)
+    );
+
+  if (coupledFatigued.length > 0) {
+    const top = coupledFatigued[0];
+    return `Eases ${MUSCLE_LABELS[top]} (${freshness[top].freshnessPct}%) tension · Hold 45–60s`;
+  }
+
+  return 'Hold 45–60s · slow nasal breathing';
+}
+
 /**
  * Generates a structured lifting or mobility session for the active split, day, and gym equipment.
  */
@@ -150,6 +307,9 @@ export function generateWorkout(params: {
   preferences: Record<string, ExercisePreference>;
   customExercises?: ExerciseDef[];
   variationSeed?: number;
+  muscleFreshness?: Record<MuscleGroup, MuscleFreshness>;
+  stravaRuns?: StravaRunSummary[];
+  nowMs?: number;
 }): Workout {
   const {
     splitId,
@@ -160,6 +320,9 @@ export function generateWorkout(params: {
     preferences,
     customExercises = [],
     variationSeed = 0,
+    muscleFreshness,
+    stravaRuns = [],
+    nowMs,
   } = params;
 
   const allExercises = getAllExercises(customExercises);
@@ -173,8 +336,19 @@ export function generateWorkout(params: {
         isExerciseAvailable(ex, settings.equipment) &&
         !preferences[ex.id]?.excluded
     );
+    const freshness =
+      muscleFreshness ??
+      calculateMuscleFreshness(
+        completedWorkouts,
+        nowMs ?? Date.now(),
+        customExercises,
+        stravaRuns
+      );
+    const leastReady = getLeastReadyMuscles(freshness, ALL_MUSCLE_KEYS.length);
+    const hasFatigue = leastReady.length > 0;
+
     let ordered: ExerciseDef[] = [];
-    if (repeatLast) {
+    if (repeatLast && !hasFatigue) {
       const lastMobility = [...completedWorkouts]
         .filter((w) => w.completedAt && w.dayKey === MOBILITY_DAY_KEY)
         .sort((a, b) => new Date(b.completedAt!).getTime() - new Date(a.completedAt!).getTime())[0];
@@ -192,10 +366,13 @@ export function generateWorkout(params: {
       }
     }
     if (ordered.length === 0) {
-      const count = Math.min(mobilityPool.length, 7);
-      for (let i = 0; i < count; i++) {
-        ordered.push(mobilityPool[(i + variationSeed) % mobilityPool.length]);
-      }
+      ordered = selectMobilityDrills({
+        mobilityPool,
+        freshness,
+        hasFatigue,
+        preferences,
+        variationSeed,
+      });
     }
     const now = new Date().toISOString();
     const workoutExercises: WorkoutExercise[] = ordered.map((def, idx) => ({
@@ -207,7 +384,7 @@ export function generateWorkout(params: {
       targetRepMax: 60,
       restSec: 20,
       effortRating: null,
-      progressionNote: 'Hold 45–60s · slow nasal breathing',
+      progressionNote: buildMobilityRecoveryNote(def, freshness),
       progressionBadge: 'hold',
       updatedAt: now,
       sets: [0, 1].map((setIdx) => ({

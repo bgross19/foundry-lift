@@ -32,7 +32,11 @@ import {
   MUSCLE_LABELS,
   SPLITS,
 } from '../data/splits';
-import { calculateMuscleFreshness, recommendNextDay } from '../engine/freshness';
+import {
+  calculateMuscleFreshness,
+  getLeastReadyMuscles,
+  recommendNextDay,
+} from '../engine/freshness';
 import {
   buildWorkoutExercise,
   generateWorkout,
@@ -327,6 +331,11 @@ export function TrainView({
     [completedWorkouts, customExercises, stravaRuns]
   );
 
+  const leastReadyMuscles = useMemo(
+    () => getLeastReadyMuscles(freshness, 6),
+    [freshness]
+  );
+
   const visibleModifiers = settings.runnerFeaturesEnabled
     ? MODIFIERS
     : MODIFIERS.filter((m) => m.id !== 'pre_long_run');
@@ -359,6 +368,8 @@ export function TrainView({
       preferences,
       customExercises,
       variationSeed,
+      muscleFreshness: freshness,
+      stravaRuns,
     });
   }, [
     settings.activeSplit,
@@ -369,6 +380,8 @@ export function TrainView({
     preferences,
     customExercises,
     variationSeed,
+    freshness,
+    stravaRuns,
   ]);
 
   const previewWorkout = editedPreview ?? generatedWorkout;
@@ -386,6 +399,7 @@ export function TrainView({
     [completedWorkouts, activeDay.key, settings.activeSplit]
   );
   const isRepeatingLast =
+    !(isMobilityDay && leastReadyMuscles.length > 0) &&
     (settings.defaultLineupMode ?? 'shuffle') === 'repeat' &&
     variationSeed === 0 &&
     !editedPreview &&
@@ -782,7 +796,11 @@ export function TrainView({
   };
 
   const targetMuscles =
-    settings.activeSplit === 'custom' ? customMuscles : activeDay.targetMuscles;
+    isMobilityDay && leastReadyMuscles.length > 0
+      ? leastReadyMuscles.map((m) => m.muscle)
+      : settings.activeSplit === 'custom'
+      ? customMuscles
+      : activeDay.targetMuscles;
   const detailExRow = detailExRowId
     ? previewWorkout.exercises.find((e) => e.id === detailExRowId) ?? null
     : null;
@@ -908,6 +926,28 @@ export function TrainView({
             {MOBILITY_DAY_DEF.shortLabel}
           </button>
         </div>
+
+        {/* Mobility Least-Ready Recovery Banner */}
+        {isMobilityDay && (
+          <div className="mt-3 pt-3 border-t border-[var(--border-subtle)] text-[11px] text-[var(--text-secondary)]">
+            {leastReadyMuscles.length > 0 ? (
+              <span>
+                <span className="font-semibold text-[var(--emerald)]">Least-Ready Focus:</span>{' '}
+                Prioritizing drills for your most fatigued muscles —{' '}
+                {leastReadyMuscles
+                  .slice(0, 4)
+                  .map((m) => `${MUSCLE_LABELS[m.muscle]} (${m.freshnessPct}%)`)
+                  .join(', ')}
+                .
+              </span>
+            ) : (
+              <span>
+                <span className="font-semibold text-[var(--emerald)]">Balanced Recovery:</span>{' '}
+                All muscles are 100% recovered — showing a balanced full-body mobility flow.
+              </span>
+            )}
+          </div>
+        )}
 
         {/* Hybrid Race Taper Banner */}
         {settings.runnerFeaturesEnabled &&
@@ -1046,9 +1086,17 @@ export function TrainView({
         {/* Target Muscle Readiness (Bars vs Visual Body Map) */}
         <div className="mt-3 pt-3 border-t border-[var(--border-subtle)]">
           <div className="flex items-center justify-between text-[11px] text-[var(--text-secondary)] mb-2">
-            <span>Target Muscle Readiness</span>
+            <span>
+              {isMobilityDay
+                ? leastReadyMuscles.length > 0
+                  ? 'Recovery Focus · Least Ready'
+                  : 'Full-Body Mobility Readiness'
+                : 'Target Muscle Readiness'}
+            </span>
             <div className="flex items-center gap-2">
-              <span>{previewWorkout.exercises.length} lifts</span>
+              <span>
+                {previewWorkout.exercises.length} {isMobilityDay ? 'drills' : 'lifts'}
+              </span>
               <div className="flex rounded-lg bg-[var(--bg-surface)] p-0.5 text-[10px] font-semibold">
                 <button
                   onClick={() => setReadinessView('bars')}

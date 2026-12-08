@@ -5,6 +5,7 @@ import type { StravaRunSummary, Workout } from '../../types/workout';
 import {
   calculateMuscleFreshness,
   computeConsistencyStats,
+  getLeastReadyMuscles,
   recommendNextDay,
 } from '../freshness';
 
@@ -305,5 +306,35 @@ describe('freshness & split rotation', () => {
     expect(stats.totalLifts).toBe(3);
     expect(stats.totalRuns).toBe(4);
     expect(stats.totalMobility).toBe(2);
+  });
+
+  it('ranks least-ready muscles ascending by freshnessPct and includes Strava run leg fatigue', () => {
+    const rested = calculateMuscleFreshness([], now);
+    expect(getLeastReadyMuscles(rested, 4)).toEqual([]);
+
+    const recentRun: StravaRunSummary = {
+      id: 9001,
+      name: 'Tempo 10K',
+      sportType: 'Run',
+      startDate: new Date(now - 3 * 60 * 60 * 1000).toISOString(),
+      distanceMeters: 10000,
+      movingTimeSec: 2700,
+      elapsedTimeSec: 2750,
+      elevationGainMeters: 45,
+      sufferScore: 110,
+      averageHeartrate: 165,
+      workoutType: null,
+    };
+
+    const withFatigue = calculateMuscleFreshness([recentLegsWorkout], now, [], [recentRun]);
+    const leastReady = getLeastReadyMuscles(withFatigue, 4);
+    expect(leastReady).toHaveLength(4);
+    for (let i = 1; i < leastReady.length; i++) {
+      expect(leastReady[i].freshnessPct).toBeGreaterThanOrEqual(
+        leastReady[i - 1].freshnessPct
+      );
+    }
+    expect(leastReady.every((m) => m.freshnessPct < 100)).toBe(true);
+    expect(leastReady.some((m) => m.muscle === 'quads')).toBe(true);
   });
 });

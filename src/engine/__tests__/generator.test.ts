@@ -499,4 +499,170 @@ describe('workout generator', () => {
       expect(workingCount).toBe(def.category === 'isolation' ? 3 : 4);
     }
   });
+
+  it('targets least-ready muscles dynamically for Stretching & Mobility based on recent workouts and runs', () => {
+    const fixedNow = Date.parse('2026-12-08T16:00:00Z');
+    const twoHoursAgo = new Date(fixedNow - 2 * 3600_000).toISOString();
+
+    const makeCompletedSession = (
+      id: string,
+      dayKey: string,
+      exerciseSets: Array<{ exerciseId: string; setCount: number }>
+    ) => ({
+      id,
+      splitId: 'ppl' as const,
+      dayKey,
+      title: dayKey,
+      gymProfile: 'school' as const,
+      startedAt: twoHoursAgo,
+      completedAt: twoHoursAgo,
+      durationSec: 2400,
+      totalVolume: 5000,
+      notes: '',
+      cooldownCompleted: false,
+      updatedAt: twoHoursAgo,
+      exercises: exerciseSets.map((item, idx) => ({
+        id: `${id}-ex-${idx}`,
+        exerciseId: item.exerciseId,
+        orderIndex: idx,
+        supersetGroup: null,
+        targetRepMin: 8,
+        targetRepMax: 12,
+        restSec: 90,
+        effortRating: 'hard' as const,
+        updatedAt: twoHoursAgo,
+        sets: Array.from({ length: item.setCount }, (_, sIdx) => ({
+          id: `${id}-s-${idx}-${sIdx}`,
+          setIndex: sIdx,
+          isWarmup: false,
+          weight: 100,
+          reps: 8,
+          completed: true,
+          isPr: false,
+          completedAt: twoHoursAgo,
+          updatedAt: twoHoursAgo,
+        })),
+      })),
+    });
+
+    // 1. Heavy lower-body session + Strava run focuses mobility on all 6 lower-body drills
+    const legsWorkout = makeCompletedSession('w-legs-fatigue', 'legs', [
+      { exerciseId: 'bb_back_squat', setCount: 4 },
+      { exerciseId: 'bb_rdl', setCount: 3 },
+      { exerciseId: 'standing_bb_calf_raise', setCount: 3 },
+    ]);
+    const recentRun = {
+      id: 7701,
+      name: 'Threshold 8K',
+      sportType: 'Run',
+      startDate: twoHoursAgo,
+      distanceMeters: 8000,
+      movingTimeSec: 2100,
+      elapsedTimeSec: 2120,
+      elevationGainMeters: 40,
+      sufferScore: 105,
+      averageHeartrate: 168,
+      workoutType: null,
+    };
+    const lowerMobility = generateWorkout({
+      splitId: 'ppl',
+      dayKey: MOBILITY_DAY_KEY,
+      settings: DEFAULT_SETTINGS,
+      completedWorkouts: [legsWorkout],
+      preferences: {},
+      stravaRuns: [recentRun],
+      nowMs: fixedNow,
+    });
+    expect(lowerMobility.exercises).toHaveLength(6);
+    const lowerIds = lowerMobility.exercises.map((e) => e.exerciseId);
+    expect(lowerIds).toEqual(
+      expect.arrayContaining([
+        'mob_90_90_hip',
+        'mob_worlds_greatest',
+        'mob_couch_stretch',
+        'mob_hamstring_floss',
+        'mob_pigeon_pose',
+        'mob_ankle_wall_mob',
+      ])
+    );
+    expect(lowerMobility.exercises[0].progressionNote).toMatch(/Targets .*%/);
+
+    // 2. Heavy push/upper session ranks upper-body drills ahead of lower-body drills
+    const pushWorkout = makeCompletedSession('w-push-fatigue', 'push', [
+      { exerciseId: 'bb_bench_press', setCount: 4 },
+      { exerciseId: 'bb_ohp', setCount: 3 },
+      { exerciseId: 'band_tricep_pushdown', setCount: 3 },
+    ]);
+    const upperMobility = generateWorkout({
+      splitId: 'ppl',
+      dayKey: MOBILITY_DAY_KEY,
+      settings: DEFAULT_SETTINGS,
+      completedWorkouts: [pushWorkout],
+      preferences: {},
+      nowMs: fixedNow,
+    });
+    const upperTop4 = upperMobility.exercises.slice(0, 4).map((e) => e.exerciseId);
+    expect(upperTop4).toEqual(
+      expect.arrayContaining([
+        'mob_doorway_pec_stretch',
+        'mob_thoracic_open_book',
+        'mob_dead_hang_decompress',
+        'mob_cat_cow_child',
+      ])
+    );
+
+    // 3. Repeat mode still adapts dynamically when muscles are fatigued
+    const previousLowerMobility = makeCompletedSession('w-prev-mob', MOBILITY_DAY_KEY, [
+      { exerciseId: 'mob_90_90_hip', setCount: 2 },
+      { exerciseId: 'mob_couch_stretch', setCount: 2 },
+    ]);
+    const repeatAdaptive = generateWorkout({
+      splitId: 'ppl',
+      dayKey: MOBILITY_DAY_KEY,
+      settings: { ...DEFAULT_SETTINGS, defaultLineupMode: 'repeat' },
+      completedWorkouts: [previousLowerMobility, pushWorkout],
+      preferences: {},
+      nowMs: fixedNow,
+    });
+    expect(
+      repeatAdaptive.exercises.some((e) => e.exerciseId === 'mob_doorway_pec_stretch')
+    ).toBe(true);
+
+    // 4. Pinned mobility drill stays included and shuffle keeps fatigued drills prioritized
+    const withPin = generateWorkout({
+      splitId: 'ppl',
+      dayKey: MOBILITY_DAY_KEY,
+      settings: DEFAULT_SETTINGS,
+      completedWorkouts: [pushWorkout],
+      preferences: {
+        mob_ankle_wall_mob: {
+          exerciseId: 'mob_ankle_wall_mob',
+          pinned: true,
+          excluded: false,
+          personalNote: '',
+          updatedAt: twoHoursAgo,
+        },
+      },
+      variationSeed: 1,
+      nowMs: fixedNow,
+    });
+    expect(withPin.exercises[0].exerciseId).toBe('mob_ankle_wall_mob');
+    expect(
+      withPin.exercises.some((e) => e.exerciseId === 'mob_doorway_pec_stretch')
+    ).toBe(true);
+
+    // 5. Rested state uses balanced hold guidance
+    const restedMobility = generateWorkout({
+      splitId: 'ppl',
+      dayKey: MOBILITY_DAY_KEY,
+      settings: DEFAULT_SETTINGS,
+      completedWorkouts: [],
+      preferences: {},
+      nowMs: fixedNow,
+    });
+    expect(restedMobility.exercises).toHaveLength(6);
+    expect(restedMobility.exercises[0].progressionNote).toBe(
+      'Hold 45–60s · slow nasal breathing'
+    );
+  });
 });
