@@ -144,6 +144,37 @@ export function calculateMuscleFreshness(
 }
 
 /**
+ * Returns the user's least-ready (most fatigued) muscles sorted ascending by freshnessPct.
+ * Excludes muscles currently at 100% readiness.
+ */
+export function getLeastReadyMuscles(
+  freshness: Record<MuscleGroup, MuscleFreshness>,
+  limit: number = 4
+): MuscleFreshness[] {
+  if (limit <= 0) return [];
+  const orderIdx = new Map(ALL_MUSCLES.map((m, idx) => [m, idx]));
+  return ALL_MUSCLES.map((m) => freshness[m])
+    .filter((f): f is MuscleFreshness => Boolean(f) && f.freshnessPct < 100)
+    .sort((a, b) => {
+      if (a.freshnessPct !== b.freshnessPct) {
+        return a.freshnessPct - b.freshnessPct;
+      }
+      if (a.weeklyWorkingSets !== b.weeklyWorkingSets) {
+        return b.weeklyWorkingSets - a.weeklyWorkingSets;
+      }
+      const rawA = a.lastTrainedAt ? new Date(a.lastTrainedAt).getTime() : 0;
+      const rawB = b.lastTrainedAt ? new Date(b.lastTrainedAt).getTime() : 0;
+      const aTime = Number.isFinite(rawA) ? rawA : 0;
+      const bTime = Number.isFinite(rawB) ? rawB : 0;
+      if (aTime !== bTime) {
+        return bTime - aTime;
+      }
+      return (orderIdx.get(a.muscle) ?? 0) - (orderIdx.get(b.muscle) ?? 0);
+    })
+    .slice(0, limit);
+}
+
+/**
  * Recommends the next training day in a split based on rotation & muscle freshness.
  */
 export function recommendNextDay(

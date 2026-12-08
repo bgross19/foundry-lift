@@ -10,6 +10,15 @@ export interface ReleaseNote {
  */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '2.21.0',
+    date: '2026-12-08',
+    title: 'Readiness-Targeted Mobility Workouts (Least Ready Focus)',
+    highlights: [
+      'Stretching & Mobility sessions now score and rank drills against your least-ready muscle groups based on recent lifting fatigue and Strava runs, labeling each stretch with the muscles and recovery % it targets.',
+      'Train View now displays a Least-Ready Focus banner alongside an ordered Recovery Focus readiness breakdown and body map whenever muscles are fatigued.',
+    ],
+  },
+  {
     version: '2.20.1',
     date: '2026-12-06',
     title: 'Complete Form Illustrations for All 109 Exercises',
