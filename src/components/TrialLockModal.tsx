@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
 import { CheckCircle2, Cloud, Download, Lock, Sparkles, X } from 'lucide-react';
 import { COPYRIGHT_NOTICE } from '../data/legal';
+import { signInWithGoogle } from '../lib/googleAuth';
 import { getSupabaseClient } from '../lib/supabase';
+import { GoogleSignInButton } from './GoogleSignInButton';
 
 interface Props {
   locked: boolean;
@@ -24,6 +26,7 @@ export function TrialLockModal({
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
+  const [googleBusy, setGoogleBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [noticeMsg, setNoticeMsg] = useState<string | null>(null);
 
@@ -80,6 +83,18 @@ export function TrialLockModal({
       setErrorMsg(err instanceof Error ? err.message : 'Authentication failed');
     } finally {
       setBusy(false);
+    }
+  };
+
+  const handleGoogleSignIn = async () => {
+    setGoogleBusy(true);
+    setErrorMsg(null);
+    setNoticeMsg(null);
+    try {
+      await signInWithGoogle();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Google sign-in failed');
+      setGoogleBusy(false);
     }
   };
 
@@ -171,6 +186,23 @@ export function TrialLockModal({
           </button>
         </div>
 
+        {authMode !== 'reset' && (
+          <>
+            <GoogleSignInButton
+              label={authMode === 'signup' ? 'Continue with Google' : 'Sign in with Google'}
+              disabled={busy || googleBusy}
+              busy={googleBusy}
+              onClick={handleGoogleSignIn}
+            />
+            <div className="relative flex items-center justify-center py-0.5">
+              <div className="border-t border-[var(--border-subtle)] w-full" />
+              <span className="px-2.5 text-[10px] font-semibold uppercase tracking-wider bg-[var(--bg-card)] text-[var(--text-muted)]">
+                or with email
+              </span>
+            </div>
+          </>
+        )}
+
         <form onSubmit={handleSubmit} className="space-y-2.5">
           <input
             type="email"
@@ -197,7 +229,7 @@ export function TrialLockModal({
 
           <button
             type="submit"
-            disabled={busy}
+            disabled={busy || googleBusy}
             className="w-full h-11 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white font-bold text-sm flex items-center justify-center gap-1.5 disabled:opacity-60"
           >
             <Cloud className="h-4 w-4" />

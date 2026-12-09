@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { COPYRIGHT_NOTICE } from '../data/legal';
 import { formatGymProfileLabel, SPLITS } from '../data/splits';
+import { signInWithGoogle } from '../lib/googleAuth';
 import { getSupabaseClient } from '../lib/supabase';
 import { isSupabaseConfigured } from '../lib/supabaseConfig';
 import type {
@@ -18,6 +19,7 @@ import type {
   StartingWeightBaselines,
   Units,
 } from '../types/workout';
+import { GoogleSignInButton } from './GoogleSignInButton';
 import { getGymProfileIcon } from './GymProfileIcon';
 import { StartingWeightEstimatorForm } from './StartingWeightEstimatorForm';
 
@@ -90,6 +92,7 @@ export function OnboardingModal({
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [authBusy, setAuthBusy] = useState(false);
+  const [googleBusy, setGoogleBusy] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [authNotice, setAuthNotice] = useState<string | null>(null);
   const [resetMode, setResetMode] = useState(false);
@@ -171,6 +174,28 @@ export function OnboardingModal({
       setAuthError(err instanceof Error ? err.message : 'Sign-in failed');
     } finally {
       setAuthBusy(false);
+    }
+  };
+
+  const handleGoogleAuth = async (withOnboardingChoices: boolean) => {
+    setGoogleBusy(true);
+    setAuthError(null);
+    setAuthNotice(null);
+    try {
+      await signInWithGoogle(
+        withOnboardingChoices
+          ? {
+              gymProfile: gym,
+              splitId: split,
+              startingWeights: chosenBaselines,
+              units: chosenUnits,
+              runnerEnabled,
+            }
+          : undefined
+      );
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : 'Google sign-in failed');
+      setGoogleBusy(false);
     }
   };
 
@@ -516,6 +541,20 @@ export function OnboardingModal({
                   </div>
                 ) : (
                   <>
+                    <GoogleSignInButton
+                      label="Continue with Google"
+                      disabled={authBusy || googleBusy}
+                      busy={googleBusy}
+                      onClick={() => handleGoogleAuth(true)}
+                    />
+
+                    <div className="relative flex items-center justify-center py-0.5">
+                      <div className="border-t border-[var(--border-subtle)] w-full" />
+                      <span className="px-2.5 text-[10px] font-semibold uppercase tracking-wider bg-[var(--bg-card)] text-[var(--text-muted)]">
+                        or continue with email
+                      </span>
+                    </div>
+
                     <form onSubmit={handleCreateAccount} className="space-y-2.5">
                       <div className="text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
                         Create Free Account
@@ -540,7 +579,7 @@ export function OnboardingModal({
                       {authError && <p className="text-xs text-red-400">{authError}</p>}
                       <button
                         type="submit"
-                        disabled={authBusy}
+                        disabled={authBusy || googleBusy}
                         className="w-full h-11 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white font-bold text-sm disabled:opacity-60"
                       >
                         {authBusy ? 'Creating Account...' : 'Create Free Account & Start'}
@@ -621,6 +660,23 @@ export function OnboardingModal({
               </p>
             </div>
 
+            {!resetMode && (
+              <>
+                <GoogleSignInButton
+                  label="Sign in with Google"
+                  disabled={authBusy || googleBusy}
+                  busy={googleBusy}
+                  onClick={() => handleGoogleAuth(false)}
+                />
+                <div className="relative flex items-center justify-center py-0.5">
+                  <div className="border-t border-[var(--border-subtle)] w-full" />
+                  <span className="px-2.5 text-[10px] font-semibold uppercase tracking-wider bg-[var(--bg-card)] text-[var(--text-muted)]">
+                    or with email
+                  </span>
+                </div>
+              </>
+            )}
+
             <input
               type="email"
               required
@@ -646,7 +702,7 @@ export function OnboardingModal({
 
             <button
               type="submit"
-              disabled={authBusy}
+              disabled={authBusy || googleBusy}
               className="w-full h-11 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white font-bold text-sm disabled:opacity-60"
             >
               {authBusy

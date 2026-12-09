@@ -31,6 +31,11 @@ import { fetchCoachLinks } from './lib/coachClient';
 import { buildInvestorDemoDataset, type DemoCoachData } from './lib/demoData';
 import { downloadFile } from './lib/format';
 import {
+  applyPendingOnboardingToSettings,
+  consumePendingOnboarding,
+  handleNativeOAuthCallbackUrl,
+} from './lib/googleAuth';
+import {
   connectIntervalsApiKey,
   disconnectIntervals,
   fetchIntervalsStatus,
@@ -411,14 +416,25 @@ export function App() {
       try {
         if (pull) {
           const merged = await pullAndMergeCloud(uid);
-          setSettings(merged.settings);
+          let effectiveSettings = merged.settings;
+          const pendingOnboarding = consumePendingOnboarding();
+          if (pendingOnboarding && merged.workouts.length === 0) {
+            effectiveSettings = applyPendingOnboardingToSettings(
+              merged.settings,
+              pendingOnboarding
+            );
+            saveSettings(effectiveSettings);
+            enqueueSyncOp({ type: 'upsert_settings', payload: effectiveSettings });
+            await flushSyncQueue(uid);
+          }
+          setSettings(effectiveSettings);
           setWorkouts(merged.workouts);
           setPreferences(merged.preferences);
           setCustomExercises(merged.customExercises);
           setPlannedWorkouts(merged.plannedWorkouts);
-          refreshStravaData(uid, merged.settings.runnerFeaturesEnabled);
+          refreshStravaData(uid, effectiveSettings.runnerFeaturesEnabled);
           void loadAthleteCoachLinks(uid);
-          if (merged.settings.runnerFeaturesEnabled) {
+          if (effectiveSettings.runnerFeaturesEnabled) {
             void refreshIntervalsData(uid);
           }
         } else {
@@ -485,6 +501,12 @@ export function App() {
 
     return () => sub.subscription.unsubscribe();
   }, [runSync, resetLocalReactState]);
+
+  useEffect(() => {
+    return registerNativeDeepLinkHandler((incomingUrl) => {
+      void handleNativeOAuthCallbackUrl(incomingUrl);
+    });
+  }, []);
 
   useEffect(() => {
     if (!authReady || userId || demoMode || !isSupabaseConfigured || showOnboarding) return;

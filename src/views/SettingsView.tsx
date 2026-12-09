@@ -33,8 +33,10 @@ import {
   SPLITS,
 } from '../data/splits';
 import { acceptCoachInvite, revokeCoachLink } from '../lib/coachClient';
+import { GoogleSignInButton } from '../components/GoogleSignInButton';
 import { clearCachedExerciseImages } from '../lib/exerciseMedia';
 import { downloadFile, workoutsToCsv } from '../lib/format';
+import { signInWithGoogle } from '../lib/googleAuth';
 import { LINEUP_SWIPE_OPTIONS, resolveLineupSwipeConfig } from '../lib/lineupSwipe';
 import {
   getNotificationPermission,
@@ -238,6 +240,7 @@ export function SettingsView({
   const [newPassword, setNewPassword] = useState('');
   const [authMessage, setAuthMessage] = useState<string | null>(null);
   const [authBusy, setAuthBusy] = useState(false);
+  const [googleBusy, setGoogleBusy] = useState(false);
   const [stravaBusy, setStravaBusy] = useState(false);
   const [stravaErr, setStravaErr] = useState<string | null>(null);
   const [editingCustomEx, setEditingCustomEx] = useState<ExerciseDef | null | 'new'>(null);
@@ -376,6 +379,17 @@ export function SettingsView({
       setAuthMessage(err instanceof Error ? err.message : 'Authentication failed');
     } finally {
       setAuthBusy(false);
+    }
+  };
+
+  const handleGoogleSignIn = async () => {
+    setGoogleBusy(true);
+    setAuthMessage(null);
+    try {
+      await signInWithGoogle();
+    } catch (err) {
+      setAuthMessage(err instanceof Error ? err.message : 'Google sign-in failed');
+      setGoogleBusy(false);
     }
   };
 
@@ -1990,6 +2004,22 @@ export function SettingsView({
                     Create Account
                   </button>
                 </div>
+                {authMode !== 'reset' && (
+                  <>
+                    <GoogleSignInButton
+                      label={authMode === 'signup' ? 'Continue with Google' : 'Sign in with Google'}
+                      disabled={authBusy || googleBusy}
+                      busy={googleBusy}
+                      onClick={handleGoogleSignIn}
+                    />
+                    <div className="relative flex items-center justify-center py-0.5">
+                      <div className="border-t border-[var(--border-subtle)] w-full" />
+                      <span className="px-2.5 text-[10px] font-semibold uppercase tracking-wider bg-[var(--bg-card)] text-[var(--text-muted)]">
+                        or with email
+                      </span>
+                    </div>
+                  </>
+                )}
                 <input
                   type="email"
                   required
@@ -2012,7 +2042,7 @@ export function SettingsView({
                 {authMessage && <p className="text-xs text-[var(--amber)]">{authMessage}</p>}
                 <button
                   type="submit"
-                  disabled={authBusy}
+                  disabled={authBusy || googleBusy}
                   className="w-full h-10 rounded-xl bg-[var(--accent)] text-white text-xs font-bold disabled:opacity-60"
                 >
                   {authBusy
