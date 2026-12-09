@@ -34,10 +34,11 @@ describe('legal notices & Cloudflare Pages hosting config', () => {
     expect(termsHtml).toContain('State of Indiana');
   });
 
-  it('provides valid Cloudflare Pages _headers, _redirects, and portable SW notification URLs', async () => {
+  it('provides valid Cloudflare Workers Static Assets _headers, no conflicting _redirects, and portable SW notification URLs', async () => {
     const nodeFs = 'node:fs';
     const fs = (await import(/* @vite-ignore */ nodeFs)) as {
       readFileSync(fileUrl: URL, encoding: 'utf8'): string;
+      existsSync(fileUrl: URL): boolean;
     };
 
     const headers = fs.readFileSync(
@@ -47,14 +48,9 @@ describe('legal notices & Cloudflare Pages hosting config', () => {
     expect(headers).toContain('X-Content-Type-Options: nosniff');
     expect(headers).toContain('/sw.js');
 
-    const redirects = fs.readFileSync(
-      new URL('../../../public/_redirects', import.meta.url),
-      'utf8'
-    );
-    expect(redirects).toContain('/privacy /privacy.html 200');
-    expect(redirects).toContain('/terms /terms.html 200');
-    expect(redirects).toContain('/support /support.html 200');
-    expect(redirects).toContain('/* /index.html 200');
+    expect(
+      fs.existsSync(new URL('../../../public/_redirects', import.meta.url))
+    ).toBe(false);
 
     const swNotif = fs.readFileSync(
       new URL('../../../public/sw-notifications.js', import.meta.url),

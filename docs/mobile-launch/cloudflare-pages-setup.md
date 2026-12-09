@@ -24,7 +24,7 @@ Moving web hosting from GitHub Pages to **Cloudflare Workers Static Assets / Pag
 1. In Cloudflare Pages -> **Custom domains**, attach your Bebop Solutions LLC / Foundry domain (e.g., `foundrylift.com` or `app.foundrylift.com`).
 2. Included files in `public/`:
    - `public/_headers` configures security headers and immutable caching for `/assets/*` while keeping `/sw.js`, `/sw-notifications.js`, and `/manifest.webmanifest` always revalidated.
-   - `public/_redirects` cleanly serves `/privacy` -> `/privacy.html`, `/terms` -> `/terms.html`, `/support` -> `/support.html`, and SPA routes cleanly.
+   - `wrangler.jsonc` (`"not_found_handling": "single-page-application"` with default HTML handling) natively serves `/privacy` -> `privacy.html`, `/terms` -> `terms.html`, `/support` -> `support.html`, and SPA routes without a `public/_redirects` file (which triggers Wrangler loop error `100324`).
 
 ---
 
