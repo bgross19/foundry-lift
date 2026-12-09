@@ -2,7 +2,8 @@
 self.addEventListener('notificationclick', (event) => {
   const action = event.action || '';
   const data = event.notification.data || {};
-  const targetUrl = data.url || '/foundry-lift/';
+  const targetUrl =
+    data.url || (self.registration && self.registration.scope) || './';
 
   if (action === 'add_30s' || action === 'skip_rest') {
     if (action === 'skip_rest') {

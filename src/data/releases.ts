@@ -10,6 +10,15 @@ export interface ReleaseNote {
  */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '2.22.0',
+    date: '2026-12-09',
+    title: 'Bebop Solutions LLC Legal Updates & Cloudflare Pages Hosting',
+    highlights: [
+      'Updated Privacy Policy, Terms of Service, Help & Support, HTML metadata, and in-app footers with Bebop Solutions LLC ownership and copyright notices.',
+      'Added Cloudflare Pages root-path build support (build:pages, _headers, _redirects) and portable PWA notification URLs alongside a commercial deployment checklist.',
+    ],
+  },
+  {
     version: '2.21.1',
     date: '2026-12-09',
     title: 'Smarter Weight Progression When Exceeding Rep Caps',
