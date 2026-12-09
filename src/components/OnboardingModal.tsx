@@ -8,6 +8,7 @@ import {
   Footprints,
   Sparkles,
 } from 'lucide-react';
+import { COPYRIGHT_NOTICE } from '../data/legal';
 import { formatGymProfileLabel, SPLITS } from '../data/splits';
 import { getSupabaseClient } from '../lib/supabase';
 import { isSupabaseConfigured } from '../lib/supabaseConfig';
@@ -278,6 +279,9 @@ export function OnboardingModal({
                 Support
               </a>
             </div>
+            <p className="text-[10px] text-center text-[var(--text-muted)]">
+              {COPYRIGHT_NOTICE}
+            </p>
           </div>
         )}
 

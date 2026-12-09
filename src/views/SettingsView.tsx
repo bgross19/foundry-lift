@@ -24,6 +24,7 @@ import {
   Watch,
 } from 'lucide-react';
 import { LATEST_RELEASE } from '../data/releases';
+import { COPYRIGHT_NOTICE } from '../data/legal';
 import { getEffectiveRunUnit } from '../engine/runningZones';
 import {
   EQUIPMENT_LABELS,
@@ -657,6 +658,9 @@ export function SettingsView({
                 <span>Support</span>
               </a>
             </div>
+            <p className="text-[11px] text-center text-[var(--text-muted)] pt-1">
+              {COPYRIGHT_NOTICE}
+            </p>
           </SettingsCard>
 
           <SettingsCard

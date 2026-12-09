@@ -9,6 +9,14 @@ const NATIVE_ACTIVE_ID = 4101;
 const NATIVE_REST_DONE_ID = 4102;
 let nativeNotifPermission: NotificationPermission = 'granted';
 
+function getAppBaseUrl(): string {
+  const raw =
+    (typeof import.meta !== 'undefined' &&
+      (import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL) ||
+    '/';
+  return raw.endsWith('/') ? raw : `${raw}/`;
+}
+
 export interface NotificationActionItem {
   action: string;
   title: string;
@@ -180,15 +188,16 @@ export async function showActiveWorkoutNotification(
   const reg = await getSwRegistration();
   if (!reg) return;
 
+  const baseUrl = getAppBaseUrl();
   const options = {
     body: payload.body,
     tag: payload.tag,
     renotify: payload.renotify,
     silent: payload.silent,
     requireInteraction: payload.requireInteraction,
-    icon: '/foundry-lift/icon-192.png',
-    badge: '/foundry-lift/icon-192.png',
-    data: { url: '/foundry-lift/' },
+    icon: `${baseUrl}icon-192.png`,
+    badge: `${baseUrl}icon-192.png`,
+    data: { url: baseUrl },
     actions: payload.actions,
   } as NotificationOptions;
 
@@ -226,15 +235,16 @@ export async function showRestCompleteNotification(
   const reg = await getSwRegistration();
   if (!reg) return;
 
+  const baseUrl = getAppBaseUrl();
   const options = {
     body,
     tag: REST_COMPLETE_TAG,
     renotify: true,
     silent: false,
     vibrate: [180, 90, 180, 90, 260],
-    icon: '/foundry-lift/icon-192.png',
-    badge: '/foundry-lift/icon-192.png',
-    data: { url: '/foundry-lift/' },
+    icon: `${baseUrl}icon-192.png`,
+    badge: `${baseUrl}icon-192.png`,
+    data: { url: baseUrl },
     actions: [{ action: 'open', title: 'Open Workout' }],
   } as NotificationOptions;
 
@@ -290,14 +300,15 @@ export async function sendTestLockScreenNotification(): Promise<void> {
   if (getNotificationPermission() !== 'granted') return;
   const reg = await getSwRegistration();
   if (!reg) return;
+  const baseUrl = getAppBaseUrl();
   const options = {
     body: 'Rest timers and next-set targets will appear on your lock screen during workouts.',
     tag: ACTIVE_WORKOUT_TAG,
     renotify: true,
     silent: false,
-    icon: '/foundry-lift/icon-192.png',
-    badge: '/foundry-lift/icon-192.png',
-    data: { url: '/foundry-lift/' },
+    icon: `${baseUrl}icon-192.png`,
+    badge: `${baseUrl}icon-192.png`,
+    data: { url: baseUrl },
     actions: [
       { action: 'add_30s', title: '+30s' },
       { action: 'open', title: 'Open Foundry' },

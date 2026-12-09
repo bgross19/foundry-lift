@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { CheckCircle2, Cloud, Download, Lock, Sparkles, X } from 'lucide-react';
+import { COPYRIGHT_NOTICE } from '../data/legal';
 import { getSupabaseClient } from '../lib/supabase';
 
 interface Props {
@@ -245,6 +246,9 @@ export function TrialLockModal({
             </a>
           </div>
         </div>
+        <p className="text-[10px] text-center text-[var(--text-muted)]">
+          {COPYRIGHT_NOTICE}
+        </p>
       </div>
     </div>
   );

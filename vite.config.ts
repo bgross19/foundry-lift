@@ -4,9 +4,19 @@ import tailwindcss from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
 const isCapacitorBuild = process.env.CAPACITOR_BUILD === 'true';
+const isCloudflarePages = process.env.CF_PAGES === '1';
+const rawBasePath =
+  process.env.VITE_BASE_PATH ??
+  (isCapacitorBuild ? './' : isCloudflarePages ? '/' : '/foundry-lift/');
+const normalizedBase =
+  rawBasePath === './'
+    ? './'
+    : rawBasePath.endsWith('/')
+    ? rawBasePath
+    : `${rawBasePath}/`;
 
 export default defineConfig({
-  base: isCapacitorBuild ? './' : '/foundry-lift/',
+  base: normalizedBase,
   plugins: [
     react(),
     tailwindcss(),
@@ -29,8 +39,8 @@ export default defineConfig({
         background_color: '#F4F6FA',
         display: 'standalone',
         orientation: 'portrait',
-        start_url: '/foundry-lift/',
-        scope: '/foundry-lift/',
+        start_url: normalizedBase,
+        scope: normalizedBase,
         icons: [
           {
             src: 'icon-192.png',
