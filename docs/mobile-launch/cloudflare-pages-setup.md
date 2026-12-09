@@ -1,6 +1,8 @@
-# Cloudflare Pages Deployment Guide — Foundry (Bebop Solutions LLC)
+# Cloudflare Hosting & Deployment Guide — Foundry (Bebop Solutions LLC)
 
-Moving web hosting from GitHub Pages to **Cloudflare Pages** complies with commercial SaaS terms, provides unlimited static bandwidth on the free tier, and serves Foundry from your root domain (`/`).
+> **Workers Static Assets (Active):** Root [`wrangler.jsonc`](../../wrangler.jsonc) is configured for **Cloudflare Workers Static Assets** (`https://foundry-lift.bgross19.workers.dev` plus any custom domain) using `npm run build:pages` + `npx wrangler deploy`.
+
+Moving web hosting from GitHub Pages to **Cloudflare Workers Static Assets / Pages** complies with commercial SaaS terms, provides unlimited static bandwidth on the free tier, and serves Foundry from your root domain (`/`).
 
 ---
 

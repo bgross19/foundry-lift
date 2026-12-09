@@ -10,6 +10,15 @@ export interface ReleaseNote {
  */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '2.22.1',
+    date: '2026-12-09',
+    title: 'Cloudflare Workers Static Assets Deployment Config',
+    highlights: [
+      'Added root wrangler.jsonc configured for Cloudflare Workers Static Assets with SPA fallback and observability tracing.',
+      'Enabled automatic root-path resolution under WORKERS_CI builds alongside Cloudflare Pages and Capacitor targets.',
+    ],
+  },
+  {
     version: '2.22.0',
     date: '2026-12-09',
     title: 'Bebop Solutions LLC Legal Updates & Cloudflare Pages Hosting',

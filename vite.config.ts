@@ -4,10 +4,11 @@ import tailwindcss from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
 const isCapacitorBuild = process.env.CAPACITOR_BUILD === 'true';
-const isCloudflarePages = process.env.CF_PAGES === '1';
+const isCloudflareHosting =
+  process.env.CF_PAGES === '1' || process.env.WORKERS_CI === '1';
 const rawBasePath =
   process.env.VITE_BASE_PATH ??
-  (isCapacitorBuild ? './' : isCloudflarePages ? '/' : '/foundry-lift/');
+  (isCapacitorBuild ? './' : isCloudflareHosting ? '/' : '/foundry-lift/');
 const normalizedBase =
   rawBasePath === './'
     ? './'
