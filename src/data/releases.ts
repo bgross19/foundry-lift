@@ -10,6 +10,15 @@ export interface ReleaseNote {
  */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '2.23.0',
+    date: '2026-12-09',
+    title: 'Foundrylift.com Product Showcase & App Subdomain',
+    highlights: [
+      'Launched a dedicated product showcase site on foundrylift.com matching Foundry’s light/dark design system with an interactive Train/Plan/Progress preview, exercise gallery, and App Store / Google Play coming-soon badges.',
+      'Added a Cloudflare Worker router serving the marketing landing page at foundrylift.com and the full offline-first Web App PWA cleanly at app.foundrylift.com.',
+    ],
+  },
+  {
     version: '2.22.3',
     date: '2026-12-09',
     title: 'Connect foundrylift.com Custom Domain',

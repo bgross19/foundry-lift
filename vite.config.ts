@@ -59,6 +59,7 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
+        globIgnores: ['landing.html'],
         cleanupOutdatedCaches: true,
         importScripts: ['sw-notifications.js'],
         runtimeCaching: [

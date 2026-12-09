@@ -1,6 +1,9 @@
 # Cloudflare Hosting & Deployment Guide — Foundry (Bebop Solutions LLC)
 
-> **Workers Static Assets (Active):** Root [`wrangler.jsonc`](../../wrangler.jsonc) serves **Cloudflare Workers Static Assets** at the live primary domain `https://foundrylift.com` (`www.foundrylift.com` 301-redirects to apex; `https://foundry-lift.bgross19.workers.dev` remains active as the `workers.dev` route) using `npm run build:pages` + `npx wrangler deploy`.
+> **Workers Static Assets (Active):** Root [`wrangler.jsonc`](../../wrangler.jsonc) + [`worker/index.ts`](../../worker/index.ts) serve **Cloudflare Workers Static Assets** across two custom domains:
+> - **`https://foundrylift.com/`** — Product showcase landing page (`public/landing.html`) plus clean `/privacy`, `/terms`, and `/support` pages.
+> - **`https://app.foundrylift.com/`** — The full Foundry React PWA (`index.html`, `sw.js`, `manifest.webmanifest`).
+> - `www.foundrylift.com` 301-redirects to `https://foundrylift.com/`.
 
 Moving web hosting from GitHub Pages to **Cloudflare Workers Static Assets / Pages** complies with commercial SaaS terms, provides unlimited static bandwidth on the free tier, and serves Foundry from your root domain (`/`).
 
@@ -21,20 +24,21 @@ Moving web hosting from GitHub Pages to **Cloudflare Workers Static Assets / Pag
 ---
 
 ## 2. Custom Domain, Email Routing & Clean Legal URLs
-1. `foundrylift.com` is declared directly in `wrangler.jsonc` under `routes` (`"custom_domain": true`) and bound to the `foundry-lift` Worker (`www.foundrylift.com` 301-redirects to `https://foundrylift.com`), while `support@foundrylift.com` is routed via Cloudflare Email Routing.
-2. Included files in `public/`:
+1. Both `foundrylift.com` (marketing showcase) and `app.foundrylift.com` (live React PWA) are declared in `wrangler.jsonc` under `routes` (`"custom_domain": true`) and bound to the `foundry-lift` Worker (`www.foundrylift.com` 301-redirects to `https://foundrylift.com`), while `support@foundrylift.com` is routed via Cloudflare Email Routing.
+2. Included files in `public/` & `worker/`:
+   - `worker/index.ts` serves `landing.html` at `https://foundrylift.com/` (`200 OK`) and passes `https://app.foundrylift.com/` straight to the React PWA, forwarding `/app` or `/?demo=1` / OAuth callbacks on apex to `https://app.foundrylift.com/`.
    - `public/_headers` configures security headers and immutable caching for `/assets/*` while keeping `/sw.js`, `/sw-notifications.js`, and `/manifest.webmanifest` always revalidated.
    - `wrangler.jsonc` (`"not_found_handling": "single-page-application"` with default HTML handling) natively serves `/privacy` -> `privacy.html`, `/terms` -> `terms.html`, `/support` -> `support.html`, and SPA routes without a `public/_redirects` file (which triggers Wrangler loop error `100324`).
 
 ---
 
 ## 3. Update OAuth Redirects After Connecting Domain
-Once `foundrylift.com` is active:
+Once `foundrylift.com` & `app.foundrylift.com` are active:
 1. **Supabase Dashboard -> Authentication -> URL Configuration**:
-   - Update **Site URL** to `https://foundrylift.com/`.
-   - Add `https://foundrylift.com/**` (and `https://foundry-lift.bgross19.workers.dev/**` if desired) to **Redirect URLs**.
+   - Update **Site URL** to `https://app.foundrylift.com/`.
+   - Add `https://app.foundrylift.com/**` (and optionally `https://foundrylift.com/**`) to **Redirect URLs**.
 2. **Strava API Application Settings (`strava.com/settings/api`)**:
-   - Update **Authorization Callback Domain** to `foundrylift.com`.
+   - Update **Authorization Callback Domain** to `app.foundrylift.com`.
 
 ---
 
