@@ -10,6 +10,15 @@ export interface ReleaseNote {
  */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '2.22.2',
+    date: '2026-12-09',
+    title: 'Fix Cloudflare Workers Static Assets Redirect Routing',
+    highlights: [
+      'Removed public/_redirects whose HTML rewrite rules conflicted with Cloudflare Workers Static Assets and triggered deploy error 100324.',
+      'Rely on wrangler.jsonc single-page-application fallback and default clean HTML handling to serve /privacy, /terms, /support, and SPA routes.',
+    ],
+  },
+  {
     version: '2.22.1',
     date: '2026-12-09',
     title: 'Cloudflare Workers Static Assets Deployment Config',
