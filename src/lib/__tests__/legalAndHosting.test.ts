@@ -4,21 +4,22 @@ import {
   COPYRIGHT_NOTICE,
   SUPPORT_EMAIL,
 } from '../../data/legal';
+import { handleRequest } from '../../../worker/index';
 
-describe('legal notices & Cloudflare Pages hosting config', () => {
+describe('legal notices & Cloudflare hosting config', () => {
   it('defines Bebop Solutions LLC legal constants cleanly', () => {
     expect(COMPANY_LEGAL_NAME).toBe('Bebop Solutions LLC');
     expect(COPYRIGHT_NOTICE).toContain('Bebop Solutions LLC');
     expect(SUPPORT_EMAIL).toBe('support@foundrylift.com');
   });
 
-  it('includes Bebop Solutions LLC attribution in all standalone legal and support pages', async () => {
+  it('includes Bebop Solutions LLC attribution in all standalone legal, support, and landing pages', async () => {
     const nodeFs = 'node:fs';
     const fs = (await import(/* @vite-ignore */ nodeFs)) as {
       readFileSync(fileUrl: URL, encoding: 'utf8'): string;
     };
 
-    for (const file of ['privacy.html', 'terms.html', 'support.html']) {
+    for (const file of ['privacy.html', 'terms.html', 'support.html', 'landing.html']) {
       const html = fs.readFileSync(
         new URL(`../../../public/${file}`, import.meta.url),
         'utf8'
@@ -26,6 +27,14 @@ describe('legal notices & Cloudflare Pages hosting config', () => {
       expect(html).toContain('Bebop Solutions LLC');
       expect(html).toContain('support@foundrylift.com');
     }
+
+    const landingHtml = fs.readFileSync(
+      new URL('../../../public/landing.html', import.meta.url),
+      'utf8'
+    );
+    expect(landingHtml).toContain('https://app.foundrylift.com/');
+    expect(landingHtml).toContain('App Store');
+    expect(landingHtml).toContain('Google Play');
 
     const termsHtml = fs.readFileSync(
       new URL('../../../public/terms.html', import.meta.url),
@@ -63,9 +72,43 @@ describe('legal notices & Cloudflare Pages hosting config', () => {
       'utf8'
     );
     expect(wranglerConfig).toContain('"name": "foundry-lift"');
+    expect(wranglerConfig).toContain('"main": "worker/index.ts"');
     expect(wranglerConfig).toContain('"pattern": "foundrylift.com"');
+    expect(wranglerConfig).toContain('"pattern": "app.foundrylift.com"');
     expect(wranglerConfig).toContain('"custom_domain": true');
+    expect(wranglerConfig).toContain('"binding": "ASSETS"');
     expect(wranglerConfig).toContain('"directory": "./dist"');
     expect(wranglerConfig).toContain('"not_found_handling": "single-page-application"');
+  });
+
+  it('routes apex foundrylift.com to landing.html and app.foundrylift.com to the PWA', async () => {
+    const fetchedPaths: string[] = [];
+    const mockAssets = {
+      async fetch(req: Request | string) {
+        const u = new URL(typeof req === 'string' ? req : req.url);
+        fetchedPaths.push(`${u.hostname}${u.pathname}`);
+        return new Response(`served:${u.pathname}`, { status: 200 });
+      },
+    };
+
+    const apexRes = await handleRequest(new Request('https://foundrylift.com/'), mockAssets);
+    expect(apexRes.status).toBe(200);
+    expect(await apexRes.text()).toBe('served:/landing');
+
+    const dupLanding = await handleRequest(new Request('https://foundrylift.com/landing'), mockAssets);
+    expect(dupLanding.status).toBe(301);
+    expect(dupLanding.headers.get('location')).toBe('https://foundrylift.com/');
+
+    const appAlias = await handleRequest(new Request('https://foundrylift.com/app'), mockAssets);
+    expect(appAlias.status).toBe(302);
+    expect(appAlias.headers.get('location')).toBe('https://app.foundrylift.com/');
+
+    const demoRedirect = await handleRequest(new Request('https://foundrylift.com/?demo=1'), mockAssets);
+    expect(demoRedirect.status).toBe(302);
+    expect(demoRedirect.headers.get('location')).toBe('https://app.foundrylift.com/?demo=1');
+
+    const pwaRes = await handleRequest(new Request('https://app.foundrylift.com/'), mockAssets);
+    expect(pwaRes.status).toBe(200);
+    expect(await pwaRes.text()).toBe('served:/');
   });
 });
