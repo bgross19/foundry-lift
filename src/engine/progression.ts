@@ -245,7 +245,12 @@ export function suggestExerciseTargets(
 
   const allSetsHitTop = sets.every((s) => s.reps >= targetRepMax);
   const minRepsHit = Math.min(...sets.map((s) => s.reps));
-  const avgReps = Math.round(sets.reduce((sum, s) => sum + s.reps, 0) / sets.length);
+  const maxRepsHit = Math.max(...sets.map((s) => s.reps));
+  const totalReps = sets.reduce((sum, s) => sum + s.reps, 0);
+  const avgReps = Math.round(totalReps / sets.length);
+  const exceededRepCeiling =
+    (allSetsHitTop && sets.some((s) => s.reps > targetRepMax)) ||
+    (totalReps > sets.length * targetRepMax && minRepsHit >= targetRepMin);
   const unitShort = settings.units === 'kg' ? 'kg' : 'lb';
   const weightTag =
     exercise.loadType === 'bodyweight_plus'
@@ -264,18 +269,7 @@ export function suggestExerciseTargets(
 
   let baseSuggestion: TargetSuggestion;
 
-  if (last.effortRating === 'hard' && !allSetsHitTop) {
-    baseSuggestion = {
-      suggestedWeight: dbCap ? Math.min(workingWeight, dbCap) : workingWeight,
-      suggestedReps: Math.max(targetRepMin, Math.min(targetRepMax, minRepsHit)),
-      targetRepMin,
-      targetRepMax,
-      restSec,
-      progressionNote: 'Last felt hard — hold weight & own clean reps',
-      progressionBadge: 'hold',
-      lastSessionSummary: lastSummary,
-    };
-  } else if (allSetsHitTop && last.effortRating !== 'hard') {
+  if (exceededRepCeiling || (allSetsHitTop && last.effortRating !== 'hard')) {
     const bump =
       last.effortRating === 'easy' && exercise.loadType === 'barbell' ? step * 2 : step;
     const rawNextWeight = workingWeight + bump;
@@ -295,20 +289,40 @@ export function suggestExerciseTargets(
     } else {
       const cappedWeight = dbCap !== null ? Math.min(rawNextWeight, dbCap) : rawNextWeight;
       const actualBump = cappedWeight - workingWeight;
+      const progressionNote =
+        exceededRepCeiling && last.effortRating === 'hard'
+          ? exercise.loadType === 'bodyweight_plus' && workingWeight === 0
+            ? `Exceeded ${targetRepMax} BW reps (${maxRepsHit}) → add +${actualBump} ${settings.units}`
+            : `Exceeded ${targetRepMax}-rep cap (${maxRepsHit} reps) → +${actualBump} ${settings.units}`
+          : exercise.loadType === 'bodyweight_plus' && workingWeight === 0
+          ? `Hit ${targetRepMax} BW reps → add +${actualBump} ${settings.units}`
+          : `Hit ${targetRepMax} reps across sets → +${actualBump} ${settings.units}`;
       baseSuggestion = {
         suggestedWeight: cappedWeight,
         suggestedReps: targetRepMin,
         targetRepMin,
         targetRepMax,
         restSec,
-        progressionNote:
-          exercise.loadType === 'bodyweight_plus' && workingWeight === 0
-            ? `Hit ${targetRepMax} BW reps → add +${actualBump} ${settings.units}`
-            : `Hit ${targetRepMax} reps across sets → +${actualBump} ${settings.units}`,
+        progressionNote,
         progressionBadge: 'up_weight',
         lastSessionSummary: lastSummary,
       };
     }
+  } else if (last.effortRating === 'hard') {
+    baseSuggestion = {
+      suggestedWeight: dbCap ? Math.min(workingWeight, dbCap) : workingWeight,
+      suggestedReps: allSetsHitTop
+        ? targetRepMax
+        : Math.max(targetRepMin, Math.min(targetRepMax, minRepsHit)),
+      targetRepMin,
+      targetRepMax,
+      restSec,
+      progressionNote: allSetsHitTop
+        ? `Hit ${targetRepMax} reps (felt hard) — own cleanly before bumping`
+        : 'Last felt hard — hold weight & own clean reps',
+      progressionBadge: 'hold',
+      lastSessionSummary: lastSummary,
+    };
   } else if (last.effortRating === 'easy' && (workingWeight > 0 || exercise.loadType === 'bodyweight_plus')) {
     const rawNextWeight = workingWeight + step;
     if (dbCap !== null && workingWeight >= dbCap) {

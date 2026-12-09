@@ -10,6 +10,15 @@ export interface ReleaseNote {
  */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '2.21.1',
+    date: '2026-12-09',
+    title: 'Smarter Weight Progression When Exceeding Rep Caps',
+    highlights: [
+      'Manually pushing beyond your recommended rep ceiling now earns a weight bump on the next session even if you rate the set effort Hard.',
+      'Sessions that hit the exact rep ceiling while feeling Hard now hold cleanly at the top rep target instead of suggesting extra reps.',
+    ],
+  },
+  {
     version: '2.21.0',
     date: '2026-12-08',
     title: 'Readiness-Targeted Mobility Workouts (Least Ready Focus)',
