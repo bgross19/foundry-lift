@@ -16,6 +16,7 @@ export function getSupabaseClient(): SupabaseClient | null {
 
     client = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
       auth: {
+        flowType: 'pkce',
         persistSession: true,
         autoRefreshToken: true,
         detectSessionInUrl: !isStravaCallback,

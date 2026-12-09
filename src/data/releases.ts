@@ -10,6 +10,15 @@ export interface ReleaseNote {
  */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '2.24.0',
+    date: '2026-12-09',
+    title: 'Sign In with Google',
+    highlights: [
+      'Added one-tap Continue with Google (PKCE OAuth) across Welcome onboarding, the 3-day trial unlock screen, and Settings -> Cloud Sync.',
+      'Onboarding equipment, split, running toggle, and starting weight choices are automatically preserved and synced after Google sign-in on web and Capacitor native builds.',
+    ],
+  },
+  {
     version: '2.23.0',
     date: '2026-12-09',
     title: 'Foundrylift.com Product Showcase & App Subdomain',
