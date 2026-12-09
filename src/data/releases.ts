@@ -10,6 +10,15 @@ export interface ReleaseNote {
  */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '2.22.3',
+    date: '2026-12-09',
+    title: 'Connect foundrylift.com Custom Domain',
+    highlights: [
+      'Bound foundrylift.com as a Cloudflare Workers Custom Domain in wrangler.jsonc with a 301 redirect from www.foundrylift.com to apex.',
+      'Enabled Cloudflare Email Routing on foundrylift.com so support@foundrylift.com forwards automatically.',
+    ],
+  },
+  {
     version: '2.22.2',
     date: '2026-12-09',
     title: 'Fix Cloudflare Workers Static Assets Redirect Routing',

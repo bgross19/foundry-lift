@@ -1,6 +1,6 @@
 # Cloudflare Hosting & Deployment Guide — Foundry (Bebop Solutions LLC)
 
-> **Workers Static Assets (Active):** Root [`wrangler.jsonc`](../../wrangler.jsonc) is configured for **Cloudflare Workers Static Assets** (`https://foundry-lift.bgross19.workers.dev` plus any custom domain) using `npm run build:pages` + `npx wrangler deploy`.
+> **Workers Static Assets (Active):** Root [`wrangler.jsonc`](../../wrangler.jsonc) serves **Cloudflare Workers Static Assets** at the live primary domain `https://foundrylift.com` (`www.foundrylift.com` 301-redirects to apex; `https://foundry-lift.bgross19.workers.dev` remains active as the `workers.dev` route) using `npm run build:pages` + `npx wrangler deploy`.
 
 Moving web hosting from GitHub Pages to **Cloudflare Workers Static Assets / Pages** complies with commercial SaaS terms, provides unlimited static bandwidth on the free tier, and serves Foundry from your root domain (`/`).
 
@@ -20,8 +20,8 @@ Moving web hosting from GitHub Pages to **Cloudflare Workers Static Assets / Pag
 
 ---
 
-## 2. Custom Domain & Clean Legal URLs
-1. In Cloudflare Pages -> **Custom domains**, attach your Bebop Solutions LLC / Foundry domain (e.g., `foundrylift.com` or `app.foundrylift.com`).
+## 2. Custom Domain, Email Routing & Clean Legal URLs
+1. `foundrylift.com` is declared directly in `wrangler.jsonc` under `routes` (`"custom_domain": true`) and bound to the `foundry-lift` Worker (`www.foundrylift.com` 301-redirects to `https://foundrylift.com`), while `support@foundrylift.com` is routed via Cloudflare Email Routing.
 2. Included files in `public/`:
    - `public/_headers` configures security headers and immutable caching for `/assets/*` while keeping `/sw.js`, `/sw-notifications.js`, and `/manifest.webmanifest` always revalidated.
    - `wrangler.jsonc` (`"not_found_handling": "single-page-application"` with default HTML handling) natively serves `/privacy` -> `privacy.html`, `/terms` -> `terms.html`, `/support` -> `support.html`, and SPA routes without a `public/_redirects` file (which triggers Wrangler loop error `100324`).
@@ -29,12 +29,12 @@ Moving web hosting from GitHub Pages to **Cloudflare Workers Static Assets / Pag
 ---
 
 ## 3. Update OAuth Redirects After Connecting Domain
-Once your custom domain (or `*.pages.dev` URL) is active:
+Once `foundrylift.com` is active:
 1. **Supabase Dashboard -> Authentication -> URL Configuration**:
-   - Update **Site URL** to `https://app.foundrylift.com/` (or your chosen custom domain).
-   - Add `https://app.foundrylift.com/**` and `https://<project>.pages.dev/**` to **Redirect URLs**.
+   - Update **Site URL** to `https://foundrylift.com/`.
+   - Add `https://foundrylift.com/**` (and `https://foundry-lift.bgross19.workers.dev/**` if desired) to **Redirect URLs**.
 2. **Strava API Application Settings (`strava.com/settings/api`)**:
-   - Update **Authorization Callback Domain** to your custom domain (`app.foundrylift.com`).
+   - Update **Authorization Callback Domain** to `foundrylift.com`.
 
 ---
 

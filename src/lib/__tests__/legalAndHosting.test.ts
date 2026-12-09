@@ -63,6 +63,8 @@ describe('legal notices & Cloudflare Pages hosting config', () => {
       'utf8'
     );
     expect(wranglerConfig).toContain('"name": "foundry-lift"');
+    expect(wranglerConfig).toContain('"pattern": "foundrylift.com"');
+    expect(wranglerConfig).toContain('"custom_domain": true');
     expect(wranglerConfig).toContain('"directory": "./dist"');
     expect(wranglerConfig).toContain('"not_found_handling": "single-page-application"');
   });
