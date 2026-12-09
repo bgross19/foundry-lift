@@ -233,4 +233,107 @@ describe('progression engine', () => {
     });
     expect(preLongRunBench.suggestedWeight).toBe(190);
   });
+
+  it('bumps weight even when rated hard if the user exceeded the recommended rep ceiling', () => {
+    const squat = EXERCISE_MAP['bb_back_squat'];
+    const curl = EXERCISE_MAP['db_hammer_curl'];
+
+    // 1. All sets hit or exceed rep ceiling (9/8/8 on 5-8 range) + rated hard -> bump +5 lbs
+    const allAboveOrAtCap = suggestExerciseTargets(
+      squat,
+      [
+        makeCompletedWorkout(
+          'bb_back_squat',
+          [
+            { weight: 185, reps: 9 },
+            { weight: 185, reps: 8 },
+            { weight: 185, reps: 8 },
+          ],
+          'hard'
+        ),
+      ],
+      DEFAULT_SETTINGS
+    );
+    expect(allAboveOrAtCap.suggestedWeight).toBe(190);
+    expect(allAboveOrAtCap.suggestedReps).toBe(5);
+    expect(allAboveOrAtCap.progressionBadge).toBe('up_weight');
+    expect(allAboveOrAtCap.progressionNote).toContain('Exceeded 8-rep cap');
+
+    // 2. Total reps exceed 3 * 8 (27 > 24) with min set >= 5 (11/9/7) + hard -> bump +5 lbs
+    const totalVolumeExceeded = suggestExerciseTargets(
+      squat,
+      [
+        makeCompletedWorkout(
+          'bb_back_squat',
+          [
+            { weight: 185, reps: 11 },
+            { weight: 185, reps: 9 },
+            { weight: 185, reps: 7 },
+          ],
+          'hard'
+        ),
+      ],
+      DEFAULT_SETTINGS
+    );
+    expect(totalVolumeExceeded.suggestedWeight).toBe(190);
+    expect(totalVolumeExceeded.progressionBadge).toBe('up_weight');
+
+    // 3. Isolation exercise exceeding 8-12 rep ceiling (14/13) + hard -> bump +5 lbs & reset to 8
+    const isolationExceeded = suggestExerciseTargets(
+      curl,
+      [
+        makeCompletedWorkout(
+          'db_hammer_curl',
+          [
+            { weight: 30, reps: 14 },
+            { weight: 30, reps: 13 },
+          ],
+          'hard'
+        ),
+      ],
+      DEFAULT_SETTINGS
+    );
+    expect(isolationExceeded.suggestedWeight).toBe(35);
+    expect(isolationExceeded.suggestedReps).toBe(8);
+    expect(isolationExceeded.progressionBadge).toBe('up_weight');
+
+    // 4. Early AMRAP followed by drop below rep floor (10/5/3, total 18 <= 24, min 3 < 5) + hard -> holds
+    const earlyCollapse = suggestExerciseTargets(
+      squat,
+      [
+        makeCompletedWorkout(
+          'bb_back_squat',
+          [
+            { weight: 185, reps: 10 },
+            { weight: 185, reps: 5 },
+            { weight: 185, reps: 3 },
+          ],
+          'hard'
+        ),
+      ],
+      DEFAULT_SETTINGS
+    );
+    expect(earlyCollapse.suggestedWeight).toBe(185);
+    expect(earlyCollapse.progressionBadge).toBe('hold');
+
+    // 5. Hitting exact rep ceiling (8/8/8 on 5-8) + hard -> clean hold at 8 reps
+    const exactCapHard = suggestExerciseTargets(
+      squat,
+      [
+        makeCompletedWorkout(
+          'bb_back_squat',
+          [
+            { weight: 185, reps: 8 },
+            { weight: 185, reps: 8 },
+            { weight: 185, reps: 8 },
+          ],
+          'hard'
+        ),
+      ],
+      DEFAULT_SETTINGS
+    );
+    expect(exactCapHard.suggestedWeight).toBe(185);
+    expect(exactCapHard.suggestedReps).toBe(8);
+    expect(exactCapHard.progressionBadge).toBe('hold');
+  });
 });
