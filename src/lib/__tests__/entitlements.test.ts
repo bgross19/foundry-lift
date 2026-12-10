@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { MODEL_2_PRICING } from '../../data/pricing';
+import { getActiveAppUnlockOffer, MODEL_2_PRICING } from '../../data/pricing';
 import {
   clearCachedEntitlements,
   DEFAULT_ENTITLEMENTS,
@@ -40,11 +40,34 @@ describe('Model 2 entitlements ("Buy Once, Optional Sync Pass")', () => {
   });
 
   it('keeps canonical Model 2 product IDs and prices consistent', () => {
-    expect(MODEL_2_PRICING.appUnlockPriceUsd).toBe(19.99);
+    expect(MODEL_2_PRICING.trialDays).toBe(7);
+    expect(MODEL_2_PRICING.appUnlockPriceUsd).toBe(24.99);
+    expect(MODEL_2_PRICING.foundingMemberPriceUsd).toBe(19.99);
+    expect(MODEL_2_PRICING.foundingMemberDiscountUsd).toBe(5);
     expect(MODEL_2_PRICING.syncPassAnnualPriceUsd).toBe(14.99);
     expect(MODEL_2_PRICING.syncPassMonthlyPriceUsd).toBe(1.99);
     expect(MODEL_2_PRICING.productIds.appUnlock).toBe('foundry_app_unlock_v2');
+    expect(MODEL_2_PRICING.productIds.appUnlockFounding).toBe(
+      'foundry_app_unlock_v2_founding'
+    );
     expect(MODEL_2_PRICING.productIds.syncPassAnnual).toBe('foundry_sync_pass_annual');
+  });
+
+  it('switches cleanly between Founding Member ($19.99) and standard ($24.99) unlock offer', () => {
+    const promo = getActiveAppUnlockOffer(true);
+    expect(promo.isFoundingMemberPromo).toBe(true);
+    expect(promo.display).toBe('$19.99');
+    expect(promo.regularDisplay).toBe('$24.99');
+    expect(promo.savingsUsd).toBe(5);
+    expect(promo.productId).toBe('foundry_app_unlock_v2_founding');
+    expect(promo.promoCode).toBe('FOUNDING');
+
+    const standard = getActiveAppUnlockOffer(false);
+    expect(standard.isFoundingMemberPromo).toBe(false);
+    expect(standard.display).toBe('$24.99');
+    expect(standard.savingsUsd).toBe(0);
+    expect(standard.productId).toBe('foundry_app_unlock_v2');
+    expect(standard.promoCode).toBeNull();
   });
 
   it('allows full access during Early Access when billingEnforced is false', () => {
@@ -65,7 +88,7 @@ describe('Model 2 entitlements ("Buy Once, Optional Sync Pass")', () => {
     expect(lockedTrial.canUseApp).toBe(false);
   });
 
-  it('allows both app and cloud sync during active 3-day trial when enforced', () => {
+  it('allows both app and cloud sync during active 7-day trial when enforced', () => {
     const access = resolveEntitlementAccess({
       entitlements: DEFAULT_ENTITLEMENTS,
       trialStatus: makeTrial('active'),

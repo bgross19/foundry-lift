@@ -83,7 +83,7 @@ export function clearCachedEntitlements(userId: string): void {
 
 /**
  * Resolves effective Model 2 permissions cleanly from cached/fetched entitlements
- * and current 3-day trial state. Offline gym/track sessions honor a 7-day grace window
+ * and current 7-day trial state. Offline gym/track sessions honor a 7-day grace window
  * on Sync Pass renewals and never lock out a purchased Lifetime App Unlock.
  */
 export function resolveEntitlementAccess(params: {

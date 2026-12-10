@@ -40,9 +40,13 @@ describe('legal notices & Cloudflare hosting config', () => {
     expect(landingHtml).toContain('App Store');
     expect(landingHtml).toContain('Google Play');
     expect(landingHtml).toContain('id="pricing"');
+    expect(landingHtml).toContain('$24.99');
     expect(landingHtml).toContain('$19.99');
+    expect(landingHtml).toContain('Founding Members');
+    expect(landingHtml).toContain('7-day');
     expect(landingHtml).toContain('$14.99');
     expect(landingHtml).toContain('Buy the app once');
+    expect(landingHtml).not.toContain('3-day');
     expect(landingHtml).not.toContain('Coach Workspace');
     expect(landingHtml).not.toContain('Coaches &amp; Clubs');
     expect(COACHING_FEATURES_ENABLED).toBe(false);
@@ -54,7 +58,11 @@ describe('legal notices & Cloudflare hosting config', () => {
     );
     expect(termsHtml).toContain('State of Indiana');
     expect(termsHtml).toContain('One-Time App Purchase');
+    expect(termsHtml).toContain('$24.99');
+    expect(termsHtml).toContain('Founding Member');
+    expect(termsHtml).toContain('7-day');
     expect(termsHtml).toContain('Sync Pass');
+    expect(termsHtml).not.toContain('3-day');
     expect(termsHtml).not.toContain('Coach or Team subscriptions');
     expect(termsHtml).not.toContain('join a Coach workspace');
   });

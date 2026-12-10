@@ -1237,7 +1237,7 @@ export function App() {
             <span className="flex items-center gap-1.5 text-[var(--text-primary)] truncate">
               <Clock className="h-3.5 w-3.5 text-[var(--blue)] shrink-0" />
               <span className="truncate">
-                3-Day Trial · <strong>{formatTrialCountdown(trialStatus)}</strong> — sign up free to sync &amp; unlock unlimited access
+                7-Day Trial · <strong>{formatTrialCountdown(trialStatus)}</strong> — sign up free to sync &amp; unlock unlimited access
               </span>
             </span>
             <button

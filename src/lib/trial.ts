@@ -1,4 +1,4 @@
-export const TRIAL_DURATION_DAYS = 3;
+export const TRIAL_DURATION_DAYS = 7;
 export const TRIAL_DURATION_MS = TRIAL_DURATION_DAYS * 24 * 60 * 60 * 1000;
 
 export type TrialMode =

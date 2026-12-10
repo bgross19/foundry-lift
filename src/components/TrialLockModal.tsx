@@ -103,7 +103,7 @@ export function TrialLockModal({
       data-no-ptr="true"
       role="dialog"
       aria-modal="true"
-      aria-label={locked ? 'Your 3-Day Trial Has Ended' : 'Create Your Free Foundry Account'}
+      aria-label={locked ? 'Your 7-Day Trial Has Ended' : 'Create Your Free Foundry Account'}
       onClick={!locked ? onClose : undefined}
       className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/85 backdrop-blur-md p-0 sm:p-4"
     >
@@ -124,12 +124,12 @@ export function TrialLockModal({
             </div>
             <div className="min-w-0">
               <h2 className="text-lg font-extrabold leading-tight">
-                {locked ? 'Your 3-Day Trial Has Ended' : 'Create Your Free Foundry Account'}
+                {locked ? 'Your 7-Day Trial Has Ended' : 'Create Your Free Foundry Account'}
               </h2>
               <p className="text-xs text-[var(--text-secondary)] mt-0.5">
                 {locked
                   ? 'Sign up free or sign in to continue training and unlock cloud backup.'
-                  : 'Save your workouts across devices before your 3-day trial wraps up.'}
+                  : 'Save your workouts across devices before your 7-day trial wraps up.'}
               </p>
             </div>
           </div>
