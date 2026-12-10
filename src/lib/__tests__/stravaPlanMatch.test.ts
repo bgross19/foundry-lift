@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   formatStravaActualSummary,
+  getStravaRunsByDate,
+  getUnlinkedStravaRunsForWeek,
+  getWeeklyStravaMeters,
   matchStravaRunsToPlannedWorkouts,
 } from '../stravaPlanMatch';
 import type { PlannedWorkout } from '../../types/running';
@@ -106,5 +109,35 @@ describe('stravaPlanMatch helpers', () => {
 
     const kmSum = formatStravaActualSummary(run, 'km');
     expect(kmSum.elevationLabel).toBe('100 m');
+  });
+
+  it('groups synced Strava runs by date, sums weekly distance, and returns unlinked runs in range', () => {
+    const plannedLinked = makePlannedRun({
+      id: 'pw-linked',
+      scheduledDate: '2026-12-08',
+      status: 'completed',
+      completedStravaActivityId: 201,
+    });
+    const runs = [
+      makeStravaRun({ id: 201, name: 'Tue Linked', distanceMeters: 8000, startDate: '2026-12-08T13:00:00Z' }),
+      makeStravaRun({ id: 202, name: 'Thu Unplanned', distanceMeters: 6400, startDate: '2026-12-10T18:00:00Z' }),
+      makeStravaRun({ id: 203, name: 'Mon Shakeout', distanceMeters: 4800, startDate: '2026-12-07T14:00:00Z' }),
+      makeStravaRun({ id: 204, name: 'Prev Week', distanceMeters: 10000, startDate: '2026-12-05T15:00:00Z' }),
+    ];
+
+    const byDate = getStravaRunsByDate(runs);
+    expect(byDate.get('2026-12-08')).toHaveLength(1);
+    expect(byDate.get('2026-12-10')).toHaveLength(1);
+
+    const weekMeters = getWeeklyStravaMeters(runs, '2026-12-07', '2026-12-13');
+    expect(weekMeters).toBe(19200);
+
+    const unlinked = getUnlinkedStravaRunsForWeek(
+      runs,
+      [plannedLinked],
+      '2026-12-07',
+      '2026-12-13'
+    );
+    expect(unlinked.map((item) => item.run.id)).toEqual([203, 202]);
   });
 });

@@ -10,6 +10,15 @@ export interface ReleaseNote {
  */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '2.24.1',
+    date: '2026-12-09',
+    title: 'Display Synced Strava Runs in Plan View',
+    highlights: [
+      'Synced Strava runs now appear directly on the Plan weekly calendar strip (blue activity dots), weekly mileage total, and chronological run list—even when no planned run was scheduled.',
+      'Each unplanned Strava run card shows distance, duration, average pace, heart rate, elevation gain, and a direct View on Strava link.',
+    ],
+  },
+  {
     version: '2.24.0',
     date: '2026-12-09',
     title: 'Sign In with Google',

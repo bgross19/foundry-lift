@@ -109,3 +109,68 @@ export function formatStravaActualSummary(
     elevationLabel,
   };
 }
+
+export interface WeekStravaRunItem {
+  run: StravaRunSummary;
+  localDate: string;
+}
+
+/** Groups synced Strava runs by their local YYYY-MM-DD calendar date. */
+export function getStravaRunsByDate(
+  stravaRuns: StravaRunSummary[]
+): Map<string, StravaRunSummary[]> {
+  const map = new Map<string, StravaRunSummary[]>();
+  for (const run of stravaRuns) {
+    const localDate = toLocalDateString(new Date(run.startDate));
+    const list = map.get(localDate) ?? [];
+    list.push(run);
+    map.set(localDate, list);
+  }
+  return map;
+}
+
+/** Sums total distance (in meters) across synced Strava runs within [weekStart, weekEnd]. */
+export function getWeeklyStravaMeters(
+  stravaRuns: StravaRunSummary[],
+  weekStart: string,
+  weekEnd: string
+): number {
+  let total = 0;
+  for (const run of stravaRuns) {
+    const localDate = toLocalDateString(new Date(run.startDate));
+    if (localDate >= weekStart && localDate <= weekEnd) {
+      total += run.distanceMeters;
+    }
+  }
+  return total;
+}
+
+/**
+ * Returns Strava runs inside [weekStart, weekEnd] that are not already linked
+ * to a PlannedWorkout, sorted chronologically.
+ */
+export function getUnlinkedStravaRunsForWeek(
+  stravaRuns: StravaRunSummary[],
+  plannedWorkouts: PlannedWorkout[],
+  weekStart: string,
+  weekEnd: string
+): WeekStravaRunItem[] {
+  const linkedIds = new Set<number>(
+    plannedWorkouts
+      .map((pw) => pw.completedStravaActivityId)
+      .filter((id): id is number => typeof id === 'number' && id > 0)
+  );
+
+  return stravaRuns
+    .filter((run) => !linkedIds.has(run.id))
+    .map((run) => ({
+      run,
+      localDate: toLocalDateString(new Date(run.startDate)),
+    }))
+    .filter(({ localDate }) => localDate >= weekStart && localDate <= weekEnd)
+    .sort(
+      (a, b) =>
+        a.localDate.localeCompare(b.localDate) ||
+        a.run.startDate.localeCompare(b.run.startDate)
+    );
+}

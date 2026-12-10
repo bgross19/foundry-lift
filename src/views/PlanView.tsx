@@ -37,7 +37,12 @@ import {
   RUN_WORKOUT_TEMPLATES,
 } from '../engine/runningZones';
 import { downloadBinaryFile, formatDuration } from '../lib/format';
-import { formatStravaActualSummary } from '../lib/stravaPlanMatch';
+import {
+  formatStravaActualSummary,
+  getStravaRunsByDate,
+  getUnlinkedStravaRunsForWeek,
+  getWeeklyStravaMeters,
+} from '../lib/stravaPlanMatch';
 import type { CoachAthleteLink } from '../types/coach';
 import type {
   PlannedWorkout,
@@ -172,6 +177,45 @@ export function PlanView({
       }, 0),
     [weekWorkouts, paceProfile]
   );
+
+  const stravaRunsByDate = useMemo(
+    () => getStravaRunsByDate(stravaRuns),
+    [stravaRuns]
+  );
+
+  const weekUnlinkedStravaRuns = useMemo(
+    () => getUnlinkedStravaRunsForWeek(stravaRuns, plannedWorkouts, weekStart, weekEnd),
+    [stravaRuns, plannedWorkouts, weekStart, weekEnd]
+  );
+
+  const weeklyStravaMeters = useMemo(
+    () => getWeeklyStravaMeters(stravaRuns, weekStart, weekEnd),
+    [stravaRuns, weekStart, weekEnd]
+  );
+
+  const weekTimeline = useMemo(() => {
+    const items: Array<
+      | { kind: 'planned'; date: string; workout: PlannedWorkout }
+      | { kind: 'strava'; date: string; run: StravaRunSummary }
+    > = [
+      ...weekWorkouts.map((workout) => ({
+        kind: 'planned' as const,
+        date: workout.scheduledDate,
+        workout,
+      })),
+      ...weekUnlinkedStravaRuns.map((item) => ({
+        kind: 'strava' as const,
+        date: item.localDate,
+        run: item.run,
+      })),
+    ];
+    return items.sort((a, b) => {
+      const cmp = a.date.localeCompare(b.date);
+      if (cmp !== 0) return cmp;
+      if (a.kind === b.kind) return 0;
+      return a.kind === 'planned' ? -1 : 1;
+    });
+  }, [weekWorkouts, weekUnlinkedStravaRuns]);
 
   const handleOpenTemplate = (templateId: string) => {
     const tpl = RUN_WORKOUT_TEMPLATES.find((t) => t.id === templateId);
@@ -362,7 +406,11 @@ export function PlanView({
             )}
           </div>
           <span className="text-[11px] font-semibold text-[var(--text-secondary)] tabular-nums">
-            {formatDistanceMeters(weeklyPlannedMeters, unit)} planned
+            {weeklyStravaMeters > 0 && weeklyPlannedMeters > 0
+              ? `${formatDistanceMeters(weeklyStravaMeters, unit)} / ${formatDistanceMeters(weeklyPlannedMeters, unit)} planned`
+              : weeklyStravaMeters > 0
+              ? `${formatDistanceMeters(weeklyStravaMeters, unit)} run (Strava)`
+              : `${formatDistanceMeters(weeklyPlannedMeters, unit)} planned`}
           </span>
         </div>
 
@@ -372,6 +420,7 @@ export function PlanView({
             const isToday = dStr === todayStr;
             const dayNum = parseLocalDateNoon(dStr).getDate();
             const dayPlanned = plannedByDate.get(dStr) ?? [];
+            const dayStravaRuns = stravaRunsByDate.get(dStr) ?? [];
             const dayLifts = liftCountByDate.get(dStr) ?? 0;
 
             return (
@@ -400,6 +449,13 @@ export function PlanView({
                           : dayPlanned.some((w) => w.priority === 'long_run' || w.priority === 'key')
                           ? 'bg-[var(--amber)]'
                           : 'bg-[var(--accent)]'
+                      }`}
+                    />
+                  )}
+                  {dayStravaRuns.length > 0 && (
+                    <span
+                      className={`h-1.5 w-1.5 rounded-full ${
+                        isSelected ? 'bg-sky-200' : 'bg-[var(--blue)]'
                       }`}
                     />
                   )}
@@ -447,7 +503,7 @@ export function PlanView({
 
       {/* Week Workouts List */}
       <section className="space-y-2.5">
-        {weekWorkouts.length === 0 ? (
+        {weekTimeline.length === 0 ? (
           <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-6 text-center space-y-2">
             <Footprints className="h-7 w-7 text-[var(--text-muted)] mx-auto" />
             <div className="text-sm font-bold">No runs scheduled this week</div>
@@ -457,7 +513,72 @@ export function PlanView({
             </p>
           </div>
         ) : (
-          weekWorkouts.map((pw) => {
+          weekTimeline.map((item) => {
+            if (item.kind === 'strava') {
+              const isSelectedDay = item.date === selectedDate;
+              const actualSummary = formatStravaActualSummary(item.run, unit);
+              return (
+                <div
+                  key={`strava-${item.run.id}`}
+                  className={`rounded-2xl border bg-[var(--bg-card)] p-4 space-y-2 transition ${
+                    isSelectedDay
+                      ? 'border-[var(--accent)]'
+                      : 'border-[var(--border-subtle)]'
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                        <span className="font-semibold text-[var(--text-secondary)]">
+                          {formatShortCalendarDate(item.date)}
+                        </span>
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#FC4C02]/15 text-[#FC4C02]">
+                          Strava
+                        </span>
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[var(--emerald-soft)] text-[var(--emerald)]">
+                          Completed
+                        </span>
+                      </div>
+                      <h3 className="text-sm font-bold mt-1">{item.run.name}</h3>
+                    </div>
+                    <a
+                      href={`https://www.strava.com/activities/${item.run.id}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-[11px] font-semibold text-[#FC4C02] flex items-center gap-1 shrink-0 hover:underline"
+                    >
+                      <span>View on Strava</span>
+                      <ExternalLink className="h-3 w-3" />
+                    </a>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs font-semibold text-[var(--text-secondary)] tabular-nums">
+                    <span>{actualSummary.distanceLabel}</span>
+                    <span>&middot;</span>
+                    <span>{actualSummary.durationLabel}</span>
+                    {actualSummary.paceLabel && (
+                      <>
+                        <span>&middot;</span>
+                        <span>{actualSummary.paceLabel}</span>
+                      </>
+                    )}
+                    {actualSummary.hrLabel && (
+                      <>
+                        <span>&middot;</span>
+                        <span>{actualSummary.hrLabel}</span>
+                      </>
+                    )}
+                    {actualSummary.elevationLabel && (
+                      <>
+                        <span>&middot;</span>
+                        <span>{actualSummary.elevationLabel}</span>
+                      </>
+                    )}
+                  </div>
+                </div>
+              );
+            }
+
+            const pw = item.workout;
             const isSelectedDay = pw.scheduledDate === selectedDate;
             const isDone = pw.status === 'completed';
             const badge = PRIORITY_BADGES[pw.priority ?? 'easy'] ?? PRIORITY_BADGES.easy;
@@ -904,6 +1025,12 @@ export function PlanView({
               </div>
             );
           })
+        )}
+        {weekWorkouts.length === 0 && weekUnlinkedStravaRuns.length > 0 && (
+          <p className="text-[11px] text-center text-[var(--text-muted)] pt-1">
+            Tap + Add Run or a template above to schedule upcoming Long Runs &amp; Key workouts so
+            Train adapts leg volume automatically.
+          </p>
         )}
       </section>
 
