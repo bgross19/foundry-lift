@@ -1,5 +1,12 @@
 import { formatWeightDisplay } from '../engine/progression';
-import type { ExerciseDef, Units, WorkoutExercise } from '../types/workout';
+import type {
+  ExerciseDef,
+  MuscleFreshness,
+  MuscleGroup,
+  Units,
+  Workout,
+  WorkoutExercise,
+} from '../types/workout';
 
 /**
  * Returns the count of completed working sets (or all completed sets if none are working).
@@ -150,5 +157,76 @@ export function computeHoldTimerSnapshot(
     phase: elapsedSec >= targetSec ? 'target_reached' : 'holding',
     countdownRemainingSec: 0,
     elapsedSec,
+  };
+}
+
+export interface DesktopStudioMetrics {
+  avgTargetReadinessPct: number;
+  totalWorkingSets: number;
+  estimatedMinutes: number;
+  sessionsThisWeek: number;
+  weeklyGoal: number;
+  mostFatiguedMuscle: { muscle: MuscleGroup; pct: number } | null;
+}
+
+export function computeDesktopStudioMetrics(params: {
+  previewWorkout: Workout;
+  targetMuscles: MuscleGroup[];
+  freshness: Record<MuscleGroup, MuscleFreshness>;
+  completedWorkouts: Workout[];
+  weeklySessionGoal: number;
+  nowMs?: number;
+}): DesktopStudioMetrics {
+  const {
+    previewWorkout,
+    targetMuscles,
+    freshness,
+    completedWorkouts,
+    weeklySessionGoal,
+    nowMs = Date.now(),
+  } = params;
+
+  const avgTargetReadinessPct =
+    targetMuscles.length > 0
+      ? Math.round(
+          targetMuscles.reduce(
+            (sum, m) => sum + (freshness[m]?.freshnessPct ?? 100),
+            0
+          ) / targetMuscles.length
+        )
+      : 100;
+
+  let totalWorkingSets = 0;
+  let activeAndRestSec = 300;
+  for (const ex of previewWorkout.exercises) {
+    const workingCount = ex.sets.filter((s) => !s.isWarmup).length;
+    totalWorkingSets += workingCount;
+    activeAndRestSec += workingCount * (45 + (ex.restSec || 90));
+  }
+  const estimatedMinutes = Math.max(15, Math.round(activeAndRestSec / 60));
+
+  const sevenDaysAgoMs = nowMs - 7 * 86400 * 1000;
+  const sessionsThisWeek = completedWorkouts.filter((w) => {
+    if (!w.completedAt) return false;
+    const t = new Date(w.completedAt).getTime();
+    return t >= sevenDaysAgoMs && t <= nowMs;
+  }).length;
+
+  let mostFatiguedMuscle: { muscle: MuscleGroup; pct: number } | null = null;
+  for (const m of Object.keys(freshness) as MuscleGroup[]) {
+    if (m === 'neck') continue;
+    const pct = freshness[m]?.freshnessPct ?? 100;
+    if (pct < 80 && (!mostFatiguedMuscle || pct < mostFatiguedMuscle.pct)) {
+      mostFatiguedMuscle = { muscle: m, pct };
+    }
+  }
+
+  return {
+    avgTargetReadinessPct,
+    totalWorkingSets,
+    estimatedMinutes,
+    sessionsThisWeek,
+    weeklyGoal: Math.max(1, weeklySessionGoal || 4),
+    mostFatiguedMuscle,
   };
 }

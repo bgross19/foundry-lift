@@ -7,16 +7,21 @@ interface Props {
   selectedMuscles?: MuscleGroup[];
   onSelectMuscle?: (muscle: MuscleGroup) => void;
   compact?: boolean;
+  size?: 'compact' | 'default' | 'hero';
+  highlightedMuscle?: MuscleGroup | null;
+  onHoverMuscle?: (muscle: MuscleGroup | null) => void;
 }
 
 function getMuscleStyle(
   muscle: MuscleGroup,
   freshness: Record<MuscleGroup, MuscleFreshness>,
-  selectedMuscles?: MuscleGroup[]
+  selectedMuscles?: MuscleGroup[],
+  highlightedMuscle?: MuscleGroup | null
 ): { fill: string; opacity: number; stroke: string; strokeWidth: number } {
   const pct = freshness[muscle]?.freshnessPct ?? 100;
   const hasSelection = Boolean(selectedMuscles && selectedMuscles.length > 0);
   const isSelected = Boolean(selectedMuscles?.includes(muscle));
+  const isHighlighted = highlightedMuscle === muscle;
 
   let fill = '#10b981'; // 80-100% ready
   if (pct < 50) fill = '#ff5a36'; // <50% fatigued
@@ -24,9 +29,9 @@ function getMuscleStyle(
 
   return {
     fill,
-    opacity: hasSelection ? (isSelected ? 0.94 : 0.28) : 0.84,
-    stroke: isSelected ? 'var(--text-primary)' : 'var(--bg-input)',
-    strokeWidth: isSelected ? 1.5 : 1.05,
+    opacity: isHighlighted ? 1 : hasSelection ? (isSelected ? 0.94 : 0.28) : 0.84,
+    stroke: isHighlighted || isSelected ? 'var(--text-primary)' : 'var(--bg-input)',
+    strokeWidth: isHighlighted ? 2.1 : isSelected ? 1.5 : 1.05,
   };
 }
 
@@ -35,14 +40,33 @@ export function MuscleMapSvg({
   selectedMuscles,
   onSelectMuscle,
   compact = false,
+  size,
+  highlightedMuscle = null,
+  onHoverMuscle,
 }: Props) {
   const uid = useId();
   const frontGradId = `foundryBodyGradFront-${uid}`;
   const backGradId = `foundryBodyGradBack-${uid}`;
   const clickable = Boolean(onSelectMuscle);
-  const groupClass = clickable
-    ? 'cursor-pointer transition-opacity duration-150 hover:opacity-100 focus:outline-none'
-    : '';
+  const hoverable = Boolean(onHoverMuscle);
+  const resolvedSize = size ?? (compact ? 'compact' : 'default');
+  const containerMaxWidth =
+    resolvedSize === 'hero'
+      ? 'max-w-[440px]'
+      : resolvedSize === 'compact'
+      ? 'max-w-[310px]'
+      : 'max-w-[380px]';
+  const svgSizeClass =
+    resolvedSize === 'hero'
+      ? 'w-36 h-64 xl:w-44 xl:h-76'
+      : resolvedSize === 'compact'
+      ? 'w-32 h-56'
+      : 'w-36 h-64';
+
+  const groupClass =
+    clickable || hoverable
+      ? 'cursor-pointer transition-opacity duration-150 hover:opacity-100 focus:outline-none'
+      : '';
 
   const labelFor = (m: MuscleGroup) =>
     `${MUSCLE_LABELS[m]}: ${freshness[m]?.freshnessPct ?? 100}% fresh`;
@@ -50,6 +74,12 @@ export function MuscleMapSvg({
   const muscleGroupProps = (m: MuscleGroup) => ({
     className: groupClass,
     onClick: () => onSelectMuscle?.(m),
+    ...(hoverable
+      ? {
+          onMouseEnter: () => onHoverMuscle?.(m),
+          onMouseLeave: () => onHoverMuscle?.(null),
+        }
+      : {}),
     ...(clickable
       ? {
           role: 'button' as const,
@@ -66,7 +96,7 @@ export function MuscleMapSvg({
   });
 
   const propsFor = (m: MuscleGroup) => {
-    const s = getMuscleStyle(m, freshness, selectedMuscles);
+    const s = getMuscleStyle(m, freshness, selectedMuscles, highlightedMuscle);
     return {
       fill: s.fill,
       fillOpacity: s.opacity,
@@ -290,11 +320,7 @@ export function MuscleMapSvg({
 
   return (
     <div className="space-y-2.5">
-      <div
-        className={`grid grid-cols-2 gap-3 ${
-          compact ? 'max-w-[310px]' : 'max-w-[380px]'
-        } mx-auto`}
-      >
+      <div className={`grid grid-cols-2 gap-3 ${containerMaxWidth} mx-auto`}>
         {/* FRONT VIEW */}
         <div className="rounded-2xl bg-[var(--bg-input)] border border-[var(--border-subtle)] p-2.5 flex flex-col items-center">
           <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)] mb-1">
@@ -302,7 +328,7 @@ export function MuscleMapSvg({
           </span>
           <svg
             viewBox="0 0 200 424"
-            className={compact ? 'w-32 h-56' : 'w-36 h-64'}
+            className={svgSizeClass}
             role="img"
             aria-label="Anterior anatomical muscle freshness map"
           >
@@ -361,7 +387,7 @@ export function MuscleMapSvg({
           </span>
           <svg
             viewBox="0 0 200 424"
-            className={compact ? 'w-32 h-56' : 'w-36 h-64'}
+            className={svgSizeClass}
             role="img"
             aria-label="Posterior anatomical muscle freshness map"
           >

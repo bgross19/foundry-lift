@@ -9,13 +9,16 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from 'react';
 import {
+  Activity,
   ArrowLeftRight,
   Bell,
   Calendar,
   CalendarPlus,
   Check,
   ChevronDown,
+  Clock,
   Dumbbell,
+  Flame,
   GripVertical,
   Link2,
   Pin,
@@ -26,6 +29,7 @@ import {
   SlidersHorizontal,
   Sparkles,
   Trash2,
+  TrendingUp,
 } from 'lucide-react';
 import { buildExerciseMap } from '../data/exercises';
 import {
@@ -66,6 +70,7 @@ import {
   shouldUseDesktopLineupButtons,
   SWIPE_LOCK_PX,
 } from '../lib/lineupSwipe';
+import { computeDesktopStudioMetrics } from '../lib/workoutFocus';
 import type { PlannedWorkout } from '../types/running';
 import type {
   ExerciseDef,
@@ -295,13 +300,18 @@ export function TrainView({
   const [detailExRowId, setDetailExRowId] = useState<string | null>(null);
   const [showCustomModal, setShowCustomModal] = useState(false);
   const [showGymMenu, setShowGymMenu] = useState(false);
+  const [hoveredMuscle, setHoveredMuscle] = useState<MuscleGroup | null>(null);
   const gymMenuRef = useRef<HTMLDivElement | null>(null);
+  const desktopGymMenuRef = useRef<HTMLDivElement | null>(null);
   const suppressClickUntilRef = useRef(0);
 
   useEffect(() => {
     if (!showGymMenu) return;
     const handleOutside = (e: MouseEvent | TouchEvent) => {
-      if (gymMenuRef.current && !gymMenuRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      const inMobile = gymMenuRef.current?.contains(target) ?? false;
+      const inDesktop = desktopGymMenuRef.current?.contains(target) ?? false;
+      if (!inMobile && !inDesktop) {
         setShowGymMenu(false);
       }
     };
@@ -891,14 +901,588 @@ export function TrainView({
       : settings.activeSplit === 'custom'
       ? customMuscles
       : activeDay.targetMuscles;
+  const studioMetrics = useMemo(
+    () =>
+      computeDesktopStudioMetrics({
+        previewWorkout,
+        targetMuscles,
+        freshness,
+        completedWorkouts,
+        weeklySessionGoal: settings.weeklySessionGoal ?? 4,
+      }),
+    [previewWorkout, targetMuscles, freshness, completedWorkouts, settings.weeklySessionGoal]
+  );
+  const lastMatchingWorkout = useMemo(
+    () =>
+      completedWorkouts.find((w) => {
+        if (!w.completedAt) return false;
+        if (isMobilityDay) return w.dayKey === MOBILITY_DAY_KEY;
+        return w.splitId === settings.activeSplit && w.dayKey === activeDay.key;
+      }) ??
+      completedWorkouts.find((w) => Boolean(w.completedAt)) ??
+      null,
+    [completedWorkouts, isMobilityDay, settings.activeSplit, activeDay.key]
+  );
+  const inspectedMuscle = hoveredMuscle ?? targetMuscles[0] ?? null;
+  const inspectedFreshness = inspectedMuscle ? freshness[inspectedMuscle] : null;
+  const todayFullLabel = useMemo(
+    () =>
+      new Date().toLocaleDateString('en-US', {
+        weekday: 'long',
+        month: 'short',
+        day: 'numeric',
+      }),
+    []
+  );
   const detailExRow = detailExRowId
     ? previewWorkout.exercises.find((e) => e.id === detailExRowId) ?? null
     : null;
   const detailDef = detailExRow ? exerciseMap[detailExRow.exerciseId] ?? null : null;
 
+  const handleStartCurrentPreview = () => {
+    if (
+      hasActiveDraft &&
+      !window.confirm('You have an active workout in progress. Replace it and start a new one?')
+    ) {
+      return;
+    }
+    onStartWorkout({
+      ...previewWorkout,
+      id: crypto.randomUUID(),
+      startedAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    });
+  };
+
   return (
-    <div className="space-y-4 pb-28 lg:grid lg:grid-cols-[360px_minmax(0,1fr)] lg:gap-5 lg:items-start lg:space-y-0">
-      <div className="space-y-4 lg:sticky lg:top-6">
+    <div className="space-y-5 pb-28">
+      {/* ================= DESKTOP COMMAND CENTER HERO (>= 1024px) ================= */}
+      <section className="hidden lg:block rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-card)] overflow-hidden relative shadow-sm">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 bg-gradient-to-br from-[var(--accent)]/8 via-transparent to-emerald-500/5"
+        />
+        <div className="relative">
+          {/* Hero Top Bar: Date + Headline + Split Day Pills + Gym Switcher */}
+          <div className="px-6 py-4 border-b border-[var(--border-subtle)] flex items-center justify-between gap-4">
+            <div className="min-w-0">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--accent)] flex items-center gap-2">
+                <span>{todayFullLabel}</span>
+                <span className="text-[var(--text-muted)]">·</span>
+                <span>{split.name}</span>
+              </div>
+              <div className="flex items-baseline gap-3 mt-0.5 flex-wrap">
+                <h1 className="text-2xl font-extrabold tracking-tight text-[var(--text-primary)]">
+                  {activeDay.key === recommendedDay.key ? 'Next Up: ' : ''}
+                  {previewWorkout.title}
+                </h1>
+                <span className="text-xs text-[var(--text-secondary)]">
+                  {activeDay.description}
+                </span>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-3 shrink-0">
+              <div className="flex items-center gap-1.5 rounded-2xl bg-[var(--bg-surface)] p-1 border border-[var(--border-subtle)]">
+                {split.days.map((d) => {
+                  const active = d.key === activeDay.key;
+                  const isRec = d.key === recommendedDay.key;
+                  return (
+                    <button
+                      key={d.key}
+                      type="button"
+                      onClick={() => handleSelectDay(d.key)}
+                      className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition flex items-center gap-1.5 ${
+                        active
+                          ? 'bg-[var(--accent)] text-white shadow-xs'
+                          : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                      }`}
+                    >
+                      {d.shortLabel}
+                      {isRec && !active && (
+                        <span className="h-1.5 w-1.5 rounded-full bg-[var(--emerald)]" />
+                      )}
+                    </button>
+                  );
+                })}
+                <button
+                  type="button"
+                  onClick={() => handleSelectDay(MOBILITY_DAY_KEY)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition ${
+                    isMobilityDay
+                      ? 'bg-[var(--emerald)] text-white shadow-xs'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  {MOBILITY_DAY_DEF.shortLabel}
+                </button>
+              </div>
+
+              <div ref={desktopGymMenuRef} className="relative">
+                <button
+                  type="button"
+                  onClick={() => setShowGymMenu((prev) => !prev)}
+                  aria-expanded={showGymMenu}
+                  aria-haspopup="menu"
+                  className="px-3 py-2 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs font-semibold flex items-center gap-1.5 hover:border-[var(--accent)]/50 transition"
+                  title="Switch Gym Equipment Profile"
+                >
+                  <GymProfileIcon
+                    profile={settings.activeGymProfile}
+                    className="h-3.5 w-3.5 text-[var(--accent)]"
+                  />
+                  <span>{formatGymProfileLabel(settings.activeGymProfile)}</span>
+                  <ChevronDown
+                    className={`h-3.5 w-3.5 text-[var(--text-muted)] transition-transform ${
+                      showGymMenu ? 'rotate-180' : ''
+                    }`}
+                  />
+                </button>
+
+                {showGymMenu && (
+                  <div
+                    role="menu"
+                    className="absolute right-0 mt-1.5 w-64 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-xl p-1.5 z-30 space-y-0.5"
+                  >
+                    {GYM_POPOVER_OPTIONS.map((opt) => {
+                      const active = settings.activeGymProfile === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          role="menuitemradio"
+                          aria-checked={active}
+                          onClick={() => {
+                            onQuickSwitchGym(opt.id);
+                            setShowGymMenu(false);
+                          }}
+                          className={`w-full text-left px-2.5 py-2 rounded-xl flex items-center justify-between gap-2 transition ${
+                            active
+                              ? 'bg-[var(--accent-soft)] text-[var(--text-primary)]'
+                              : 'hover:bg-[var(--bg-surface)] text-[var(--text-secondary)]'
+                          }`}
+                        >
+                          <div className="flex items-start gap-2 min-w-0">
+                            <GymProfileIcon
+                              profile={opt.id}
+                              className={`h-3.5 w-3.5 mt-0.5 shrink-0 ${
+                                active ? 'text-[var(--accent)]' : 'text-[var(--text-muted)]'
+                              }`}
+                            />
+                            <div className="min-w-0">
+                              <div className="text-xs font-bold truncate">
+                                {formatGymProfileLabel(opt.id)}
+                              </div>
+                              <div className="text-[10px] text-[var(--text-muted)] truncate">
+                                {opt.sub}
+                              </div>
+                            </div>
+                          </div>
+                          {active && <Check className="h-3.5 w-3.5 text-[var(--accent)] shrink-0" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Hero Main Grid: Prominent Body Readiness Map Left + Studio Telemetry & Start CTA Right */}
+          <div className="p-6 grid grid-cols-[minmax(360px,450px)_minmax(0,1fr)] gap-6 items-center">
+            {/* Body Readiness Map Showcase */}
+            <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/70 p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)]">
+                  <Activity className="h-3.5 w-3.5 text-[var(--accent)]" />
+                  Live Body Readiness
+                </div>
+                <span
+                  className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold tabular-nums ${
+                    studioMetrics.avgTargetReadinessPct >= 80
+                      ? 'bg-[var(--emerald-soft)] text-[var(--emerald)]'
+                      : studioMetrics.avgTargetReadinessPct >= 50
+                      ? 'bg-[var(--amber-soft)] text-[var(--amber)]'
+                      : 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                  }`}
+                >
+                  {studioMetrics.avgTargetReadinessPct}% Target Ready
+                </span>
+              </div>
+
+              <MuscleMapSvg
+                freshness={freshness}
+                selectedMuscles={targetMuscles}
+                highlightedMuscle={hoveredMuscle}
+                onHoverMuscle={setHoveredMuscle}
+                onSelectMuscle={
+                  settings.activeSplit === 'custom' ? toggleCustomMuscle : undefined
+                }
+                size="hero"
+              />
+
+              <div className="rounded-xl bg-[var(--bg-card)] border border-[var(--border-subtle)] px-3 py-2 flex items-center justify-between gap-2 text-xs">
+                {inspectedMuscle && inspectedFreshness ? (
+                  <>
+                    <div className="min-w-0">
+                      <span className="font-bold text-[var(--text-primary)]">
+                        {MUSCLE_LABELS[inspectedMuscle]}
+                      </span>
+                      <span className="text-[11px] text-[var(--text-muted)] ml-2">
+                        {hoveredMuscle ? 'Hovering' : 'Primary Target'} ·{' '}
+                        {inspectedFreshness.weeklyWorkingSets} sets (7d)
+                      </span>
+                    </div>
+                    <span className="font-extrabold tabular-nums text-[var(--accent)] shrink-0">
+                      {inspectedFreshness.freshnessPct}%
+                    </span>
+                  </>
+                ) : (
+                  <span className="text-[11px] text-[var(--text-muted)]">
+                    Hover any muscle group to inspect recovery &amp; 7d set volume
+                  </span>
+                )}
+              </div>
+            </div>
+
+            {/* Right Studio Telemetry + Controls + Start CTA */}
+            <div className="space-y-4 min-w-0">
+              <div className="grid grid-cols-2 gap-3">
+                <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/70 p-3.5">
+                  <div className="flex items-center justify-between text-[11px] text-[var(--text-muted)] font-semibold uppercase tracking-wider">
+                    <span>Target Readiness</span>
+                    <Activity className="h-3.5 w-3.5 text-[var(--emerald)]" />
+                  </div>
+                  <div className="text-2xl font-extrabold tabular-nums mt-1">
+                    {studioMetrics.avgTargetReadinessPct}%
+                  </div>
+                  <div className="text-[11px] text-[var(--text-secondary)] truncate mt-0.5">
+                    {targetMuscles.slice(0, 3).map((m) => MUSCLE_LABELS[m]).join(' · ') ||
+                      'Full-body flow'}
+                  </div>
+                </div>
+
+                <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/70 p-3.5">
+                  <div className="flex items-center justify-between text-[11px] text-[var(--text-muted)] font-semibold uppercase tracking-wider">
+                    <span>Est. Session</span>
+                    <Clock className="h-3.5 w-3.5 text-[var(--accent)]" />
+                  </div>
+                  <div className="text-2xl font-extrabold tabular-nums mt-1">
+                    ~{studioMetrics.estimatedMinutes} min
+                  </div>
+                  <div className="text-[11px] text-[var(--text-secondary)] tabular-nums mt-0.5">
+                    {previewWorkout.exercises.length} {isMobilityDay ? 'drills' : 'lifts'} ·{' '}
+                    {studioMetrics.totalWorkingSets} working sets
+                  </div>
+                </div>
+
+                <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/70 p-3.5">
+                  <div className="flex items-center justify-between text-[11px] text-[var(--text-muted)] font-semibold uppercase tracking-wider">
+                    <span>Weekly Rhythm</span>
+                    <Flame className="h-3.5 w-3.5 text-[var(--amber)]" />
+                  </div>
+                  <div className="text-2xl font-extrabold tabular-nums mt-1">
+                    {studioMetrics.sessionsThisWeek}/{studioMetrics.weeklyGoal}
+                  </div>
+                  <div className="text-[11px] text-[var(--text-secondary)] mt-0.5">
+                    Sessions logged in last 7 days
+                  </div>
+                </div>
+
+                <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/70 p-3.5">
+                  <div className="flex items-center justify-between text-[11px] text-[var(--text-muted)] font-semibold uppercase tracking-wider">
+                    <span>Recovery Watch</span>
+                    <TrendingUp className="h-3.5 w-3.5 text-[var(--blue)]" />
+                  </div>
+                  {studioMetrics.mostFatiguedMuscle ? (
+                    <>
+                      <div className="text-2xl font-extrabold tabular-nums mt-1 text-[var(--amber)]">
+                        {studioMetrics.mostFatiguedMuscle.pct}%
+                      </div>
+                      <div className="text-[11px] text-[var(--text-secondary)] truncate mt-0.5">
+                        {MUSCLE_LABELS[studioMetrics.mostFatiguedMuscle.muscle]} recovering
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div className="text-2xl font-extrabold mt-1 text-[var(--emerald)]">
+                        All Prime
+                      </div>
+                      <div className="text-[11px] text-[var(--text-secondary)] mt-0.5">
+                        Every muscle group &ge; 80% ready
+                      </div>
+                    </>
+                  )}
+                </div>
+              </div>
+
+              {/* Contextual Alerts (Mobility / Hybrid Taper / Pre-Long-Run / Strava) */}
+              {isMobilityDay && (
+                <div className="rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] px-3.5 py-2.5 text-xs text-[var(--text-secondary)]">
+                  {leastReadyMuscles.length > 0 ? (
+                    <span>
+                      <span className="font-semibold text-[var(--emerald)]">Least-Ready Focus:</span>{' '}
+                      Prioritizing drills for{' '}
+                      {leastReadyMuscles
+                        .slice(0, 4)
+                        .map((m) => `${MUSCLE_LABELS[m.muscle]} (${m.freshnessPct}%)`)
+                        .join(', ')}
+                      .
+                    </span>
+                  ) : (
+                    <span>
+                      <span className="font-semibold text-[var(--emerald)]">Balanced Recovery:</span>{' '}
+                      All muscles are 100% recovered — showing a balanced full-body mobility flow.
+                    </span>
+                  )}
+                </div>
+              )}
+
+              {settings.runnerFeaturesEnabled &&
+                !isMobilityDay &&
+                bannerState.showTaperBanner &&
+                hybridLookahead.reason && (
+                  <div className="rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs">
+                    <div className="text-[var(--text-secondary)]">
+                      <span className="font-semibold text-[var(--accent)]">Hybrid Plan:</span>{' '}
+                      {hybridLookahead.reason}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditedPreview(null);
+                        setTaperOverrideDate(taperAutoDeloadActive ? todayDateStr : null);
+                      }}
+                      className="px-2.5 py-1 rounded-lg bg-[var(--bg-card)] text-[var(--text-secondary)] font-semibold shrink-0"
+                    >
+                      {taperAutoDeloadActive ? 'Override to Normal' : 'Re-apply Deload'}
+                    </button>
+                  </div>
+                )}
+
+              {settings.runnerFeaturesEnabled &&
+                !isMobilityDay &&
+                bannerState.showPreLongRunBanner &&
+                bannerState.combinedReason && (
+                  <div className="rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs">
+                    <div className="text-[var(--text-secondary)]">
+                      <span className="font-semibold text-[var(--accent)]">Pre-Long-Run Tip:</span>{' '}
+                      {bannerState.combinedReason}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditedPreview(null);
+                        onChangeModifier('pre_long_run');
+                      }}
+                      className="px-2.5 py-1 rounded-lg bg-[var(--amber-soft)] text-[var(--amber)] font-semibold shrink-0"
+                    >
+                      Use Pre-Long-Run
+                    </button>
+                  </div>
+                )}
+
+              {settings.runnerFeaturesEnabled &&
+                bannerState.showPassiveStravaSummary &&
+                bannerState.passiveStravaText && (
+                  <div className="rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] px-3.5 py-2 text-xs text-[var(--text-secondary)]">
+                    <span className="font-semibold text-[#FC4C02]">Powered by Strava · 7d:</span>{' '}
+                    {bannerState.passiveStravaText}
+                  </div>
+                )}
+
+              {/* Session Mode + Custom Muscle Selector */}
+              {!isMobilityDay && (
+                <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/60 p-3 space-y-2">
+                  <div className="flex items-center justify-between text-[11px] text-[var(--text-secondary)]">
+                    <span className="font-semibold uppercase tracking-wider">Session Mode</span>
+                    {activeModifierMeta?.hint && (
+                      <span className="text-[var(--amber)] font-medium truncate ml-2">
+                        {activeModifierMeta.hint}
+                      </span>
+                    )}
+                  </div>
+                  <div
+                    className={`grid ${
+                      visibleModifiers.length === 3 ? 'grid-cols-3' : 'grid-cols-2'
+                    } gap-1.5 rounded-xl bg-[var(--bg-card)] p-1 border border-[var(--border-subtle)]`}
+                  >
+                    {visibleModifiers.map((mod) => {
+                      const active = effectiveModifier === mod.id;
+                      return (
+                        <button
+                          key={mod.id}
+                          type="button"
+                          onClick={() => {
+                            setEditedPreview(null);
+                            if (mod.id === 'normal' && hybridLookahead.mode === 'auto_deload') {
+                              setTaperOverrideDate(todayDateStr);
+                            } else if (mod.id === 'deload') {
+                              setTaperOverrideDate(null);
+                            }
+                            onChangeModifier(mod.id);
+                          }}
+                          className={`py-1.5 rounded-lg text-xs font-semibold transition ${
+                            active
+                              ? mod.id === 'normal'
+                                ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs'
+                                : 'bg-[var(--amber)] text-slate-950 shadow-xs'
+                              : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                          }`}
+                        >
+                          {mod.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {settings.activeSplit === 'custom' && !isMobilityDay && (
+                <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/60 p-3">
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)] mb-2">
+                    Tap muscles on body map or pills to customize today
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {ALL_MUSCLES.map((m) => {
+                      const selected = customMuscles.includes(m);
+                      return (
+                        <button
+                          key={m}
+                          type="button"
+                          onClick={() => toggleCustomMuscle(m)}
+                          className={`px-2.5 py-1 rounded-lg text-xs font-medium transition ${
+                            selected
+                              ? 'bg-[var(--accent)] text-white'
+                              : 'bg-[var(--bg-card)] text-[var(--text-secondary)] border border-[var(--border-subtle)]'
+                          }`}
+                        >
+                          {MUSCLE_LABELS[m]}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {scheduledStrengthToday && (
+                <div className="rounded-2xl border border-[var(--accent)]/40 bg-[var(--accent-soft)]/50 p-3.5 flex items-center justify-between gap-3 text-xs">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-[var(--accent)]">
+                      <Calendar className="h-3 w-3" />
+                      Scheduled for Today
+                      {scheduledStrengthToday.reminderEnabled && (
+                        <span className="inline-flex items-center gap-0.5 ml-1">
+                          <Bell className="h-3 w-3" />
+                          {scheduledStrengthToday.reminderTime ?? '07:00'}
+                        </span>
+                      )}
+                    </div>
+                    <div className="font-bold text-sm text-[var(--text-primary)] truncate mt-0.5">
+                      {scheduledStrengthToday.title}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const target = scheduledStrengthToday.strengthSnapshot ?? previewWorkout;
+                        if (
+                          hasActiveDraft &&
+                          !window.confirm(
+                            'You have an active workout in progress. Replace it and start this scheduled workout?'
+                          )
+                        ) {
+                          return;
+                        }
+                        onStartWorkout({
+                          ...target,
+                          id: crypto.randomUUID(),
+                          startedAt: new Date().toISOString(),
+                          updatedAt: new Date().toISOString(),
+                        });
+                      }}
+                      className="px-3 py-1.5 rounded-xl bg-[var(--accent)] text-white font-bold text-[11px] flex items-center gap-1"
+                    >
+                      <Play className="h-3 w-3 fill-current" />
+                      Start Scheduled
+                    </button>
+                    {loadedScheduledId === scheduledStrengthToday.id ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditedPreview(null);
+                          setLoadedScheduledId(null);
+                        }}
+                        className="px-2.5 py-1.5 rounded-xl bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[11px] font-semibold text-[var(--text-secondary)]"
+                      >
+                        Refresh Targets
+                      </button>
+                    ) : (
+                      scheduledStrengthToday.strengthSnapshot && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (
+                              scheduledStrengthToday.strengthDayKey &&
+                              (scheduledStrengthToday.strengthDayKey === MOBILITY_DAY_KEY ||
+                                split.days.some(
+                                  (d) => d.key === scheduledStrengthToday.strengthDayKey
+                                ))
+                            ) {
+                              setSelectedDayKey(scheduledStrengthToday.strengthDayKey);
+                            }
+                            setEditedPreview(scheduledStrengthToday.strengthSnapshot ?? null);
+                            setLoadedScheduledId(scheduledStrengthToday.id);
+                          }}
+                          className="px-2.5 py-1.5 rounded-xl bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[11px] font-semibold text-[var(--text-primary)]"
+                        >
+                          Load Lineup
+                        </button>
+                      )
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* Primary Desktop Start Workout Action Bar */}
+              <div className="flex items-center gap-2.5 pt-1">
+                <button
+                  type="button"
+                  onClick={handleStartCurrentPreview}
+                  className="flex-1 h-13 rounded-2xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white font-bold text-base flex items-center justify-center gap-2 shadow-lg shadow-[var(--accent)]/20 active:scale-[0.99] transition"
+                >
+                  <Play className="h-5 w-5 fill-current" />
+                  Start Workout
+                </button>
+                {onSavePlannedWorkout && (
+                  <button
+                    type="button"
+                    onClick={() => setShowScheduleModal(true)}
+                    className="h-13 px-4 rounded-2xl bg-[var(--bg-surface)] hover:bg-[var(--bg-input)] border border-[var(--border-subtle)] text-sm font-semibold text-[var(--text-primary)] flex items-center gap-1.5 transition"
+                    title="Schedule this workout for a chosen day"
+                  >
+                    <CalendarPlus className="h-4 w-4 text-[var(--accent)]" />
+                    Schedule
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={handleRegenerate}
+                  className="h-13 px-4 rounded-2xl bg-[var(--bg-surface)] hover:bg-[var(--bg-input)] border border-[var(--border-subtle)] text-sm font-semibold text-[var(--text-primary)] flex items-center gap-1.5 transition"
+                  title="Generate a fresh variation"
+                >
+                  <RefreshCw className="h-4 w-4 text-[var(--accent)]" />
+                  Shuffle
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* ================= MOBILE CONTROLS & START CTA (< 1024px) ================= */}
+      <div className="lg:hidden space-y-4">
         {/* Split, Modifier & Quick Gym Switcher */}
       <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4">
         <div className="flex items-start justify-between gap-2 mb-3">
@@ -1254,115 +1838,7 @@ export function TrainView({
         </div>
       </div>
 
-      {upcomingScheduledStrength.length > 0 && (
-        <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 space-y-2.5">
-          <div className="flex items-center justify-between text-xs">
-            <span className="font-semibold uppercase tracking-wider text-[11px] text-[var(--text-secondary)] flex items-center gap-1.5">
-              <Calendar className="h-3.5 w-3.5 text-[var(--accent)]" />
-              Scheduled Workouts
-            </span>
-            <span className="text-[11px] text-[var(--text-muted)]">
-              {upcomingScheduledStrength.length} upcoming
-            </span>
-          </div>
-          <div className="space-y-1.5">
-            {upcomingScheduledStrength.map((pw) => {
-              const isToday = pw.scheduledDate === todayDateStr;
-              const isLoaded = loadedScheduledId === pw.id;
-              return (
-                <div
-                  key={pw.id}
-                  className={`rounded-xl border px-3 py-2 flex items-center justify-between gap-2 text-xs ${
-                    isLoaded
-                      ? 'border-[var(--accent)] bg-[var(--accent-soft)]/40'
-                      : 'border-[var(--border-subtle)] bg-[var(--bg-surface)]'
-                  }`}
-                >
-                  <div className="min-w-0">
-                    <div className="font-semibold truncate flex items-center gap-1.5">
-                      <span>{pw.title}</span>
-                      {pw.reminderEnabled && (
-                        <span
-                          className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-[var(--accent-soft)] text-[var(--accent)] text-[10px] font-bold shrink-0"
-                          title={`Reminder at ${pw.reminderTime ?? '07:00'}`}
-                        >
-                          <Bell className="h-2.5 w-2.5" />
-                          {pw.reminderTime ?? '07:00'}
-                        </span>
-                      )}
-                    </div>
-                    <div className="text-[10px] text-[var(--text-muted)]">
-                      {isToday
-                        ? 'Today'
-                        : new Date(`${pw.scheduledDate}T12:00:00`).toLocaleDateString('en-US', {
-                            weekday: 'short',
-                            month: 'short',
-                            day: 'numeric',
-                          })}
-                      {pw.strengthSnapshot?.exercises?.length
-                        ? ` · ${pw.strengthSnapshot.exercises.length} lifts saved`
-                        : ''}
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-1 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (
-                          pw.strengthDayKey &&
-                          (pw.strengthDayKey === MOBILITY_DAY_KEY ||
-                            split.days.some((d) => d.key === pw.strengthDayKey))
-                        ) {
-                          setSelectedDayKey(pw.strengthDayKey);
-                        }
-                        setEditedPreview(pw.strengthSnapshot ?? null);
-                        setLoadedScheduledId(pw.id);
-                      }}
-                      className="px-2 py-1 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[11px] font-semibold text-[var(--text-primary)]"
-                    >
-                      {isLoaded ? 'Loaded' : 'Load'}
-                    </button>
-                    {onDeletePlannedWorkout && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (loadedScheduledId === pw.id) {
-                            setLoadedScheduledId(null);
-                            setEditedPreview(null);
-                          }
-                          onDeletePlannedWorkout(pw.id);
-                        }}
-                        className="h-7 w-7 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] flex items-center justify-center text-[var(--text-muted)] hover:text-rose-400"
-                        aria-label={`Remove ${pw.title}`}
-                        title="Remove scheduled workout"
-                      >
-                        <Trash2 className="h-3 w-3" />
-                      </button>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
-      </div>
-
-      <div className="space-y-4">
-        {scheduledToast && (
-          <div className="rounded-xl border border-[var(--emerald)]/40 bg-[var(--emerald-soft)] px-3 py-2 text-xs font-semibold text-[var(--emerald)] flex items-center justify-between">
-            <span>{scheduledToast}</span>
-            <button
-              type="button"
-              onClick={() => setScheduledToast(null)}
-              className="underline text-[11px]"
-            >
-              Dismiss
-            </button>
-          </div>
-        )}
-
-        {scheduledStrengthToday && (
+      {scheduledStrengthToday && (
           <div className="rounded-2xl border border-[var(--accent)]/40 bg-[var(--accent-soft)]/50 p-3.5 flex flex-wrap items-center justify-between gap-2.5 text-xs">
             <div className="min-w-0">
               <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-[var(--accent)]">
@@ -1448,23 +1924,10 @@ export function TrainView({
           </div>
         )}
 
-        {/* Primary Start CTA + Schedule + Shuffle */}
+        {/* Primary Mobile Start CTA + Schedule + Shuffle */}
       <div className="flex gap-2">
         <button
-          onClick={() => {
-            if (
-              hasActiveDraft &&
-              !window.confirm('You have an active workout in progress. Replace it and start a new one?')
-            ) {
-              return;
-            }
-            onStartWorkout({
-              ...previewWorkout,
-              id: crypto.randomUUID(),
-              startedAt: new Date().toISOString(),
-              updatedAt: new Date().toISOString(),
-            });
-          }}
+          onClick={handleStartCurrentPreview}
           className="flex-1 h-13 rounded-2xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white font-bold text-base flex items-center justify-center gap-2 shadow-lg shadow-[var(--accent)]/20 active:scale-[0.99] transition"
         >
           <Play className="h-5 w-5 fill-current" />
@@ -1490,7 +1953,23 @@ export function TrainView({
           <span className="hidden xs:inline sm:inline">Shuffle</span>
         </button>
       </div>
+      </div>
 
+      {/* ================= LOWER WORKSPACE: LINEUP + DESKTOP RIGHT RAIL ================= */}
+      {scheduledToast && (
+        <div className="rounded-xl border border-[var(--emerald)]/40 bg-[var(--emerald-soft)] px-3.5 py-2.5 text-xs font-semibold text-[var(--emerald)] flex items-center justify-between">
+          <span>{scheduledToast}</span>
+          <button
+            type="button"
+            onClick={() => setScheduledToast(null)}
+            className="underline text-[11px]"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_340px] lg:gap-5 lg:items-start space-y-4 lg:space-y-0">
       {/* Generated Workout List */}
       <div
         data-no-ptr={dragId || swipeState ? 'true' : undefined}
@@ -1733,7 +2212,7 @@ export function TrainView({
                     ? { transform: `translate3d(${activeSwipe.offsetX}px, 0, 0)` }
                     : undefined
                 }
-                className={`relative rounded-2xl border bg-[var(--bg-card)] p-3.5 flex items-center justify-between gap-2 touch-pan-y select-none ${
+                className={`relative rounded-2xl border bg-[var(--bg-card)] p-3.5 lg:p-4 flex items-center justify-between gap-2 touch-pan-y select-none ${
                   isSwiping ? '' : 'transition-[transform,box-shadow] duration-200 ease-out'
                 } ${
                   exRow.supersetGroup
@@ -1745,7 +2224,10 @@ export function TrainView({
                     : 'cursor-pointer hover:border-[var(--accent)]/40'
                 }`}
               >
-              <div className="flex items-center gap-2 min-w-0 flex-1">
+              <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                <span className="hidden lg:flex h-6 w-6 rounded-lg bg-[var(--bg-surface)] text-[10px] font-bold tabular-nums text-[var(--text-muted)] items-center justify-center shrink-0">
+                  {String(idx + 1).padStart(2, '0')}
+                </span>
                 {previewWorkout.exercises.length > 1 && (
                   <button
                     type="button"
@@ -1880,7 +2362,290 @@ export function TrainView({
           );
         })}
       </div>
+
+      {/* Desktop Studio Right Rail: Target Readiness Bars + Upcoming Scheduled + Last Session */}
+      <aside className="hidden lg:flex lg:flex-col gap-4 lg:sticky lg:top-6">
+        <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 space-y-3">
+          <div className="flex items-center justify-between text-xs">
+            <span className="font-semibold uppercase tracking-wider text-[11px] text-[var(--text-secondary)]">
+              Target Muscle Readiness
+            </span>
+            <span className="text-[11px] text-[var(--text-muted)] tabular-nums">
+              {targetMuscles.length} groups
+            </span>
+          </div>
+          <div className="space-y-2">
+            {targetMuscles.map((m) => {
+              const f = freshness[m];
+              const isHov = hoveredMuscle === m;
+              const barColor =
+                f.freshnessPct >= 80
+                  ? 'bg-[var(--emerald)]'
+                  : f.freshnessPct >= 50
+                  ? 'bg-[var(--amber)]'
+                  : 'bg-[var(--accent)]';
+              return (
+                <div
+                  key={m}
+                  onMouseEnter={() => setHoveredMuscle(m)}
+                  onMouseLeave={() => setHoveredMuscle(null)}
+                  className={`rounded-xl px-3 py-2 border transition cursor-default ${
+                    isHov
+                      ? 'bg-[var(--bg-input)] border-[var(--accent)]/60'
+                      : 'bg-[var(--bg-surface)] border-transparent'
+                  }`}
+                >
+                  <div className="flex items-center justify-between text-xs mb-1">
+                    <span className="font-semibold">{MUSCLE_LABELS[m]}</span>
+                    <span className="tabular-nums text-[11px] text-[var(--text-secondary)]">
+                      {f.freshnessPct}% · {f.weeklyWorkingSets} sets/7d
+                    </span>
+                  </div>
+                  <div className="h-1.5 rounded-full bg-[var(--bg-card)] overflow-hidden">
+                    <div
+                      className={`h-full ${barColor} transition-all`}
+                      style={{ width: `${f.freshnessPct}%` }}
+                    />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 space-y-2.5">
+          <div className="flex items-center justify-between text-xs">
+            <span className="font-semibold uppercase tracking-wider text-[11px] text-[var(--text-secondary)] flex items-center gap-1.5">
+              <Calendar className="h-3.5 w-3.5 text-[var(--accent)]" />
+              Scheduled Workouts
+            </span>
+            {onSavePlannedWorkout && (
+              <button
+                type="button"
+                onClick={() => setShowScheduleModal(true)}
+                className="text-[11px] font-semibold text-[var(--accent)] hover:underline"
+              >
+                + Schedule
+              </button>
+            )}
+          </div>
+          {upcomingScheduledStrength.length > 0 ? (
+            <div className="space-y-1.5">
+              {upcomingScheduledStrength.map((pw) => {
+                const isToday = pw.scheduledDate === todayDateStr;
+                const isLoaded = loadedScheduledId === pw.id;
+                return (
+                  <div
+                    key={pw.id}
+                    className={`rounded-xl border px-3 py-2 flex items-center justify-between gap-2 text-xs ${
+                      isLoaded
+                        ? 'border-[var(--accent)] bg-[var(--accent-soft)]/40'
+                        : 'border-[var(--border-subtle)] bg-[var(--bg-surface)]'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="font-semibold truncate flex items-center gap-1.5">
+                        <span>{pw.title}</span>
+                        {pw.reminderEnabled && (
+                          <span
+                            className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-[var(--accent-soft)] text-[var(--accent)] text-[10px] font-bold shrink-0"
+                            title={`Reminder at ${pw.reminderTime ?? '07:00'}`}
+                          >
+                            <Bell className="h-2.5 w-2.5" />
+                            {pw.reminderTime ?? '07:00'}
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[10px] text-[var(--text-muted)]">
+                        {isToday
+                          ? 'Today'
+                          : new Date(`${pw.scheduledDate}T12:00:00`).toLocaleDateString('en-US', {
+                              weekday: 'short',
+                              month: 'short',
+                              day: 'numeric',
+                            })}
+                        {pw.strengthSnapshot?.exercises?.length
+                          ? ` · ${pw.strengthSnapshot.exercises.length} lifts saved`
+                          : ''}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (
+                            pw.strengthDayKey &&
+                            (pw.strengthDayKey === MOBILITY_DAY_KEY ||
+                              split.days.some((d) => d.key === pw.strengthDayKey))
+                          ) {
+                            setSelectedDayKey(pw.strengthDayKey);
+                          }
+                          setEditedPreview(pw.strengthSnapshot ?? null);
+                          setLoadedScheduledId(pw.id);
+                        }}
+                        className="px-2 py-1 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[11px] font-semibold text-[var(--text-primary)]"
+                      >
+                        {isLoaded ? 'Loaded' : 'Load'}
+                      </button>
+                      {onDeletePlannedWorkout && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (loadedScheduledId === pw.id) {
+                              setLoadedScheduledId(null);
+                              setEditedPreview(null);
+                            }
+                            onDeletePlannedWorkout(pw.id);
+                          }}
+                          className="h-7 w-7 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] flex items-center justify-center text-[var(--text-muted)] hover:text-rose-400"
+                          aria-label={`Remove ${pw.title}`}
+                          title="Remove scheduled workout"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
+              Assign this lineup to any upcoming date with an optional reminder notification.
+            </p>
+          )}
+        </div>
+
+        {lastMatchingWorkout && (
+          <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 space-y-2.5">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-semibold uppercase tracking-wider text-[11px] text-[var(--text-secondary)]">
+                Last Benchmark
+              </span>
+              <span className="text-[11px] text-[var(--text-muted)]">
+                {new Date(
+                  lastMatchingWorkout.completedAt ?? lastMatchingWorkout.startedAt
+                ).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
+              </span>
+            </div>
+            <div>
+              <div className="text-sm font-bold text-[var(--text-primary)]">
+                {lastMatchingWorkout.title}
+              </div>
+              <div className="text-[11px] text-[var(--text-secondary)] tabular-nums">
+                {Math.max(1, Math.round((lastMatchingWorkout.durationSec || 0) / 60))}m ·{' '}
+                {Math.round(lastMatchingWorkout.totalVolume || 0).toLocaleString()}{' '}
+                {settings.units}
+              </div>
+            </div>
+            <div className="space-y-1 pt-1 border-t border-[var(--border-subtle)] text-[11px]">
+              {lastMatchingWorkout.exercises.slice(0, 3).map((ex) => {
+                const d = exerciseMap[ex.exerciseId];
+                const done = ex.sets.filter((s) => !s.isWarmup && s.completed);
+                const top = done[0];
+                if (!d || !top) return null;
+                return (
+                  <div key={ex.id} className="flex items-center justify-between gap-2">
+                    <span className="text-[var(--text-secondary)] truncate">{d.name}</span>
+                    <span className="font-semibold tabular-nums shrink-0 text-[var(--text-primary)]">
+                      {formatWeightDisplay(top.weight, d.loadType, settings.units, d.dumbbellMode)}{' '}
+                      × {top.reps}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </aside>
       </div>
+
+      {/* Mobile-only Scheduled Workouts Card */}
+      {upcomingScheduledStrength.length > 0 && (
+        <div className="lg:hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 space-y-2.5">
+          <div className="flex items-center justify-between text-xs">
+            <span className="font-semibold uppercase tracking-wider text-[11px] text-[var(--text-secondary)] flex items-center gap-1.5">
+              <Calendar className="h-3.5 w-3.5 text-[var(--accent)]" />
+              Scheduled Workouts
+            </span>
+            <span className="text-[11px] text-[var(--text-muted)]">
+              {upcomingScheduledStrength.length} upcoming
+            </span>
+          </div>
+          <div className="space-y-1.5">
+            {upcomingScheduledStrength.map((pw) => {
+              const isToday = pw.scheduledDate === todayDateStr;
+              const isLoaded = loadedScheduledId === pw.id;
+              return (
+                <div
+                  key={pw.id}
+                  className={`rounded-xl border px-3 py-2 flex items-center justify-between gap-2 text-xs ${
+                    isLoaded
+                      ? 'border-[var(--accent)] bg-[var(--accent-soft)]/40'
+                      : 'border-[var(--border-subtle)] bg-[var(--bg-surface)]'
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <div className="font-semibold truncate flex items-center gap-1.5">
+                      <span>{pw.title}</span>
+                      {pw.reminderEnabled && (
+                        <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-[var(--accent-soft)] text-[var(--accent)] text-[10px] font-bold shrink-0">
+                          <Bell className="h-2.5 w-2.5" />
+                          {pw.reminderTime ?? '07:00'}
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-[10px] text-[var(--text-muted)]">
+                      {isToday
+                        ? 'Today'
+                        : new Date(`${pw.scheduledDate}T12:00:00`).toLocaleDateString('en-US', {
+                            weekday: 'short',
+                            month: 'short',
+                            day: 'numeric',
+                          })}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (
+                          pw.strengthDayKey &&
+                          (pw.strengthDayKey === MOBILITY_DAY_KEY ||
+                            split.days.some((d) => d.key === pw.strengthDayKey))
+                        ) {
+                          setSelectedDayKey(pw.strengthDayKey);
+                        }
+                        setEditedPreview(pw.strengthSnapshot ?? null);
+                        setLoadedScheduledId(pw.id);
+                      }}
+                      className="px-2 py-1 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[11px] font-semibold text-[var(--text-primary)]"
+                    >
+                      {isLoaded ? 'Loaded' : 'Load'}
+                    </button>
+                    {onDeletePlannedWorkout && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (loadedScheduledId === pw.id) {
+                            setLoadedScheduledId(null);
+                            setEditedPreview(null);
+                          }
+                          onDeletePlannedWorkout(pw.id);
+                        }}
+                        className="h-7 w-7 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] flex items-center justify-center text-[var(--text-muted)] hover:text-rose-400"
+                        aria-label={`Remove ${pw.title}`}
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {detailExRow && detailDef && (
         <LiftDetailModal
