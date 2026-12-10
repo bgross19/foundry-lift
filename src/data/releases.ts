@@ -10,6 +10,15 @@ export interface ReleaseNote {
  */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '2.31.0',
+    date: '2026-12-10',
+    title: 'Desktop Command Center Homepage & Hero Body Readiness Map',
+    highlights: [
+      'Redesigned the desktop web homepage (`>= 1024px`) with a prominent interactive Anatomical Body Readiness Map positioned right above Start Workout, live muscle hover inspection, and 4 Studio KPIs (Target Readiness, Est. Session, Weekly Rhythm, and Recovery Watch).',
+      'Added a synchronized desktop right rail with interactive Target Muscle Readiness bars (hovering highlights that muscle on the hero body map), Scheduled Workouts management, and Last Benchmark progression context while preserving the streamlined mobile layout.',
+    ],
+  },
+  {
     version: '2.30.2',
     date: '2026-12-10',
     title: 'Improved Email Deliverability & One-Click Unsubscribe',

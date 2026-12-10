@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  computeDesktopStudioMetrics,
   computeHoldTimerSnapshot,
   findNextIncompleteExerciseId,
   findNextSupersetPartnerId,
@@ -7,7 +8,14 @@ import {
   isExerciseCompleted,
   summarizeCompletedExercise,
 } from '../workoutFocus';
-import type { ExerciseDef, WorkoutExercise, WorkoutSet } from '../../types/workout';
+import type {
+  ExerciseDef,
+  MuscleFreshness,
+  MuscleGroup,
+  Workout,
+  WorkoutExercise,
+  WorkoutSet,
+} from '../../types/workout';
 
 function makeSet(overrides: Partial<WorkoutSet> = {}): WorkoutSet {
   return {
@@ -285,5 +293,77 @@ describe('workoutFocus helpers', () => {
       countdownRemainingSec: 0,
       elapsedSec: 45,
     });
+  });
+
+  it('computes desktop studio hero metrics for readiness, session duration, and weekly rhythm', () => {
+    const nowMs = new Date('2026-12-10T18:00:00Z').getTime();
+    const muscles: MuscleGroup[] = [
+      'chest',
+      'back',
+      'shoulders',
+      'biceps',
+      'triceps',
+      'quads',
+      'hamstrings',
+      'glutes',
+      'calves',
+      'core',
+      'neck',
+    ];
+    const freshness = Object.fromEntries(
+      muscles.map((m) => [
+        m,
+        {
+          muscle: m,
+          freshnessPct: m === 'quads' ? 62 : m === 'chest' ? 92 : 98,
+          lastTrainedAt: null,
+          weeklyWorkingSets: m === 'quads' ? 9 : 0,
+        },
+      ])
+    ) as Record<MuscleGroup, MuscleFreshness>;
+
+    const previewWorkout: Workout = {
+      id: 'w-preview',
+      splitId: 'ppl',
+      dayKey: 'push',
+      title: 'Push Day',
+      gymProfile: 'commercial',
+      startedAt: '2026-12-10T18:00:00Z',
+      completedAt: null,
+      durationSec: 0,
+      totalVolume: 0,
+      notes: '',
+      cooldownCompleted: false,
+      updatedAt: '2026-12-10T18:00:00Z',
+      exercises: [
+        makeExercise('e1', [
+          makeSet({ id: 'wu', isWarmup: true }),
+          makeSet({ id: 's1' }),
+          makeSet({ id: 's2' }),
+          makeSet({ id: 's3' }),
+        ]),
+      ],
+    };
+
+    const completed: Workout[] = [
+      { ...previewWorkout, id: 'done-1', completedAt: '2026-12-08T17:00:00Z' },
+      { ...previewWorkout, id: 'done-old', completedAt: '2026-11-20T17:00:00Z' },
+    ];
+
+    const metrics = computeDesktopStudioMetrics({
+      previewWorkout,
+      targetMuscles: ['chest', 'shoulders'],
+      freshness,
+      completedWorkouts: completed,
+      weeklySessionGoal: 4,
+      nowMs,
+    });
+
+    expect(metrics.avgTargetReadinessPct).toBe(95);
+    expect(metrics.totalWorkingSets).toBe(3);
+    expect(metrics.estimatedMinutes).toBeGreaterThanOrEqual(15);
+    expect(metrics.sessionsThisWeek).toBe(1);
+    expect(metrics.weeklyGoal).toBe(4);
+    expect(metrics.mostFatiguedMuscle).toEqual({ muscle: 'quads', pct: 62 });
   });
 });
