@@ -10,6 +10,15 @@ export interface ReleaseNote {
  */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '2.31.1',
+    date: '2026-12-10',
+    title: 'High-Contrast Schedule Button',
+    highlights: [
+      'Styled the Schedule button next to Start Workout in a high-contrast royal blue (`bg-blue-600`) across desktop and mobile action bars so scheduling stands out clearly against dark and light themes.',
+      'Preserved white calendar iconography and bold typography on both desktop Hero and compact mobile action bars for immediate visual contrast.',
+    ],
+  },
+  {
     version: '2.31.0',
     date: '2026-12-10',
     title: 'Desktop Command Center Homepage & Hero Body Readiness Map',

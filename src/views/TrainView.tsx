@@ -1459,10 +1459,10 @@ export function TrainView({
                   <button
                     type="button"
                     onClick={() => setShowScheduleModal(true)}
-                    className="h-13 px-4 rounded-2xl bg-[var(--bg-surface)] hover:bg-[var(--bg-input)] border border-[var(--border-subtle)] text-sm font-semibold text-[var(--text-primary)] flex items-center gap-1.5 transition"
+                    className="h-13 px-4 rounded-2xl bg-blue-600 hover:bg-blue-500 text-white font-bold shadow-lg shadow-blue-600/20 text-sm flex items-center gap-1.5 transition"
                     title="Schedule this workout for a chosen day"
                   >
-                    <CalendarPlus className="h-4 w-4 text-[var(--accent)]" />
+                    <CalendarPlus className="h-4 w-4" />
                     Schedule
                   </button>
                 )}
@@ -1937,10 +1937,10 @@ export function TrainView({
           <button
             type="button"
             onClick={() => setShowScheduleModal(true)}
-            className="h-13 px-3.5 rounded-2xl bg-[var(--bg-card)] border border-[var(--border-subtle)] text-sm font-semibold text-[var(--text-primary)] flex items-center gap-1.5 active:scale-95 transition"
+            className="h-13 px-3.5 rounded-2xl bg-blue-600 hover:bg-blue-500 text-white font-bold shadow-lg shadow-blue-600/20 text-sm flex items-center gap-1.5 active:scale-95 transition"
             title="Schedule this workout for a chosen day"
           >
-            <CalendarPlus className="h-4 w-4 text-[var(--accent)]" />
+            <CalendarPlus className="h-4 w-4" />
             <span className="hidden sm:inline">Schedule</span>
           </button>
         )}
