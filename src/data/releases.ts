@@ -10,6 +10,16 @@ export interface ReleaseNote {
  */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '2.28.0',
+    date: '2026-12-10',
+    title: 'Run Tab Upgrade: Race Plans, Weekly Routines & Partner Format',
+    highlights: [
+      'Renamed the Plan tab to Run and added 8 curated 5K / 10K / Half Marathon / Marathon training plans (Base & Performance levels) with backward Race-Date anchoring, mid-block trimming, Saturday/Sunday long-run placement, and a live Active Race Block banner.',
+      'Added an open `foundry-plan/v1` Partner JSON importer so external running coaches, clubs, and future TempoHQ plans preserve attribution while dynamically binding to your live Pace Zones and miles/km unit.',
+      'Added 1-tap Copy Previous Week, Saved Weekly Routines, Quick Move / Swap Day controls, Clear Week, and a 6-week Planned vs Strava Block Volume Trend chart.',
+    ],
+  },
+  {
     version: '2.27.0',
     date: '2026-12-10',
     title: 'Garmin Connect Direct Watch Sync Architecture',

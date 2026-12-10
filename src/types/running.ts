@@ -105,3 +105,83 @@ export interface GarminStatus {
   permissions: string[];
   connectedAt: string | null;
 }
+
+export type RunPlanLevel = 'base' | 'performance';
+export type RunPlanPhase = 'Base' | 'Build' | 'Cutback' | 'Peak' | 'Taper' | 'Race Week';
+
+export interface RunPlanProvider {
+  id: string;
+  name: string;
+  tagline?: string;
+  websiteUrl?: string;
+  badgeLabel?: string;
+  license?: string;
+}
+
+export interface RunPlanDaySpec {
+  dayOfWeek: number; // 0 = Mon .. 6 = Sun
+  title: string;
+  runCategory: RunCategory;
+  priority: RunPriority;
+  notes?: string;
+  steps: RunWorkoutNode[];
+}
+
+export interface RunPlanWeekSpec {
+  weekNumber: number;
+  phase: RunPlanPhase;
+  focusNote?: string;
+  days: RunPlanDaySpec[];
+}
+
+export interface FoundryRunPlanV1 {
+  schemaVersion: 'foundry-plan/v1';
+  id: string;
+  name: string;
+  distance: RaceDistanceKey;
+  level: RunPlanLevel;
+  weeksCount: number;
+  daysPerWeek: number;
+  peakWeeklyMiles: number;
+  summary: string;
+  tags?: string[];
+  provider: RunPlanProvider;
+  weeks: RunPlanWeekSpec[];
+}
+
+export interface ActiveRunPlanState {
+  blockId: string;
+  planId: string;
+  planName: string;
+  distance: RaceDistanceKey;
+  level: RunPlanLevel;
+  provider: RunPlanProvider;
+  raceName: string;
+  raceDate: string; // YYYY-MM-DD
+  startMonday: string; // YYYY-MM-DD
+  totalWeeks: number;
+  trimmedWeeks: number;
+  longRunDay: 5 | 6; // 5 = Sat, 6 = Sun
+  weekPhases: Array<{
+    weekNumber: number;
+    phase: RunPlanPhase;
+    mondayDate: string;
+  }>;
+  importedAt: string;
+}
+
+export interface SavedRunWeekRoutineItem {
+  dayOfWeek: number; // 0 = Mon .. 6 = Sun
+  title: string;
+  notes: string;
+  runCategory?: RunCategory;
+  priority?: RunPriority;
+  steps: RunWorkoutNode[];
+}
+
+export interface SavedRunWeekRoutine {
+  id: string;
+  name: string;
+  items: SavedRunWeekRoutineItem[];
+  updatedAt: string;
+}
