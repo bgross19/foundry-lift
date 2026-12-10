@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import {
   ArrowRightLeft,
+  Bell,
   BookmarkPlus,
   Calculator,
   Calendar,
@@ -82,7 +83,7 @@ interface Props {
   ) => void;
   onUpdateSettings?: (patch: Partial<UserSettings>) => void;
   onSavePaceZones: (profile: RunningPaceProfile | null, unit: RunDistanceUnit) => void;
-  onStartPrescribedLift?: (strengthDayKey?: string) => void;
+  onStartPrescribedLift?: (strengthDayKey?: string, plannedWorkoutId?: string) => void;
   onPushRunToIntervals?: (workout: PlannedWorkout) => Promise<void>;
   onPushRunToGarmin?: (workout: PlannedWorkout) => Promise<void>;
   stravaRuns?: StravaRunSummary[];
@@ -1270,6 +1271,17 @@ export function PlanView({
                           {pw.sport}
                         </span>
                       )}
+                      {pw.strengthSnapshot?.exercises?.length ? (
+                        <span className="px-2 py-0.5 rounded-full bg-[var(--bg-surface)] text-[var(--text-secondary)] font-semibold text-[10px]">
+                          {pw.strengthSnapshot.exercises.length} lifts
+                        </span>
+                      ) : null}
+                      {pw.reminderEnabled && (
+                        <span className="px-2 py-0.5 rounded-full bg-[var(--accent-soft)] text-[var(--accent)] font-semibold text-[10px] inline-flex items-center gap-0.5">
+                          <Bell className="h-2.5 w-2.5" />
+                          {pw.reminderTime ?? '07:00'}
+                        </span>
+                      )}
                       {pw.athleteRpe != null && (
                         <span className="px-2 py-0.5 rounded-full bg-[var(--amber-soft)] text-[var(--amber)] font-bold text-[10px]">
                           RPE {pw.athleteRpe}/10
@@ -1294,7 +1306,7 @@ export function PlanView({
                     {pw.sport !== 'run' && onStartPrescribedLift && (
                       <button
                         type="button"
-                        onClick={() => onStartPrescribedLift(pw.strengthDayKey)}
+                        onClick={() => onStartPrescribedLift(pw.strengthDayKey, pw.id)}
                         className="h-8 px-2.5 rounded-lg bg-[var(--accent)] text-white text-[11px] font-bold flex items-center gap-1"
                       >
                         <Play className="h-3 w-3 fill-current" />

@@ -1,4 +1,5 @@
 import { formatWeightDisplay } from '../engine/progression';
+import type { PlannedWorkout } from '../types/running';
 import type { ExerciseDef, Units, Workout } from '../types/workout';
 import { formatDuration, formatRest } from './format';
 import { isNativePlatform } from './nativePlatform';
@@ -316,4 +317,116 @@ export async function sendTestLockScreenNotification(): Promise<void> {
   } as NotificationOptions;
 
   await reg.showNotification('Foundry Lock-Screen Ready', options).catch(() => {});
+}
+
+export function hashPlannedIdToNotifId(plannedId: string): number {
+  let hash = 0;
+  for (let i = 0; i < plannedId.length; i++) {
+    hash = (hash * 31 + plannedId.charCodeAt(i)) >>> 0;
+  }
+  return 5000 + (hash % 95000);
+}
+
+function getLocalTodayStr(now: Date): string {
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function checkDueInAppReminders(
+  plannedWorkouts: PlannedWorkout[],
+  now: Date = new Date()
+): PlannedWorkout[] {
+  const todayStr = getLocalTodayStr(now);
+  const nowHm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+
+  return plannedWorkouts.filter((pw) => {
+    if (pw.status !== 'planned' || !pw.reminderEnabled) return false;
+    if (pw.scheduledDate !== todayStr) return false;
+    const targetTime = pw.reminderTime && /^\d{2}:\d{2}$/.test(pw.reminderTime)
+      ? pw.reminderTime
+      : '07:00';
+    return nowHm >= targetTime;
+  });
+}
+
+export async function scheduleWorkoutReminderNotification(
+  pw: PlannedWorkout
+): Promise<boolean> {
+  if (!pw.reminderEnabled) return false;
+  const timeStr =
+    pw.reminderTime && /^\d{2}:\d{2}$/.test(pw.reminderTime)
+      ? pw.reminderTime
+      : '07:00';
+
+  if (isNativePlatform()) {
+    try {
+      const perm = await requestNotificationPermission();
+      if (perm !== 'granted') return false;
+      const [y, mo, da] = pw.scheduledDate.split('-').map(Number);
+      const [hh, mm] = timeStr.split(':').map(Number);
+      const at = new Date(y, (mo || 1) - 1, da || 1, hh || 7, mm || 0, 0);
+      if (at.getTime() <= Date.now()) return false;
+      const { LocalNotifications } = await import('@capacitor/local-notifications');
+      const id = hashPlannedIdToNotifId(pw.id);
+      await LocalNotifications.cancel({ notifications: [{ id }] }).catch(() => {});
+      await LocalNotifications.schedule({
+        notifications: [
+          {
+            id,
+            title: `Scheduled Workout Today: ${pw.title}`,
+            body:
+              pw.strengthSnapshot?.exercises?.length
+                ? `${pw.strengthSnapshot.exercises.length} lifts ready in Foundry.`
+                : 'Open Foundry to start today’s session.',
+            schedule: { at },
+          },
+        ],
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  return getNotificationPermission() === 'granted';
+}
+
+export async function cancelWorkoutReminderNotification(
+  plannedId: string
+): Promise<void> {
+  if (isNativePlatform()) {
+    try {
+      const { LocalNotifications } = await import('@capacitor/local-notifications');
+      await LocalNotifications.cancel({
+        notifications: [{ id: hashPlannedIdToNotifId(plannedId) }],
+      });
+    } catch {
+      // Ignore native cancel errors
+    }
+  }
+}
+
+export async function showScheduledReminderBrowserNotification(
+  pw: PlannedWorkout
+): Promise<void> {
+  if (isNativePlatform() || getNotificationPermission() !== 'granted') return;
+  const reg = await getSwRegistration();
+  if (!reg) return;
+  const baseUrl = getAppBaseUrl();
+  const options = {
+    body: pw.notes?.trim()
+      ? `${pw.title} — ${pw.notes.trim()}`
+      : 'Ready when you are. Tap to open Foundry.',
+    tag: `foundry-reminder-${pw.id}`,
+    renotify: false,
+    silent: false,
+    icon: `${baseUrl}icon-192.png`,
+    badge: `${baseUrl}icon-192.png`,
+    data: { url: baseUrl },
+    actions: [{ action: 'open', title: 'Open Workout' }],
+  } as NotificationOptions;
+
+  await reg.showNotification(`Workout Reminder: ${pw.title}`, options).catch(() => {});
 }

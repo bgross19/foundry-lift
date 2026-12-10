@@ -9,12 +9,15 @@ import {
   CloudOff,
   Download,
   ExternalLink,
+  Eye,
   Footprints,
   LogOut,
+  Mail,
   Moon,
   Pencil,
   Plus,
   RefreshCw,
+  Send,
   ShieldCheck,
   SlidersHorizontal,
   Sparkles,
@@ -28,6 +31,13 @@ import { COPYRIGHT_NOTICE } from '../data/legal';
 import { getActiveAppUnlockOffer, MODEL_2_PRICING } from '../data/pricing';
 import { getEffectiveRunUnit } from '../engine/runningZones';
 import {
+  COMMON_TIMEZONES,
+  DAY_OF_WEEK_LABELS,
+  DEFAULT_WEEKLY_DIGEST_PREFS,
+  DIGEST_HOUR_OPTIONS,
+  formatDigestScheduleLabel,
+} from '../engine/weeklyDigest';
+import {
   countEnabledEquipment,
   EQUIPMENT_CATEGORIES,
   EQUIPMENT_LABELS,
@@ -39,6 +49,11 @@ import {
 import { acceptCoachInvite, revokeCoachLink } from '../lib/coachClient';
 import { GoogleSignInButton } from '../components/GoogleSignInButton';
 import { clearCachedExerciseImages } from '../lib/exerciseMedia';
+import {
+  fetchEmailDigestStatus,
+  saveEmailDigestPreferences,
+  sendTestWeeklyDigestEmail,
+} from '../lib/digestClient';
 import { COACHING_FEATURES_ENABLED } from '../lib/featureFlags';
 import { downloadFile, workoutsToCsv } from '../lib/format';
 import { signInWithGoogle } from '../lib/googleAuth';
@@ -67,14 +82,17 @@ import type {
   SavedGymProfileId,
   SplitId,
   StartingWeightBaselines,
+  StravaRunSummary,
   StravaStatus,
   Units,
   UserSettings,
+  WeeklyDigestPreferences,
   Workout,
 } from '../types/workout';
 import { CustomExerciseModal } from '../components/CustomExerciseModal';
 import { GymProfileIcon } from '../components/GymProfileIcon';
 import { StartingWeightEstimatorForm } from '../components/StartingWeightEstimatorForm';
+import { WeeklyDigestPreviewModal } from '../components/WeeklyDigestPreviewModal';
 
 interface Props {
   settings: UserSettings;
@@ -88,6 +106,7 @@ interface Props {
   lastSyncedAt: string | null;
   stravaStatus: StravaStatus;
   stravaRunsCount: number;
+  stravaRuns?: StravaRunSummary[];
   intervalsStatus: IntervalsStatus;
   garminStatus: GarminStatus;
   athleteCoachLinks: CoachAthleteLink[];
@@ -203,6 +222,7 @@ export function SettingsView({
   lastSyncedAt,
   stravaStatus,
   stravaRunsCount,
+  stravaRuns = [],
   intervalsStatus,
   garminStatus,
   athleteCoachLinks,
@@ -278,6 +298,53 @@ export function SettingsView({
   const [intervalsFeedback, setIntervalsFeedback] = useState<string | null>(null);
   const [garminBusy, setGarminBusy] = useState(false);
   const [garminFeedback, setGarminFeedback] = useState<string | null>(null);
+  const [showDigestPreview, setShowDigestPreview] = useState(false);
+  const [digestSending, setDigestSending] = useState(false);
+  const [digestFeedback, setDigestFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+  const [emailServiceConfigured, setEmailServiceConfigured] = useState<boolean | null>(null);
+
+  const weeklyDigestPrefs: WeeklyDigestPreferences =
+    settings.weeklyDigest ?? DEFAULT_WEEKLY_DIGEST_PREFS();
+
+  const timezoneOptions = COMMON_TIMEZONES.includes(weeklyDigestPrefs.timezone)
+    ? COMMON_TIMEZONES
+    : [weeklyDigestPrefs.timezone, ...COMMON_TIMEZONES];
+
+  useEffect(() => {
+    if (!userEmail) {
+      setEmailServiceConfigured(null);
+      return;
+    }
+    fetchEmailDigestStatus().then((res) => {
+      setEmailServiceConfigured(res.configured);
+      if (res.preferences && !settings.weeklyDigest) {
+        onUpdateSettings({ weeklyDigest: res.preferences });
+      }
+    });
+  }, [userEmail]);
+
+  const updateWeeklyDigest = (patch: Partial<WeeklyDigestPreferences>) => {
+    const next: WeeklyDigestPreferences = {
+      ...weeklyDigestPrefs,
+      ...patch,
+      updatedAt: new Date().toISOString(),
+    };
+    onUpdateSettings({ weeklyDigest: next });
+    if (userEmail && !demoMode) {
+      saveEmailDigestPreferences(next).then((res) => {
+        if (!res.ok && res.error) {
+          setDigestFeedback({ ok: false, text: res.error });
+        } else if (patch.enabled !== undefined) {
+          setDigestFeedback({
+            ok: true,
+            text: next.enabled
+              ? `Weekly progress email scheduled for ${formatDigestScheduleLabel(next)}.`
+              : 'Weekly progress email turned off.',
+          });
+        }
+      });
+    }
+  };
 
   const isSectionOpen = (id: string, forceOpen = false): boolean => {
     if (forceOpen) return true;
@@ -883,6 +950,153 @@ export function SettingsView({
                   className="h-4 w-4 accent-[var(--accent)]"
                 />
               </label>
+            </div>
+
+            <div className="space-y-3 pt-3 border-t border-[var(--border-subtle)] text-xs">
+              <label className="flex items-start justify-between gap-3 cursor-pointer">
+                <div className="flex items-start gap-2">
+                  <Mail className="h-4 w-4 mt-0.5 text-[var(--accent)] shrink-0" />
+                  <div>
+                    <div className="font-semibold">Weekly Progress Email (Opt-In)</div>
+                    <div className="text-[11px] text-[var(--text-muted)]">
+                      Receive an encouraging weekly recap of sessions, tonnage, PRs, previous lifts, and upcoming scheduled workouts.
+                    </div>
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={weeklyDigestPrefs.enabled}
+                  onChange={(e) => updateWeeklyDigest({ enabled: e.target.checked })}
+                  className="h-4 w-4 mt-0.5 accent-[var(--accent)] shrink-0"
+                />
+              </label>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <label className="block space-y-1">
+                  <span className="text-[11px] text-[var(--text-secondary)]">Day</span>
+                  <select
+                    value={weeklyDigestPrefs.dayOfWeek}
+                    onChange={(e) => updateWeeklyDigest({ dayOfWeek: Number(e.target.value) })}
+                    className="w-full h-9 px-2.5 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)] font-semibold"
+                  >
+                    {DAY_OF_WEEK_LABELS.map((day, idx) => (
+                      <option key={day} value={idx}>
+                        {day}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="block space-y-1">
+                  <span className="text-[11px] text-[var(--text-secondary)]">Time</span>
+                  <select
+                    value={weeklyDigestPrefs.hour}
+                    onChange={(e) => updateWeeklyDigest({ hour: Number(e.target.value) })}
+                    className="w-full h-9 px-2.5 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)] font-semibold"
+                  >
+                    {DIGEST_HOUR_OPTIONS.map((opt) => (
+                      <option key={opt.hour} value={opt.hour}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="block space-y-1">
+                  <span className="text-[11px] text-[var(--text-secondary)]">Timezone</span>
+                  <select
+                    value={weeklyDigestPrefs.timezone}
+                    onChange={(e) => updateWeeklyDigest({ timezone: e.target.value })}
+                    className="w-full h-9 px-2.5 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)] font-semibold"
+                  >
+                    {timezoneOptions.map((tz) => (
+                      <option key={tz} value={tz}>
+                        {tz.replace(/_/g, ' ')}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+
+              <div className="flex flex-wrap gap-3 text-[11px]">
+                <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={weeklyDigestPrefs.includeLifts}
+                    onChange={(e) => updateWeeklyDigest({ includeLifts: e.target.checked })}
+                    className="h-3.5 w-3.5 accent-[var(--accent)]"
+                  />
+                  <span>Previous Lifts &amp; PRs</span>
+                </label>
+                {settings.runnerFeaturesEnabled && (
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={weeklyDigestPrefs.includeRuns}
+                      onChange={(e) => updateWeeklyDigest({ includeRuns: e.target.checked })}
+                      className="h-3.5 w-3.5 accent-[var(--accent)]"
+                    />
+                    <span>Running Summary</span>
+                  </label>
+                )}
+                <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={weeklyDigestPrefs.includeUpcoming}
+                    onChange={(e) => updateWeeklyDigest({ includeUpcoming: e.target.checked })}
+                    className="h-3.5 w-3.5 accent-[var(--accent)]"
+                  />
+                  <span>Upcoming Scheduled</span>
+                </label>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowDigestPreview(true)}
+                  className="px-3 py-1.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[11px] font-semibold text-[var(--text-primary)] flex items-center gap-1.5"
+                >
+                  <Eye className="h-3.5 w-3.5 text-[var(--accent)]" />
+                  Preview Email
+                </button>
+                <button
+                  type="button"
+                  disabled={!userEmail || digestSending}
+                  onClick={async () => {
+                    setDigestSending(true);
+                    setDigestFeedback(null);
+                    const res = await sendTestWeeklyDigestEmail(weeklyDigestPrefs);
+                    setDigestFeedback({ ok: res.ok, text: res.message });
+                    setDigestSending(false);
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-[var(--accent-soft)] text-[11px] font-semibold text-[var(--accent)] flex items-center gap-1.5 disabled:opacity-50"
+                >
+                  <Send className="h-3.5 w-3.5" />
+                  {digestSending ? 'Sending...' : 'Send Test Email'}
+                </button>
+                {!userEmail && (
+                  <span className="text-[11px] text-[var(--text-muted)]">
+                    Sign in below to enable cloud delivery.
+                  </span>
+                )}
+                {userEmail && emailServiceConfigured === false && (
+                  <span className="text-[11px] text-[var(--amber)]">
+                    Resend email key pending setup (Preview works now).
+                  </span>
+                )}
+              </div>
+
+              {digestFeedback && (
+                <div
+                  className={`rounded-xl px-3 py-2 text-[11px] font-medium border ${
+                    digestFeedback.ok
+                      ? 'bg-[var(--emerald-soft)] border-[var(--emerald)]/40 text-[var(--emerald)]'
+                      : 'bg-[var(--amber-soft)] border-[var(--amber)]/40 text-[var(--amber)]'
+                  }`}
+                >
+                  {digestFeedback.text}
+                </div>
+              )}
             </div>
 
             <div className="space-y-2 pt-3 border-t border-[var(--border-subtle)] text-xs">
@@ -2374,6 +2588,19 @@ export function SettingsView({
             setEditingCustomEx(null);
           }}
           onClose={() => setEditingCustomEx(null)}
+        />
+      )}
+
+      {showDigestPreview && (
+        <WeeklyDigestPreviewModal
+          prefs={weeklyDigestPrefs}
+          settings={settings}
+          workouts={workouts}
+          plannedWorkouts={plannedWorkouts}
+          stravaRuns={stravaRuns}
+          customExercises={customExercises}
+          userEmail={userEmail}
+          onClose={() => setShowDigestPreview(false)}
         />
       )}
     </div>

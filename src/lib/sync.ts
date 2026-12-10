@@ -35,6 +35,7 @@ import type {
   TrainingModifier,
   Units,
   UserSettings,
+  WeeklyDigestPreferences,
   Workout,
   WorkoutExercise,
   WorkoutSet,
@@ -92,6 +93,7 @@ export function extractExtendedSettings(s: UserSettings): Record<string, unknown
     showExerciseImages:
       s.showExerciseImages ?? DEFAULT_SETTINGS.showExerciseImages,
     gymProfileEquipment: s.gymProfileEquipment ?? {},
+    weeklyDigest: s.weeklyDigest ?? null,
   };
 }
 
@@ -122,6 +124,7 @@ export function mergeExtendedSettings(
   | 'isolationSetsPerLift'
   | 'showExerciseImages'
   | 'gymProfileEquipment'
+  | 'weeklyDigest'
 > {
   const ext =
     remoteJson && typeof remoteJson === 'object' && !Array.isArray(remoteJson)
@@ -218,6 +221,10 @@ export function mergeExtendedSettings(
     gymProfileEquipment:
       normalizeGymProfileEquipmentMap(ext.gymProfileEquipment) ??
       localSettings.gymProfileEquipment,
+    weeklyDigest:
+      ext.weeklyDigest && typeof ext.weeklyDigest === 'object' && !Array.isArray(ext.weeklyDigest)
+        ? (ext.weeklyDigest as WeeklyDigestPreferences)
+        : localSettings.weeklyDigest,
   };
 }
 
@@ -409,7 +416,7 @@ async function applyOpToCloud(userId: string, op: SyncOp): Promise<void> {
 
   if (op.type === 'upsert_planned_workout') {
     const pw = op.payload;
-    const { error } = await sb.from('planned_workouts').upsert({
+    const baseRow = {
       id: pw.id,
       user_id: userId,
       scheduled_date: pw.scheduledDate,
@@ -434,8 +441,33 @@ async function applyOpToCloud(userId: string, op: SyncOp): Promise<void> {
       athlete_comment: pw.athleteComment ?? '',
       athlete_rpe: pw.athleteRpe ?? null,
       updated_at: pw.updatedAt,
-    });
-    if (error) throw error;
+    };
+
+    const extendedRow = {
+      ...baseRow,
+      workout_snapshot: pw.strengthSnapshot ?? null,
+      reminder_enabled: Boolean(pw.reminderEnabled),
+      reminder_time: pw.reminderTime ?? null,
+      reminder_timezone: pw.reminderTimezone ?? null,
+      reminder_sent_at: pw.reminderSentAt ?? null,
+    };
+
+    const { error } = await sb.from('planned_workouts').upsert(extendedRow);
+    if (error) {
+      const code = (error as { code?: string; message?: string }).code ?? '';
+      const msg = (error as { message?: string }).message ?? '';
+      if (
+        code === '42703' ||
+        code === 'PGRST204' ||
+        msg.includes('workout_snapshot') ||
+        msg.includes('reminder_enabled')
+      ) {
+        const { error: fallbackErr } = await sb.from('planned_workouts').upsert(baseRow);
+        if (fallbackErr) throw fallbackErr;
+        return;
+      }
+      throw error;
+    }
     return;
   }
 
@@ -841,6 +873,26 @@ export async function pullAndMergeCloud(userId: string): Promise<{
         row.estimated_duration_sec != null ? Number(row.estimated_duration_sec) : null,
       steps: Array.isArray(row.steps) ? (row.steps as RunWorkoutNode[]) : [],
       strengthDayKey: row.strength_day_key ?? undefined,
+      strengthSnapshot:
+        row.workout_snapshot && typeof row.workout_snapshot === 'object'
+          ? (row.workout_snapshot as Workout)
+          : localMatch?.strengthSnapshot ?? null,
+      reminderEnabled:
+        typeof row.reminder_enabled === 'boolean'
+          ? row.reminder_enabled
+          : localMatch?.reminderEnabled ?? false,
+      reminderTime:
+        row.reminder_time != null
+          ? String(row.reminder_time)
+          : localMatch?.reminderTime ?? null,
+      reminderTimezone:
+        row.reminder_timezone != null
+          ? String(row.reminder_timezone)
+          : localMatch?.reminderTimezone ?? null,
+      reminderSentAt:
+        row.reminder_sent_at != null
+          ? String(row.reminder_sent_at)
+          : localMatch?.reminderSentAt ?? null,
       completedWorkoutId: row.completed_workout_id ?? null,
       completedStravaActivityId,
       stravaActual:
