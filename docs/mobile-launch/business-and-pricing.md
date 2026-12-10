@@ -1,4 +1,4 @@
-# Foundry Operating Costs, Pricing Strategy & Billing Architecture
+# Foundry Operating Costs, Model 2 Pricing Strategy & Billing Architecture
 
 Because Foundry’s core intelligence (workout generation, progressive overload, muscle freshness math, training pace zones, and binary `.fit` encoding) runs **directly on the athlete’s device** with a lightweight Postgres/Edge-Function backend, operating costs remain minimal as the user base grows.
 
@@ -6,73 +6,78 @@ Because Foundry’s core intelligence (workout generation, progressive overload,
 
 ## 1. Operating Cost Breakdown
 
-### A. Fixed & Launch Overhead (0 – 2,000 Active Users): ~\$50–\$100 / month
+### A. Fixed & Launch Overhead (0 – 2,000 Active Users): ~$50–$100 / month
 | Item | Cost | Notes |
 |---|---|---|
-| **Supabase Pro** | **\$25 / mo** | Needed for production availability (Free tier pauses after 7 days inactivity). Includes 100,000 MAU, 8 GB Postgres DB, 250 GB egress, daily backups, and 2M Edge Function calls. |
-| **Static Web Hosting & Domain** | **\$1–\$2 / mo** | Cloudflare Pages / GitHub Pages / Vercel free tier + ~\$12–\$15/yr custom domain (e.g. `foundrylift.com`). |
-| **Transactional Email** | **\$0 – \$20 / mo** | Resend or Postmark for auth, password resets, and team alerts (free tier up to ~3,000 emails/mo). |
-| **App Store & Play Store** | **~\$9 / mo** | Apple Developer Program (\$99/yr) + Google Play Console (\$25 one-time). |
-| **LLC Formation** | **~\$100–\$150 setup** | Required for business legal separation, App Store company enrollment, and Garmin Starter API business verification. |
-| **General Liability / E&O Insurance** | **\$35 – \$60 / mo** | Recommended once collecting paid subscriptions alongside Terms of Service and fitness liability disclosures. |
+| **Supabase Pro** | **$25 / mo** | Production availability (prevents 7-day inactivity pause). Includes 100,000 MAU, 8 GB Postgres DB, 250 GB egress, daily backups, and 2M Edge Function calls. |
+| **Cloudflare Workers & Domain** | **~$1–$2 / mo** | Free-tier Cloudflare Workers Static Assets hosting (`foundrylift.com` landing showcase + `app.foundrylift.com` PWA) + custom domain registration (~$12–$15/yr) + free Cloudflare Email Routing (`support@foundrylift.com`). |
+| **Transactional Email** | **$0 – $20 / mo** | Resend or Postmark for auth & password resets when scaling past Supabase’s built-in quota. |
+| **App Store & Play Store** | **~$9 / mo** | Apple Developer Program ($99/yr) + Google Play Console ($25 one-time). |
+| **Bebop Solutions LLC** | **Formed** | Indiana LLC formed for business legal separation, Apple/Google company enrollment (D-U-N-S submitted), and Garmin Connect Business Access review. |
+| **General Liability / E&O Insurance** | **$35 – $60 / mo** | Recommended once collecting paid unlocks alongside Terms of Service and fitness liability disclosures. |
 
 ### B. Variable Fees (Only Paid on Revenue)
-- **Apple App Store & Google Play IAP:** **15%** commission once enrolled in both Apple App Store Small Business Program and Google Play 15% Tier (<\$1M/yr revenue).
-- **Web Subscriptions (Stripe):** **2.9% + \$0.30** per charge — ideal for **Coach / Team** plans, since coaches manage rosters on desktop/web anyway.
-- **RevenueCat (Cross-Platform Entitlement Sync):** **\$0/mo** up to \$2,500/mo MTR, then **1%** to unify iOS, Android, and Web subscriptions.
+- **Apple App Store & Google Play IAP:** **15%** commission once enrolled in the Apple App Store Small Business Program and Google Play 15% Tier (<$1M/yr revenue).
+- **Web Checkout (Stripe):** **2.9% + $0.30** per charge for direct web purchases.
+- **RevenueCat (Cross-Platform Entitlement Sync):** **$0/mo** up to $2,500/mo MTR, then **1%** to unify iOS, Android, and Web entitlements.
 - **Third-Party Watch APIs:**
   - Intervals.icu Bridge: free developer API access for athlete-connected accounts.
-  - Garmin Connect Developer Program: Starter Access is free while launching; commercial MAU pricing applies later only at Enterprise scale.
+  - Garmin Connect Developer Program: Business Access application submitted (`Activity API` + `Training API`).
 
 ### C. Scaling Efficiency (5,000 – 10,000+ Active Users)
-With zero per-workout LLM inference calls and zero video CDN streaming costs, infrastructure stays around **\$100–\$250/month** (~**\$0.02–\$0.05 per active user/month**).
+With zero per-workout LLM inference calls and zero video CDN streaming costs, per-athlete infrastructure stays around **$0.02–$0.05 per active user/month** — making a one-time app purchase highly profitable.
 
 ---
 
-## 2. Recommended Undercut Pricing Model
+## 2. Locked Monetization Model — Model 2 ("Buy Once, Optional Sync Pass")
 
-Conventional strength apps cost \$15.99/mo (\$95.99/yr), while legacy endurance calendars cost \$19.95/mo (\$134.99/yr) — forcing hybrid athletes to pay **\$200+/year** across disconnected platforms, while coaching suites charge **\$19–\$55+/mo** plus per-athlete fees.
+Instead of competing on bloated $15–$20/month SaaS subscriptions that anyone can feel resentful paying for, Foundry differentiates itself as a **software product you actually own** — paired with a transparent optional server pass only for users who want live cloud and third-party watch infrastructure.
 
-Foundry can cleanly undercut the market with a simple 3-tier structure:
+### Tier 1: Free 3-Day Trial (`TRIAL_DURATION_DAYS = 3`)
+- Full offline access to all strength, mobility, and run features during evaluation with **no credit card required**.
+- Interactive Demo Mode (`?demo=1`) remains available anytime with pre-loaded hybrid sample data.
 
-### Tier 1: Free Forever (Growth & Coach Flywheel)
-- Offline strength & mobility tracking, standard training splits, equipment presets, and basic workout history.
-- **Coached Athletes Join Free:** Any athlete invited by a paying **Foundry Coach** gets full hybrid calendar + workout prescription access at no extra cost — creating an organic word-of-mouth acquisition loop whenever a coach onboards a team or training group.
+### Tier 2: Foundry Lifetime App Unlock — **$19.99 One-Time** (`foundry_app_unlock_v2`)
+- **Type:** Non-consumable IAP (Apple App Store / Google Play) + one-time Stripe web checkout, scoped to **Foundry v2**.
+- **Includes permanently offline:**
+  - All training splits (`PPL`, `Runner`, `Torso/Limbs`, `Upper/Lower`, `Full Body`, `Custom`), repeat-or-shuffle week generation, and customizable isolation set defaults.
+  - Saved granular gym equipment profiles (`Home Gym`, `Commercial Gym`, `School Gym`, `Body Weight Workout`) across 4 collapsible categories and 12 specific machine toggles.
+  - Smart progressive overload + RPE-aware weight/rep logic, barbell plate calculator, 3s-countdown mobility timer, readiness-targeted mobility, and 100+ custom movement illustrations.
+  - Structured run workout builder, 5-zone pace calculator, 48h pre-long-run & race-taper leg volume adaptation, and unlimited local `.fit` / JSON / CSV exports.
+  - **Zero ads, zero tracking, zero recurring fee to open the app.**
 
-### Tier 2: Foundry Pro — **\$4.99 / mo** or **\$39.99 / yr** (~\$3.33 / mo)
-- Everything in Free plus:
-  - Hybrid Run Calendar + Structured Workout Builder & Pace Zone Calculator
-  - Proactive hybrid strength adaptation (48h Long Run / Key session awareness & Race Taper Deload)
-  - Multi-device Supabase Cloud Sync
-  - Strava two-way structured `.fit` exports & GPS watch `.fit` workout exports (plus Phase 1B/3 direct watch sync)
-- **Optional Launch Boost:** **Founding Member Lifetime Pass (\$79–\$89 one-time)** capped at early adopters — selling ~10–15 passes covers first-year LLC, domain, and store fees immediately.
+### Tier 3: Optional Cloud & Live Watch Sync Pass — **$14.99 / year** (or **$1.99 / mo**) (`foundry_sync_pass_annual` / `foundry_sync_pass_monthly`)
+- **Type:** Optional auto-renewable pass (IAP / Stripe) that transparently pays for hosted infrastructure & third-party API maintenance:
+  - Encrypted multi-device Supabase cloud backup & restore.
+  - Live Strava auto-sync & automatic planned-run matching.
+  - Live Watch Calendar & Activity Sync (Intervals.icu & upcoming Garmin Connect Training/Activity APIs).
+- **Anti-Lock-In Promise:** Canceling or skipping the Sync Pass **never locks a buyer out** of Foundry v2 or their local training logs.
 
-### Tier 3: Foundry Coach & Teams (Web-Billed via Stripe)
-- **Coach Starter — \$14.99 / mo** (or **\$149 / yr**): Up to **10 active athletes**, unlimited training groups, reusable multi-week hybrid templates, unified compliance dashboard.
-- **Coach / Team Pro — \$29.00 / mo** (or **\$290 / yr**): Up to **100 active athletes**, ideal for high school XC/Track squads, club coaches, and high-volume hybrid/marathon coaching businesses.
-
----
-
-## 3. Break-Even & Margin Projections
-
-- **Break-Even Point (~\$100/mo overhead):**
-  - ~**30 annual Pro subscribers** (\$39.99/yr), **OR**
-  - **4 Coach Pro accounts** (\$29/mo).
-- **Modest Indie Milestone (250 Annual Pro + 15 Coach Pro):**
-  - **Gross Revenue:** ~\$1,270 / month (~\$15,200 / yr)
-  - **Platform + Payment Fees (~12% blended):** ~\$150 / month
-  - **Infrastructure + Insurance:** ~\$100 / month
-  - **Net Margin:** **~\$1,000+ / month (~80% net margin)**
+### Coaching & Teams (Shelved for TempoHQ)
+- Coaching & Team workflows remain preserved in source behind `COACHING_FEATURES_ENABLED = false` (`src/lib/featureFlags.ts`) so Foundry stays sharply focused on solo hybrid athletes. Coaching & team rosters will launch separately under Bebop Solutions LLC's **TempoHQ** platform (with a future optional athlete "Connect TempoHQ" crossover).
 
 ---
 
-## 4. Technical Billing Architecture (When Ready to Monetize)
+## 3. Break-Even & Realistic Indie Volume Projections
 
-1. **`user_entitlements` Table in Supabase (RLS Read-Only for Owner)**:
-   - Columns: `user_id uuid primary key`, `plan text check (plan in ('free', 'pro', 'coach_starter', 'coach_pro', 'lifetime'))`, `athlete_seat_limit integer not null default 0`, `source text` (`'stripe' | 'apple' | 'google' | 'promo'`), `status text` (`'active' | 'past_due' | 'canceled'`), `current_period_end timestamptz`.
-   - Enforce `athlete_seat_limit` inside `accept_coach_invite()` and RLS/Edge Functions before creating active roster seats.
-   - Allow `status = 'active'` linked athletes to access Coach-prescribed workouts without needing their own Pro subscription.
-2. **Webhook Edge Function (`billing-webhook`)**:
-   - Receives verified **Stripe** (web checkout & coach plans) and **RevenueCat** (iOS App Store & Google Play IAP) webhook events and updates `user_entitlements` using the Supabase Service Role key.
-3. **Client Gating Helper (`src/lib/entitlements.ts`)**:
-   - Reads cached entitlements + offline grace period so gym/track offline sessions never lock out paying athletes in dead zones.
+- **Break-Even Point (~$100/mo fixed overhead):**
+  - ~**6 new $19.99 buyers / month** (net ~$17.00/buyer after 15% store fee), **OR**
+  - ~**80 active annual Sync Pass holders** ($14.99/yr), **OR** a realistic mix of **4 new buyers + 25 active Sync Pass holders**.
+- **Realistic Indie Year-1 Milestones (Non-Viral Organic / Niche Store Discovery):**
+  - **Modest Year 1 (~150–400 paid buyers, ~35% Sync Pass attach rate):** ~$3,500 – $10,000+ gross (~$2,800 – $8,300 net at ~80%+ margin).
+  - **Established Niche Hybrid App (1,500+ cumulative buyers, 500+ active Sync Pass holders):** ~$2,500–$4,000+ monthly steady cash flow across new app unlocks + annual Sync Pass renewals with ~2 hours/week of async maintenance.
+
+---
+
+## 4. Technical Billing Architecture (Foundational Plumbing Ready)
+
+1. **Feature Flag Guard (`src/lib/featureFlags.ts`)**:
+   - `BILLING_ENFORCEMENT_ENABLED: boolean = false` keeps Early Access / Web / Beta builds completely unlocked until Apple IAP, Google Play Billing, and Stripe webhooks are configured and verified.
+2. **Canonical Pricing Constants & Pure Entitlement Resolver (`src/data/pricing.ts`, `src/lib/entitlements.ts`)**:
+   - Defines `MODEL_2_PRICING` (`$19.99` `foundry_app_unlock_v2`, `$14.99/yr` `foundry_sync_pass_annual`, `$1.99/mo` `foundry_sync_pass_monthly`, 7-day offline grace window).
+   - `resolveEntitlementAccess()` guarantees a valid `appUnlocked` user retains `canUseApp === true` offline forever regardless of `syncPassStatus`, while granting a 7-day offline grace period (`SYNC_PASS_OFFLINE_GRACE_MS`) on Sync Pass renewals so dead-zone weight rooms never disrupt training.
+3. **`user_entitlements` Table in Supabase (`supabase/migrations/008_user_entitlements.sql`)**:
+   - Columns: `user_id uuid primary key references auth.users(id) on delete cascade`, `app_unlocked boolean`, `app_unlock_version text`, `app_unlock_source` (`'apple' | 'google' | 'stripe' | 'promo'`), `app_unlocked_at timestamptz`, `sync_pass_status` (`'none' | 'active' | 'grace' | 'expired'`), `sync_pass_source`, `sync_pass_expires_at timestamptz`, `revenuecat_app_user_id text`, `stripe_customer_id text`, `created_at`, `updated_at`.
+   - Protected by RLS: `SELECT` only for `authenticated` (`(select auth.uid()) = user_id`), zero client write policies (only `service_role` webhook Edge Functions can grant or update entitlements), and included in `supabase/functions/delete-account/index.ts`.
+4. **Future Webhook Edge Function (`billing-webhook`)**:
+   - When billing turns on (`BILLING_ENFORCEMENT_ENABLED = true`), a `billing-webhook` Edge Function will verify **RevenueCat** (iOS non-consumable IAP + Google Play IAP + Sync Pass) and **Stripe** (web checkout) signed events and upsert rows into `public.user_entitlements`.

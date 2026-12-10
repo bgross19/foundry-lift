@@ -29,7 +29,7 @@ Use this checklist when completing Store listing questionnaires and third-party 
 
 ## 3. App Review Submission Notes
 Include these notes for Apple & Google reviewers:
-1. **Onboarding, 3-Day Free Trial & Sign-In Access**: New users see a Welcome screen with gym setup, optional running/hybrid prompt, split choice, optional starting weight estimator, and the choice to create an account immediately or **Test Free for 3 Days**. Interactive Demo Mode is also accessible from Welcome or `?demo=1`. Include a dedicated reviewer demo email/password in App Review Notes so reviewers can sign in cleanly and verify cloud sync + account unlock.
+1. **Onboarding, 3-Day Free Trial & Model 2 Purchase Flow**: New users see a Welcome screen with gym setup, optional running/hybrid prompt, split choice, optional starting weight estimator, and the choice to create an account immediately or **Test Free for 3 Days**. Interactive Demo Mode is also accessible from Welcome or `?demo=1`. Once billing is enabled, Foundry uses Model 2 ("Buy Once, Optional Sync Pass"): a non-consumable `$19.99` lifetime app unlock (`foundry_app_unlock_v2`) plus an optional auto-renewable Cloud & Watch Sync Pass (`foundry_sync_pass_annual` / `foundry_sync_pass_monthly`). Include a dedicated reviewer demo email/password in App Review Notes so reviewers can sign in cleanly and test unlocked features.
 2. **Guideline 5.1.1(v) Account Deletion**: Reviewers can test permanent in-app account deletion under **Settings -> Cloud Sync & Account -> Delete Account & All Data** (backed by `delete-account`, purging workouts, plans, watch/Strava links, coaching records, and auth identity).
 3. **Legal & Support**: Public URLs for Privacy Policy (`privacy.html`), Terms of Service (`terms.html`), and Support (`support.html` · `support@foundrylift.com`) are hosted in `public/` and linked inside Settings & Welcome.
 4. **Health / Medical Disclaimer**: Foundry provides general strength training and mobility tracking tools and does not provide medical advice.
@@ -40,4 +40,4 @@ Include these notes for Apple & Google reviewers:
 Before scaling beyond personal / small friend-group testing on Strava:
 1. Verify connected-athlete limit in the Strava API Developer Dashboard (`https://www.strava.com/settings/api`) and request a quota increase when approaching capacity.
 2. Ensure **Connect with Strava** button branding (`#FC4C02` official mark) and **Powered by Strava** attribution remain visible wherever Strava data is displayed.
-3. Confirm Strava **Authorization Callback Domain** includes both `bgross19.github.io` (web PWA) and the Universal Link / deep-link domain used by native builds.
+3. Confirm Strava **Authorization Callback Domain** includes `app.foundrylift.com` (web PWA) and the Universal Link / deep-link domain (`com.foundrylift.app`) used by native builds.

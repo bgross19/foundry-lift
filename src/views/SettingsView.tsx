@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import { LATEST_RELEASE } from '../data/releases';
 import { COPYRIGHT_NOTICE } from '../data/legal';
+import { MODEL_2_PRICING } from '../data/pricing';
 import { getEffectiveRunUnit } from '../engine/runningZones';
 import {
   countEnabledEquipment,
@@ -2178,6 +2179,21 @@ export function SettingsView({
                 </div>
               </form>
             )}
+
+            <div className="pt-3 border-t border-[var(--border-subtle)] rounded-b-xl">
+              <div className="rounded-xl bg-[var(--bg-surface)] p-3 space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold">Foundry Pricing Model</span>
+                  <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[var(--accent-soft)] text-[var(--accent)]">
+                    Early Access
+                  </span>
+                </div>
+                <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
+                  {MODEL_2_PRICING.appUnlockDisplay} one-time app unlock (own offline forever) &middot; Optional{' '}
+                  {MODEL_2_PRICING.syncPassAnnualDisplay} Cloud &amp; Watch Sync Pass &mdash; never required to use Foundry.
+                </p>
+              </div>
+            </div>
           </SettingsCard>
         </div>
       )}
