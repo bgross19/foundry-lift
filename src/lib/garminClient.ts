@@ -1,0 +1,127 @@
+import { compilePlannedRunToGarminTrainingJson } from '../engine/garminTraining';
+import type {
+  GarminStatus,
+  PlannedWorkout,
+  RunningPaceProfile,
+} from '../types/running';
+import { NATIVE_OAUTH_CALLBACK_URL } from './googleAuth';
+import { getSupabaseClient } from './supabase';
+
+export const GARMIN_OAUTH_STATE_PREFIX = 'foundry_garmin:';
+
+export const DEFAULT_GARMIN_STATUS: GarminStatus = {
+  configured: false,
+  connected: false,
+  garminUserId: null,
+  permissions: [],
+  connectedAt: null,
+};
+
+export function isGarminOAuthState(state: string | null): boolean {
+  return Boolean(state && state.startsWith(GARMIN_OAUTH_STATE_PREFIX));
+}
+
+export function buildGarminRedirectUri(
+  isNative: boolean,
+  origin: string,
+  pathname: string
+): string {
+  return isNative ? NATIVE_OAUTH_CALLBACK_URL : `${origin}${pathname}`;
+}
+
+export function normalizeGarminStatus(raw: unknown): GarminStatus {
+  if (!raw || typeof raw !== 'object') {
+    return { ...DEFAULT_GARMIN_STATUS };
+  }
+  const obj = raw as Record<string, unknown>;
+  const permissions = Array.isArray(obj.permissions)
+    ? obj.permissions.map(String)
+    : [];
+  return {
+    configured: Boolean(obj.configured),
+    connected: Boolean(obj.connected),
+    garminUserId: obj.garminUserId ? String(obj.garminUserId) : null,
+    permissions,
+    connectedAt: obj.connectedAt ? String(obj.connectedAt) : null,
+  };
+}
+
+async function invokeGarminBridge<T>(body: Record<string, unknown>): Promise<T> {
+  const sb = getSupabaseClient();
+  if (!sb) throw new Error('Supabase is not configured');
+
+  const { data: sessionData } = await sb.auth.getSession();
+  const accessToken = sessionData.session?.access_token;
+  if (!accessToken) {
+    throw new Error('Sign in to Cloud Sync in Settings first.');
+  }
+
+  const { data, error } = await sb.functions.invoke('garmin-bridge', {
+    body,
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+    },
+  });
+
+  if (error) {
+    throw new Error(error.message || 'Garmin bridge request failed');
+  }
+  if (data && typeof data === 'object' && 'error' in data && data.error) {
+    throw new Error(String((data as { error: unknown }).error));
+  }
+  return data as T;
+}
+
+export async function fetchGarminStatus(): Promise<GarminStatus> {
+  const raw = await invokeGarminBridge<unknown>({ action: 'get_status' });
+  return normalizeGarminStatus(raw);
+}
+
+export async function getGarminAuthorizeUrl(redirectUri: string): Promise<string> {
+  const res = await invokeGarminBridge<{ url: string }>({
+    action: 'get_authorize_url',
+    redirectUri,
+  });
+  return res.url;
+}
+
+export async function exchangeGarminCode(
+  code: string,
+  state: string
+): Promise<GarminStatus> {
+  const raw = await invokeGarminBridge<unknown>({
+    action: 'exchange_code',
+    code,
+    state,
+  });
+  return normalizeGarminStatus(raw);
+}
+
+export async function disconnectGarmin(): Promise<GarminStatus> {
+  const raw = await invokeGarminBridge<unknown>({ action: 'disconnect' });
+  return normalizeGarminStatus(raw);
+}
+
+export async function pushPlannedRunToGarmin(
+  workout: PlannedWorkout,
+  paceProfile?: RunningPaceProfile | null
+): Promise<{
+  synced: boolean;
+  garminWorkoutId: string | null;
+  garminScheduleId: string | null;
+}> {
+  const workoutPayload = compilePlannedRunToGarminTrainingJson(workout, paceProfile);
+  return invokeGarminBridge<{
+    synced: boolean;
+    garminWorkoutId: string | null;
+    garminScheduleId: string | null;
+  }>({
+    action: 'push_workout',
+    plannedWorkoutId: workout.id,
+    scheduledDate: workout.scheduledDate,
+    workoutPayload,
+    ...(workout.garminScheduleId
+      ? { existingGarminScheduleId: workout.garminScheduleId }
+      : {}),
+  });
+}

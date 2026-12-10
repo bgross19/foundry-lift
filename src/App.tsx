@@ -37,6 +37,16 @@ import { deleteCurrentAccount } from './lib/accountClient';
 import { fetchCoachLinks } from './lib/coachClient';
 import { buildInvestorDemoDataset, type DemoCoachData } from './lib/demoData';
 import { COACHING_FEATURES_ENABLED } from './lib/featureFlags';
+import {
+  buildGarminRedirectUri,
+  DEFAULT_GARMIN_STATUS,
+  disconnectGarmin,
+  exchangeGarminCode,
+  fetchGarminStatus,
+  getGarminAuthorizeUrl,
+  isGarminOAuthState,
+  pushPlannedRunToGarmin,
+} from './lib/garminClient';
 import { downloadFile } from './lib/format';
 import {
   applyPendingOnboardingToSettings,
@@ -66,6 +76,7 @@ import {
   loadActiveDraft,
   loadCustomExercises,
   loadCustomMuscles,
+  loadGarminStatus,
   loadIntervalsStatus,
   loadLastSeenRelease,
   loadLastSyncedAt,
@@ -82,6 +93,7 @@ import {
   saveActiveDraft,
   saveCustomExercises,
   saveCustomMuscles,
+  saveGarminStatus,
   saveIntervalsStatus,
   saveLastSeenRelease,
   saveOwnerUserId,
@@ -114,6 +126,7 @@ import {
 import { computeTrialStatus, formatTrialCountdown } from './lib/trial';
 import type { CoachAthleteLink } from './types/coach';
 import type {
+  GarminStatus,
   IntervalsStatus,
   PlannedWorkout,
   RunDistanceUnit,
@@ -178,6 +191,9 @@ export function App() {
   const [stravaRuns, setStravaRuns] = useState<StravaRunSummary[]>(() => loadStravaRuns());
   const [intervalsStatus, setIntervalsStatus] = useState<IntervalsStatus>(() =>
     loadIntervalsStatus()
+  );
+  const [garminStatus, setGarminStatus] = useState<GarminStatus>(() =>
+    loadGarminStatus()
   );
   const [stravaMessage, setStravaMessage] = useState<string | null>(null);
 
@@ -265,6 +281,7 @@ export function App() {
       oauthConfigured: false,
       connectedAt: null,
     });
+    setGarminStatus({ ...DEFAULT_GARMIN_STATUS });
     setPendingSyncCount(0);
     setLastSyncedAt(null);
   }, []);
@@ -313,6 +330,17 @@ export function App() {
       saveIntervalsStatus(st);
     } catch {
       // Non-fatal offline / unconfigured state
+    }
+  }, []);
+
+  const refreshGarminData = useCallback(async (uid: string | null) => {
+    if (!uid || (typeof navigator !== 'undefined' && !navigator.onLine)) return;
+    try {
+      const st = await fetchGarminStatus();
+      setGarminStatus(st);
+      saveGarminStatus(st);
+    } catch {
+      // Non-fatal: garmin-bridge may not be deployed or configured yet
     }
   }, []);
 
@@ -447,6 +475,7 @@ export function App() {
           }
           if (effectiveSettings.runnerFeaturesEnabled) {
             void refreshIntervalsData(uid);
+            void refreshGarminData(uid);
           }
         } else {
           const res = await flushSyncQueue(uid);
@@ -460,7 +489,7 @@ export function App() {
         setSyncStatus('error');
       }
     },
-    [refreshStravaData, loadAthleteCoachLinks, refreshIntervalsData]
+    [refreshStravaData, loadAthleteCoachLinks, refreshIntervalsData, refreshGarminData]
   );
 
   // Supabase Auth listener
@@ -550,60 +579,77 @@ export function App() {
     nowMs: trialNowMs,
   });
 
-  // Handle Strava OAuth callback (?code=...&state=foundry_strava) via web URL or native deep link
-  const processStravaOAuthParams = useCallback((params: URLSearchParams, cleanBrowserHistory: boolean) => {
+  // Handle Strava and Garmin OAuth callbacks via web URL or native deep link
+  const processExternalOAuthParams = useCallback((params: URLSearchParams, cleanBrowserHistory: boolean) => {
     const code = params.get('code');
     const state = params.get('state');
     const scope = params.get('scope') ?? undefined;
     const oauthErr = params.get('error');
 
-    if (oauthErr && state === 'foundry_strava') {
-      if (cleanBrowserHistory) {
-        window.history.replaceState({}, '', window.location.pathname);
-      }
-      void closeExternalAuthBrowser();
-      setStravaMessage(`Strava authorization canceled (${oauthErr}).`);
-      setTab('settings');
+    const isStrava = state === 'foundry_strava';
+    const isGarmin = isGarminOAuthState(state);
+    if (!isStrava && !isGarmin) return;
+
+    if (cleanBrowserHistory) {
+      window.history.replaceState({}, '', window.location.pathname);
+    }
+    void closeExternalAuthBrowser();
+    setTab('settings');
+
+    if (oauthErr) {
+      setStravaMessage(
+        `${isGarmin ? 'Garmin Connect' : 'Strava'} authorization canceled (${oauthErr}).`
+      );
       return;
     }
 
-    if (code && state === 'foundry_strava') {
-      if (cleanBrowserHistory) {
-        window.history.replaceState({}, '', window.location.pathname);
-      }
-      void closeExternalAuthBrowser();
-      setTab('settings');
-      exchangeStravaCode(code, scope)
-        .then(async (status) => {
-          setStravaStatus(status);
-          saveStravaStatus(status);
-          if (loadSettings().runnerFeaturesEnabled) {
-            const runs = await fetchRecentStravaRuns(30);
-            setStravaRuns(runs);
-            saveStravaRuns(runs);
-          }
-          setStravaMessage(`Connected to Strava as ${status.athleteName ?? 'Athlete'}!`);
+    if (!code) return;
+
+    if (isGarmin && state) {
+      exchangeGarminCode(code, state)
+        .then((status) => {
+          setGarminStatus(status);
+          saveGarminStatus(status);
+          setStravaMessage('Connected to Garmin Connect!');
         })
         .catch((err) => {
           setStravaMessage(
-            err instanceof Error ? err.message : 'Strava connection failed'
+            err instanceof Error ? err.message : 'Garmin connection failed'
           );
         });
+      return;
     }
+
+    exchangeStravaCode(code, scope)
+      .then(async (status) => {
+        setStravaStatus(status);
+        saveStravaStatus(status);
+        if (loadSettings().runnerFeaturesEnabled) {
+          const runs = await fetchRecentStravaRuns(30);
+          setStravaRuns(runs);
+          saveStravaRuns(runs);
+        }
+        setStravaMessage(`Connected to Strava as ${status.athleteName ?? 'Athlete'}!`);
+      })
+      .catch((err) => {
+        setStravaMessage(
+          err instanceof Error ? err.message : 'Strava connection failed'
+        );
+      });
   }, []);
 
   useEffect(() => {
     if (!userId) return;
-    processStravaOAuthParams(new URLSearchParams(window.location.search), true);
+    processExternalOAuthParams(new URLSearchParams(window.location.search), true);
     return registerNativeDeepLinkHandler((incomingUrl) => {
       try {
         const parsed = new URL(incomingUrl);
-        processStravaOAuthParams(parsed.searchParams, false);
+        processExternalOAuthParams(parsed.searchParams, false);
       } catch {
         // Ignore malformed deep links
       }
     });
-  }, [userId, processStravaOAuthParams]);
+  }, [userId, processExternalOAuthParams]);
 
   useEffect(() => {
     const onOnline = () => runSync(userId, false);
@@ -809,6 +855,43 @@ export function App() {
       const updated: PlannedWorkout = {
         ...workout,
         intervalsEventId: res.intervalsEventId,
+        updatedAt: new Date().toISOString(),
+      };
+      handleSavePlannedWorkout(updated);
+    }
+  };
+
+  const handleConnectGarmin = async () => {
+    if (demoModeRef.current) {
+      setStravaMessage('Interactive Demo Mode — external Garmin auth is disabled.');
+      return;
+    }
+    const redirectUri = buildGarminRedirectUri(
+      isNativePlatform(),
+      window.location.origin,
+      window.location.pathname
+    );
+    const url = await getGarminAuthorizeUrl(redirectUri);
+    await openExternalAuthUrl(url);
+  };
+
+  const handleDisconnectGarmin = async () => {
+    const status = await disconnectGarmin();
+    setGarminStatus(status);
+    saveGarminStatus(status);
+    setStravaMessage('Disconnected Garmin Connect.');
+  };
+
+  const handlePushRunToGarmin = async (workout: PlannedWorkout) => {
+    const res = await pushPlannedRunToGarmin(
+      workout,
+      settings.runningPaceProfile ?? null
+    );
+    if (res.garminWorkoutId != null || res.garminScheduleId != null) {
+      const updated: PlannedWorkout = {
+        ...workout,
+        garminWorkoutId: res.garminWorkoutId,
+        garminScheduleId: res.garminScheduleId,
         updatedAt: new Date().toISOString(),
       };
       handleSavePlannedWorkout(updated);
@@ -1336,6 +1419,7 @@ export function App() {
                 completedWorkouts={workouts}
                 activeCoaches={COACHING_FEATURES_ENABLED ? athleteCoachLinks : []}
                 intervalsConnected={intervalsStatus.connected}
+                garminConnected={garminStatus.connected}
                 onSavePlannedWorkout={handleSavePlannedWorkout}
                 onDeletePlannedWorkout={handleDeletePlannedWorkout}
                 onSavePaceZones={handleSavePaceZones}
@@ -1344,6 +1428,7 @@ export function App() {
                   setTab('train');
                 }}
                 onPushRunToIntervals={handlePushRunToIntervals}
+                onPushRunToGarmin={handlePushRunToGarmin}
                 stravaRuns={effectiveStravaRuns}
                 stravaConnected={stravaStatus.connected}
                 onRefreshStravaRuns={handleRefreshStravaRuns}
@@ -1401,6 +1486,7 @@ export function App() {
                 stravaStatus={stravaStatus}
                 stravaRunsCount={stravaRuns.length}
                 intervalsStatus={intervalsStatus}
+                garminStatus={garminStatus}
                 athleteCoachLinks={athleteCoachLinks}
                 passwordRecoveryMode={passwordRecoveryMode}
                 onDismissPasswordRecovery={() => setPasswordRecoveryMode(false)}
@@ -1421,6 +1507,8 @@ export function App() {
                 onRefreshStravaRuns={handleRefreshStravaRuns}
                 onConnectIntervals={handleConnectIntervals}
                 onDisconnectIntervals={handleDisconnectIntervals}
+                onConnectGarmin={handleConnectGarmin}
+                onDisconnectGarmin={handleDisconnectGarmin}
                 onToggleLockScreenNotifications={handleToggleLockScreenNotifications}
                 onOpenWhatsNew={() => setShowWhatsNew(true)}
                 onApplyStartingWeights={handleApplyStartingWeights}

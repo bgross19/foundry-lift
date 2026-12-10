@@ -63,6 +63,8 @@ export interface PlannedWorkout {
   completedStravaActivityId?: number | null;
   stravaActual?: StravaRunSummary | null;
   intervalsEventId?: number | null;
+  garminWorkoutId?: string | null;
+  garminScheduleId?: string | null;
   coachId?: string | null;
   groupId?: string | null;
   coachComment?: string;
@@ -93,5 +95,13 @@ export interface IntervalsStatus {
   athleteName: string | null;
   authMode: 'api_key' | 'oauth' | null;
   oauthConfigured: boolean;
+  connectedAt: string | null;
+}
+
+export interface GarminStatus {
+  configured: boolean;
+  connected: boolean;
+  garminUserId: string | null;
+  permissions: string[];
   connectedAt: string | null;
 }

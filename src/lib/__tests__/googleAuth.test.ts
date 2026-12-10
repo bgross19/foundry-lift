@@ -4,6 +4,7 @@ import {
   applyPendingOnboardingToSettings,
   consumePendingOnboarding,
   getGoogleOAuthRedirectUrl,
+  handleNativeOAuthCallbackUrl,
   NATIVE_OAUTH_CALLBACK_URL,
   PENDING_ONBOARDING_TTL_MS,
   savePendingOnboarding,
@@ -148,5 +149,18 @@ describe('googleAuth helpers', () => {
     expect(lbResult.units).toBe('lbs');
     expect(lbResult.barbellWeight).toBe(45);
     expect(lbResult.maxDumbbellWeight).toBe(80);
+  });
+
+  it('ignores external Strava and Garmin OAuth callbacks in native Google Auth deep-link handler', async () => {
+    await expect(
+      handleNativeOAuthCallbackUrl(
+        'com.foundrylift.app://auth-callback?code=abc&state=foundry_strava'
+      )
+    ).resolves.toBe(false);
+    await expect(
+      handleNativeOAuthCallbackUrl(
+        'com.foundrylift.app://auth-callback?code=xyz&state=foundry_garmin:token123'
+      )
+    ).resolves.toBe(false);
   });
 });

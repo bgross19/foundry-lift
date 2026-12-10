@@ -10,6 +10,16 @@ export interface ReleaseNote {
  */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '2.27.0',
+    date: '2026-12-10',
+    title: 'Garmin Connect Direct Watch Sync Architecture',
+    highlights: [
+      'Wired full end-to-end Garmin Connect OAuth 2.0 PKCE, Training API v2 workout/calendar scheduling (`garmin-bridge`), and Push/Deregistration webhooks (`garmin-webhook`) ready for one-switch activation upon Garmin API approval.',
+      'Added a Garmin Connect integration section in Settings → Runner Features & Watch Sync and a 1-tap Garmin direct workout push button on planned runs in Plan when connected.',
+      'Added `supabase/migrations/009_garmin_integration.sql`, Garmin cleanup in `delete-account`, and `docs/mobile-launch/garmin-setup.md`.',
+    ],
+  },
+  {
     version: '2.26.1',
     date: '2026-12-10',
     title: '7-Day Free Trial & Founding Member Launch Pricing',

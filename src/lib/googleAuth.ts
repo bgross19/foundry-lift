@@ -151,7 +151,8 @@ export async function handleNativeOAuthCallbackUrl(
     return false;
   }
 
-  if (parsed.searchParams.get('state') === 'foundry_strava') {
+  const state = parsed.searchParams.get('state');
+  if (state === 'foundry_strava' || state?.startsWith('foundry_garmin:')) {
     return false;
   }
 

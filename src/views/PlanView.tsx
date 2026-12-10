@@ -59,11 +59,13 @@ interface Props {
   completedWorkouts: Workout[];
   activeCoaches?: CoachAthleteLink[];
   intervalsConnected?: boolean;
+  garminConnected?: boolean;
   onSavePlannedWorkout: (workout: PlannedWorkout) => void;
   onDeletePlannedWorkout: (plannedId: string) => void;
   onSavePaceZones: (profile: RunningPaceProfile | null, unit: RunDistanceUnit) => void;
   onStartPrescribedLift?: (strengthDayKey?: string) => void;
   onPushRunToIntervals?: (workout: PlannedWorkout) => Promise<void>;
+  onPushRunToGarmin?: (workout: PlannedWorkout) => Promise<void>;
   stravaRuns?: StravaRunSummary[];
   stravaConnected?: boolean;
   onRefreshStravaRuns?: () => Promise<void>;
@@ -96,11 +98,13 @@ export function PlanView({
   completedWorkouts,
   activeCoaches = [],
   intervalsConnected = false,
+  garminConnected = false,
   onSavePlannedWorkout,
   onDeletePlannedWorkout,
   onSavePaceZones,
   onStartPrescribedLift,
   onPushRunToIntervals,
+  onPushRunToGarmin,
   stravaRuns = [],
   stravaConnected = false,
   onRefreshStravaRuns,
@@ -696,6 +700,41 @@ export function PlanView({
                       <MessageSquare className="h-3 w-3 text-[var(--accent)]" />
                       RPE
                     </button>
+                    {pw.sport === 'run' && garminConnected && onPushRunToGarmin && (
+                      <button
+                        type="button"
+                        disabled={pushingId === `garmin:${pw.id}`}
+                        onClick={async () => {
+                          setPushingId(`garmin:${pw.id}`);
+                          setFitFeedback(null);
+                          try {
+                            await onPushRunToGarmin(pw);
+                            setFitFeedback(
+                              `Synced "${pw.title}" directly to your Garmin Connect calendar.`
+                            );
+                          } catch (err) {
+                            setFitFeedback(
+                              err instanceof Error ? err.message : 'Garmin sync failed'
+                            );
+                          } finally {
+                            setPushingId(null);
+                          }
+                        }}
+                        className={`h-8 px-2 rounded-lg border text-[11px] font-semibold flex items-center gap-1 disabled:opacity-50 ${
+                          pw.garminScheduleId != null
+                            ? 'bg-[var(--emerald-soft)] border-[var(--emerald)]/40 text-[var(--emerald)]'
+                            : 'bg-[var(--bg-surface)] border-[var(--border-subtle)]'
+                        }`}
+                        title="Push structured workout straight to Garmin Connect"
+                      >
+                        <Watch className="h-3 w-3 text-[var(--blue)]" />
+                        {pushingId === `garmin:${pw.id}`
+                          ? 'Syncing'
+                          : pw.garminScheduleId != null
+                          ? 'Garmin ✓'
+                          : 'Garmin'}
+                      </button>
+                    )}
                     {pw.sport === 'run' && intervalsConnected && onPushRunToIntervals && (
                       <button
                         type="button"
