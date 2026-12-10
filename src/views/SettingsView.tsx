@@ -57,7 +57,7 @@ import { getSupabaseClient } from '../lib/supabase';
 import { isSupabaseConfigured } from '../lib/supabaseConfig';
 import type { SyncStatus } from '../lib/sync';
 import type { CoachAthleteLink } from '../types/coach';
-import type { IntervalsStatus, PlannedWorkout } from '../types/running';
+import type { GarminStatus, IntervalsStatus, PlannedWorkout } from '../types/running';
 import type {
   EquipmentKey,
   ExerciseDef,
@@ -89,6 +89,7 @@ interface Props {
   stravaStatus: StravaStatus;
   stravaRunsCount: number;
   intervalsStatus: IntervalsStatus;
+  garminStatus: GarminStatus;
   athleteCoachLinks: CoachAthleteLink[];
   passwordRecoveryMode: boolean;
   onDismissPasswordRecovery: () => void;
@@ -109,6 +110,8 @@ interface Props {
   onRefreshStravaRuns: () => Promise<void>;
   onConnectIntervals: (apiKey: string, athleteId?: string) => Promise<void>;
   onDisconnectIntervals: () => Promise<void>;
+  onConnectGarmin: () => Promise<void>;
+  onDisconnectGarmin: () => Promise<void>;
   onToggleLockScreenNotifications: () => Promise<void>;
   onOpenWhatsNew: () => void;
   onApplyStartingWeights: (baselines: StartingWeightBaselines | null, units?: Units) => void;
@@ -199,6 +202,7 @@ export function SettingsView({
   stravaStatus,
   stravaRunsCount,
   intervalsStatus,
+  garminStatus,
   athleteCoachLinks,
   passwordRecoveryMode,
   onDismissPasswordRecovery,
@@ -219,6 +223,8 @@ export function SettingsView({
   onRefreshStravaRuns,
   onConnectIntervals,
   onDisconnectIntervals,
+  onConnectGarmin,
+  onDisconnectGarmin,
   onToggleLockScreenNotifications,
   onOpenWhatsNew,
   onApplyStartingWeights,
@@ -266,6 +272,8 @@ export function SettingsView({
   const [intervalsAthleteIdInput, setIntervalsAthleteIdInput] = useState('');
   const [intervalsBusy, setIntervalsBusy] = useState(false);
   const [intervalsFeedback, setIntervalsFeedback] = useState<string | null>(null);
+  const [garminBusy, setGarminBusy] = useState(false);
+  const [garminFeedback, setGarminFeedback] = useState<string | null>(null);
 
   const isSectionOpen = (id: string, forceOpen = false): boolean => {
     if (forceOpen) return true;
@@ -1409,7 +1417,11 @@ export function SettingsView({
             subtitle={
               settings.runnerFeaturesEnabled
                 ? `Active (${getEffectiveRunUnit(settings)}) · ${
-                    intervalsStatus.connected ? 'Watch sync linked' : 'Watch sync optional'
+                    garminStatus.connected
+                      ? 'Garmin Connect linked'
+                      : intervalsStatus.connected
+                      ? 'Watch sync linked'
+                      : 'Watch sync optional'
                   }`
                 : 'Off'
             }
@@ -1471,6 +1483,104 @@ export function SettingsView({
                     );
                   })}
                 </div>
+              </div>
+            )}
+
+            {settings.runnerFeaturesEnabled && userEmail && (
+              <div className="pt-3 border-t border-[var(--border-subtle)] space-y-2.5 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 font-bold">
+                    <Watch className="h-3.5 w-3.5 text-[var(--blue)]" />
+                    <span>Garmin Connect (Direct Watch Sync)</span>
+                  </div>
+                  <span
+                    className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${
+                      garminStatus.connected
+                        ? 'bg-[var(--emerald-soft)] text-[var(--emerald)]'
+                        : garminStatus.configured
+                        ? 'bg-[var(--blue-soft)] text-[var(--blue)]'
+                        : 'bg-[var(--bg-surface)] text-[var(--text-secondary)]'
+                    }`}
+                  >
+                    {garminStatus.connected
+                      ? 'Connected'
+                      : garminStatus.configured
+                      ? 'Ready'
+                      : 'Awaiting API Approval'}
+                  </span>
+                </div>
+
+                {garminStatus.connected ? (
+                  <div className="rounded-xl bg-[var(--bg-surface)] p-2.5 flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-semibold truncate">Garmin Connect Linked</div>
+                      <div className="text-[11px] text-[var(--text-muted)] truncate">
+                        {garminStatus.garminUserId
+                          ? `User ${garminStatus.garminUserId} · `
+                          : ''}
+                        Direct workout push active in Plan
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={garminBusy}
+                      onClick={async () => {
+                        setGarminBusy(true);
+                        setGarminFeedback(null);
+                        try {
+                          await onDisconnectGarmin();
+                          setGarminFeedback('Disconnected Garmin Connect.');
+                        } catch (err) {
+                          setGarminFeedback(
+                            err instanceof Error ? err.message : 'Disconnect failed'
+                          );
+                        } finally {
+                          setGarminBusy(false);
+                        }
+                      }}
+                      className="h-8 px-2.5 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[11px] text-[var(--text-secondary)]"
+                    >
+                      Disconnect
+                    </button>
+                  </div>
+                ) : garminStatus.configured ? (
+                  <div className="space-y-2">
+                    <p className="text-[11px] text-[var(--text-muted)]">
+                      Connect your Garmin account via OAuth 2.0 PKCE to push structured runs straight
+                      to your Garmin calendar and automatically match completed watches runs.
+                    </p>
+                    <button
+                      type="button"
+                      disabled={garminBusy}
+                      onClick={async () => {
+                        setGarminBusy(true);
+                        setGarminFeedback(null);
+                        try {
+                          await onConnectGarmin();
+                        } catch (err) {
+                          setGarminFeedback(
+                            err instanceof Error
+                              ? err.message
+                              : 'Could not launch Garmin Connect sign-in'
+                          );
+                          setGarminBusy(false);
+                        }
+                      }}
+                      className="w-full h-9 rounded-xl bg-[var(--blue)] text-white font-bold disabled:opacity-45"
+                    >
+                      {garminBusy ? 'Connecting...' : 'Connect with Garmin'}
+                    </button>
+                  </div>
+                ) : (
+                  <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
+                    Direct Garmin Connect integration is wired and will activate automatically once
+                    Garmin approves API access. Meanwhile, use Watch Sync (Intervals.icu) below or
+                    1-tap <code>.fit</code> downloads in Plan.
+                  </p>
+                )}
+                {garminFeedback && (
+                  <p className="text-[11px] text-[var(--accent)]">{garminFeedback}</p>
+                )}
               </div>
             )}
 

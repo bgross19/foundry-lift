@@ -82,6 +82,28 @@ Deno.serve(async (req: Request) => {
       // Never block account deletion on external API timeouts
     }
 
+    // Best-effort Garmin Connect user deregistration if connected
+    try {
+      const { data: gConn } = await adminClient
+        .from("garmin_connections")
+        .select("access_token")
+        .eq("user_id", user.id)
+        .maybeSingle();
+
+      if (gConn?.access_token) {
+        const garminWellnessBase = (
+          Deno.env.get("GARMIN_WELLNESS_API_BASE") ??
+          "https://apis.garmin.com/wellness-api/rest"
+        ).replace(/\/+$/, "");
+        await fetch(`${garminWellnessBase}/user/registration`, {
+          method: "DELETE",
+          headers: { Authorization: `Bearer ${gConn.access_token}` },
+        });
+      }
+    } catch {
+      // Never block account deletion on external API timeouts or missing Garmin table
+    }
+
     // Clear coach attribution on athletes' planned workouts before removing coach/group rows
     const { error: unlinkCoachErr } = await adminClient
       .from("planned_workouts")
@@ -142,6 +164,18 @@ Deno.serve(async (req: Request) => {
       {
         table: "intervals_connections",
         run: () => adminClient.from("intervals_connections").delete().eq("user_id", user.id),
+      },
+      {
+        table: "garmin_activities",
+        run: () => adminClient.from("garmin_activities").delete().eq("user_id", user.id),
+      },
+      {
+        table: "garmin_oauth_states",
+        run: () => adminClient.from("garmin_oauth_states").delete().eq("user_id", user.id),
+      },
+      {
+        table: "garmin_connections",
+        run: () => adminClient.from("garmin_connections").delete().eq("user_id", user.id),
       },
       {
         table: "exercise_preferences",
