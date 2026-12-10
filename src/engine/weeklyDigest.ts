@@ -440,15 +440,15 @@ export function renderWeeklyDigestHtml(
 
   const prRowsHtml =
     includeLifts && data.prsThisWeek.length > 0
-      ? `<div style="margin:20px 0;padding:16px;border-radius:12px;background:#1e293b;border:1px solid #334155;">
-          <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:#f59e0b;margin-bottom:8px;">New Personal Records</div>
+      ? `<div style="margin:20px 0;padding:16px;border-radius:12px;background:#fffbeb;border:1px solid #fde68a;">
+          <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:#b45309;margin-bottom:8px;">New Personal Records</div>
           ${data.prsThisWeek
             .slice(0, 5)
             .map(
               (pr) =>
-                `<div style="padding:6px 0;border-bottom:1px solid #334155;font-size:13px;color:#f8fafc;">
-                  <strong>${escapeHtml(pr.exerciseName)}</strong> &middot; <span style="color:#f97316;font-weight:700;">${escapeHtml(pr.bestSetLabel)}</span>
-                  <span style="color:#94a3b8;font-size:11px;"> (${escapeHtml(pr.dateLabel)})</span>
+                `<div style="padding:6px 0;border-bottom:1px solid #fef3c7;font-size:13px;color:#0f172a;">
+                  <strong>${escapeHtml(pr.exerciseName)}</strong> &middot; <span style="color:#ea580c;font-weight:700;">${escapeHtml(pr.bestSetLabel)}</span>
+                  <span style="color:#64748b;font-size:11px;"> (${escapeHtml(pr.dateLabel)})</span>
                 </div>`
             )
             .join('')}
@@ -458,22 +458,20 @@ export function renderWeeklyDigestHtml(
   const workoutsHtml =
     includeLifts && data.recentWorkouts.length > 0
       ? `<div style="margin:20px 0;">
-          <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:#94a3b8;margin-bottom:10px;">Previous Lifts Recap</div>
+          <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:#475569;margin-bottom:10px;">Previous Lifts Recap</div>
           ${data.recentWorkouts
             .map(
               (w) =>
-                `<div style="margin-bottom:10px;padding:14px;border-radius:12px;background:#1e293b;border:1px solid #334155;">
-                  <div style="display:flex;justify-content:space-between;align-items:baseline;">
-                    <div style="font-size:14px;font-weight:700;color:#f8fafc;">${escapeHtml(w.title)}</div>
-                    <div style="font-size:11px;color:#94a3b8;">${escapeHtml(w.dateLabel)} &middot; ${w.durationMin}m &middot; ${w.totalVolume.toLocaleString()} ${escapeHtml(data.units)}</div>
-                  </div>
+                `<div style="margin-bottom:10px;padding:14px;border-radius:12px;background:#f8fafc;border:1px solid #e2e8f0;">
+                  <div style="font-size:14px;font-weight:700;color:#0f172a;">${escapeHtml(w.title)}</div>
+                  <div style="font-size:11px;color:#64748b;margin-top:2px;">${escapeHtml(w.dateLabel)} &middot; ${w.durationMin}m &middot; ${w.totalVolume.toLocaleString()} ${escapeHtml(data.units)}</div>
                   ${
                     w.exerciseHighlights.length > 0
-                      ? `<div style="margin-top:8px;font-size:12px;color:#cbd5e1;line-height:1.5;">
+                      ? `<div style="margin-top:8px;font-size:12px;color:#334155;line-height:1.5;">
                           ${w.exerciseHighlights
                             .map(
                               (ex) =>
-                                `<div>${escapeHtml(ex.name)}: <strong style="color:#f8fafc;">${escapeHtml(ex.bestSet)}</strong></div>`
+                                `<div>${escapeHtml(ex.name)}: <strong style="color:#0f172a;">${escapeHtml(ex.bestSet)}</strong></div>`
                             )
                             .join('')}
                         </div>`
@@ -487,12 +485,12 @@ export function renderWeeklyDigestHtml(
 
   const runningHtml =
     includeRuns && data.runnerFeaturesEnabled
-      ? `<div style="margin:20px 0;padding:14px 16px;border-radius:12px;background:#1e293b;border:1px solid #334155;">
-          <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:#38bdf8;margin-bottom:6px;">Running Volume</div>
-          <div style="font-size:15px;font-weight:700;color:#f8fafc;">${data.runDistanceThisWeek} ${escapeHtml(data.runDistanceUnit)} across ${data.runsThisWeek} run${data.runsThisWeek === 1 ? '' : 's'}</div>
-          <div style="font-size:12px;color:#94a3b8;margin-top:4px;">Prior 7 days: ${data.runDistancePrevWeek} ${escapeHtml(data.runDistanceUnit)}${
+      ? `<div style="margin:20px 0;padding:14px 16px;border-radius:12px;background:#f0f9ff;border:1px solid #bae6fd;">
+          <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:#0369a1;margin-bottom:6px;">Running Volume</div>
+          <div style="font-size:15px;font-weight:700;color:#0f172a;">${data.runDistanceThisWeek} ${escapeHtml(data.runDistanceUnit)} across ${data.runsThisWeek} run${data.runsThisWeek === 1 ? '' : 's'}</div>
+          <div style="font-size:12px;color:#475569;margin-top:4px;">Prior 7 days: ${data.runDistancePrevWeek} ${escapeHtml(data.runDistanceUnit)}${
             data.raceCountdown
-              ? ` &middot; <strong style="color:#f97316;">${data.raceCountdown.daysUntil}d to ${escapeHtml(data.raceCountdown.raceName)}</strong>`
+              ? ` &middot; <strong style="color:#ea580c;">${data.raceCountdown.daysUntil}d to ${escapeHtml(data.raceCountdown.raceName)}</strong>`
               : ''
           }</div>
         </div>`
@@ -501,13 +499,13 @@ export function renderWeeklyDigestHtml(
   const upcomingHtml =
     includeUpcoming && data.upcomingScheduled.length > 0
       ? `<div style="margin:20px 0;">
-          <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:#94a3b8;margin-bottom:10px;">On Deck This Week</div>
+          <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:#475569;margin-bottom:10px;">On Deck This Week</div>
           ${data.upcomingScheduled
             .map(
               (u) =>
-                `<div style="padding:10px 14px;margin-bottom:6px;border-radius:10px;background:#1e293b;border:1px solid #334155;font-size:13px;color:#f8fafc;">
+                `<div style="padding:10px 14px;margin-bottom:6px;border-radius:10px;background:#f8fafc;border:1px solid #e2e8f0;font-size:13px;color:#0f172a;">
                   <strong>${escapeHtml(u.dateLabel)}</strong> &mdash; ${escapeHtml(u.title)}
-                  <span style="color:#94a3b8;font-size:11px;text-transform:uppercase;"> (${escapeHtml(u.sport)}${
+                  <span style="color:#64748b;font-size:11px;text-transform:uppercase;"> (${escapeHtml(u.sport)}${
                   u.reminderTime ? ` &middot; Reminder ${escapeHtml(u.reminderTime)}` : ''
                 })</span>
                 </div>`
@@ -523,43 +521,43 @@ export function renderWeeklyDigestHtml(
 <meta name="viewport" content="width=device-width,initial-scale=1" />
 <title>${escapeHtml(data.subject)}</title>
 </head>
-<body style="margin:0;padding:0;background:#090d16;color:#f8fafc;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
-  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#090d16;padding:24px 12px;">
+<body style="margin:0;padding:0;background:#f8fafc;color:#0f172a;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f8fafc;padding:24px 12px;">
     <tr>
       <td align="center">
-        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px;background:#0f172a;border:1px solid #1e293b;border-radius:16px;overflow:hidden;">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px;background:#ffffff;border:1px solid #e2e8f0;border-radius:16px;overflow:hidden;">
           <tr>
-            <td style="padding:24px 24px 16px;border-bottom:1px solid #1e293b;">
-              <div style="font-size:11px;font-weight:800;letter-spacing:0.12em;text-transform:uppercase;color:#f97316;">FOUNDRY TRAINING STUDIO</div>
-              <h1 style="margin:6px 0 4px;font-size:22px;line-height:1.25;color:#f8fafc;">Weekly Progress Report</h1>
-              <div style="font-size:12px;color:#94a3b8;">${escapeHtml(data.periodLabel)}</div>
+            <td style="padding:24px 24px 16px;border-bottom:1px solid #e2e8f0;">
+              <div style="font-size:11px;font-weight:800;letter-spacing:0.12em;text-transform:uppercase;color:#ea580c;">FOUNDRY TRAINING STUDIO</div>
+              <h1 style="margin:6px 0 4px;font-size:22px;line-height:1.25;color:#0f172a;">Weekly Progress Report</h1>
+              <div style="font-size:12px;color:#64748b;">${escapeHtml(data.periodLabel)}</div>
             </td>
           </tr>
           <tr>
             <td style="padding:20px 24px;">
-              <div style="padding:16px;border-radius:12px;background:linear-gradient(135deg,rgba(249,115,22,0.16),rgba(15,23,42,0.9));border:1px solid rgba(249,115,22,0.35);margin-bottom:20px;">
-                <div style="font-size:15px;font-weight:700;color:#f8fafc;">${escapeHtml(data.encouragementTitle)}</div>
-                <p style="margin:6px 0 0;font-size:13px;line-height:1.5;color:#cbd5e1;">${escapeHtml(data.encouragementBody)}</p>
+              <div style="padding:16px;border-radius:12px;background:#fff7ed;border:1px solid #fed7aa;margin-bottom:20px;">
+                <div style="font-size:15px;font-weight:700;color:#0f172a;">${escapeHtml(data.encouragementTitle)}</div>
+                <p style="margin:6px 0 0;font-size:13px;line-height:1.5;color:#334155;">${escapeHtml(data.encouragementBody)}</p>
               </div>
 
               <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin-bottom:16px;">
                 <tr>
-                  <td width="33%" style="padding:12px;background:#1e293b;border-radius:12px;border:1px solid #334155;">
-                    <div style="font-size:10px;text-transform:uppercase;letter-spacing:0.06em;color:#94a3b8;">Sessions</div>
-                    <div style="font-size:20px;font-weight:800;color:#f8fafc;margin-top:2px;">${data.sessionsThisWeek}/${data.weeklyGoal}</div>
-                    <div style="font-size:11px;color:#94a3b8;">${data.weeklyStreak} wk streak</div>
+                  <td width="33%" style="padding:12px;background:#f8fafc;border-radius:12px;border:1px solid #e2e8f0;">
+                    <div style="font-size:10px;text-transform:uppercase;letter-spacing:0.06em;color:#64748b;">Sessions</div>
+                    <div style="font-size:20px;font-weight:800;color:#0f172a;margin-top:2px;">${data.sessionsThisWeek}/${data.weeklyGoal}</div>
+                    <div style="font-size:11px;color:#475569;">${data.weeklyStreak} wk streak</div>
                   </td>
                   <td width="8"></td>
-                  <td width="33%" style="padding:12px;background:#1e293b;border-radius:12px;border:1px solid #334155;">
-                    <div style="font-size:10px;text-transform:uppercase;letter-spacing:0.06em;color:#94a3b8;">Tonnage</div>
-                    <div style="font-size:20px;font-weight:800;color:#f8fafc;margin-top:2px;">${data.tonnageThisWeek.toLocaleString()}</div>
-                    <div style="font-size:11px;color:#10b981;">${escapeHtml(deltaBadge)}</div>
+                  <td width="33%" style="padding:12px;background:#f8fafc;border-radius:12px;border:1px solid #e2e8f0;">
+                    <div style="font-size:10px;text-transform:uppercase;letter-spacing:0.06em;color:#64748b;">Tonnage</div>
+                    <div style="font-size:20px;font-weight:800;color:#0f172a;margin-top:2px;">${data.tonnageThisWeek.toLocaleString()}</div>
+                    <div style="font-size:11px;color:#059669;">${escapeHtml(deltaBadge)}</div>
                   </td>
                   <td width="8"></td>
-                  <td width="33%" style="padding:12px;background:#1e293b;border-radius:12px;border:1px solid #334155;">
-                    <div style="font-size:10px;text-transform:uppercase;letter-spacing:0.06em;color:#94a3b8;">Working Sets</div>
-                    <div style="font-size:20px;font-weight:800;color:#f8fafc;margin-top:2px;">${data.workingSetsThisWeek}</div>
-                    <div style="font-size:11px;color:#94a3b8;">Readiness leader: ${escapeHtml(data.freshestMuscles[0]?.label ?? 'Recovered')}</div>
+                  <td width="33%" style="padding:12px;background:#f8fafc;border-radius:12px;border:1px solid #e2e8f0;">
+                    <div style="font-size:10px;text-transform:uppercase;letter-spacing:0.06em;color:#64748b;">Working Sets</div>
+                    <div style="font-size:20px;font-weight:800;color:#0f172a;margin-top:2px;">${data.workingSetsThisWeek}</div>
+                    <div style="font-size:11px;color:#475569;">Readiness leader: ${escapeHtml(data.freshestMuscles[0]?.label ?? 'Recovered')}</div>
                   </td>
                 </tr>
               </table>
@@ -570,14 +568,14 @@ export function renderWeeklyDigestHtml(
               ${upcomingHtml}
 
               <div style="text-align:center;margin:26px 0 8px;">
-                <a href="${escapeHtml(appUrl)}" style="display:inline-block;padding:12px 24px;border-radius:12px;background:#f97316;color:#ffffff;font-size:14px;font-weight:700;text-decoration:none;">Open Foundry Studio &rarr;</a>
+                <a href="${escapeHtml(appUrl)}" style="display:inline-block;padding:12px 24px;border-radius:12px;background:#ea580c;color:#ffffff;font-size:14px;font-weight:700;text-decoration:none;">Open Foundry Studio &rarr;</a>
               </div>
             </td>
           </tr>
           <tr>
-            <td style="padding:16px 24px;border-top:1px solid #1e293b;text-align:center;font-size:11px;color:#64748b;">
+            <td style="padding:16px 24px;border-top:1px solid #e2e8f0;text-align:center;font-size:11px;color:#64748b;">
               You opted in to weekly training summaries in Foundry Settings.<br />
-              <a href="${escapeHtml(unsubscribeUrl)}" style="color:#94a3b8;text-decoration:underline;">Unsubscribe in 1 click</a> &middot; Bebop Solutions LLC
+              <a href="${escapeHtml(unsubscribeUrl)}" style="color:#475569;text-decoration:underline;">Unsubscribe in 1 click</a> &middot; Bebop Solutions LLC
             </td>
           </tr>
         </table>

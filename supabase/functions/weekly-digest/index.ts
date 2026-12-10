@@ -106,19 +106,29 @@ async function sendResendEmail(params: {
   to: string;
   subject: string;
   html: string;
+  text: string;
+  replyTo?: string;
+  headers?: Record<string, string>;
 }): Promise<{ ok: boolean; error?: string }> {
+  const payload: Record<string, unknown> = {
+    from: params.from,
+    to: [params.to],
+    subject: params.subject,
+    html: params.html,
+    text: params.text,
+    reply_to: params.replyTo ?? "support@foundrylift.com",
+  };
+  if (params.headers) {
+    payload.headers = params.headers;
+  }
+
   const res = await fetch("https://api.resend.com/emails", {
     method: "POST",
     headers: {
       Authorization: `Bearer ${params.apiKey}`,
       "Content-Type": "application/json",
     },
-    body: JSON.stringify({
-      from: params.from,
-      to: [params.to],
-      subject: params.subject,
-      html: params.html,
-    }),
+    body: JSON.stringify(payload),
   });
   const json = await res.json().catch(() => ({}));
   if (!res.ok) {
@@ -142,7 +152,7 @@ async function buildUserDigestPayload(
     includeLifts: boolean;
     includeUpcoming: boolean;
   }
-): Promise<{ subject: string; html: string }> {
+): Promise<{ subject: string; html: string; text: string }> {
   const now = new Date();
   const twoWeeksAgoIso = new Date(now.getTime() - 14 * 86400 * 1000).toISOString();
   const oneWeekAgoMs = now.getTime() - 7 * 86400 * 1000;
@@ -174,7 +184,8 @@ async function buildUserDigestPayload(
   ]);
 
   const units = String(settingsRes.data?.units ?? "lbs");
-  const prefJson = (settingsRes.data?.preferences_json as Record<string, unknown> | null) ?? {};
+  const prefJson =
+    (settingsRes.data?.preferences_json as Record<string, unknown> | null) ?? {};
   const weeklyGoal =
     typeof prefJson.weeklySessionGoal === "number" ? prefJson.weeklySessionGoal : 4;
 
@@ -241,7 +252,9 @@ async function buildUserDigestPayload(
       const best = done.reduce((a, b) => (b.weight * b.reps > a.weight * a.reps ? b : a));
       const arr = workoutBestByWorkout.get(ex.workout_id) ?? [];
       if (arr.length < 3) {
-        arr.push(`${formatExerciseLabel(ex.exercise_id)}: ${best.weight} ${units} × ${best.reps}`);
+        arr.push(
+          `${formatExerciseLabel(ex.exercise_id)}: ${best.weight} ${units} x ${best.reps}`
+        );
         workoutBestByWorkout.set(ex.workout_id, arr);
       }
     }
@@ -270,12 +283,12 @@ async function buildUserDigestPayload(
       ? `Foundry Weekly: ${prCount} PRs + ${thisWeek.length} sessions`
       : `Your Foundry Weekly Recap (${thisWeek.length} sessions · ${tonnageThis.toLocaleString()} ${units})`;
 
+  const recentSlices = thisWeek.slice(0, 4);
   const recentHtml =
-    opts.includeLifts && thisWeek.length > 0
+    opts.includeLifts && recentSlices.length > 0
       ? `<div style="margin:20px 0;">
-          <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:#94a3b8;margin-bottom:10px;">Previous Lifts Recap</div>
-          ${thisWeek
-            .slice(0, 4)
+          <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:#475569;margin-bottom:10px;">Previous Lifts Recap</div>
+          ${recentSlices
             .map((w) => {
               const items = workoutBestByWorkout.get(w.id) ?? [];
               const mins = Math.max(1, Math.round(Number(w.duration_sec ?? 0) / 60));
@@ -286,12 +299,12 @@ async function buildUserDigestPayload(
                     day: "numeric",
                   })
                 : "";
-              return `<div style="margin-bottom:10px;padding:14px;border-radius:12px;background:#1e293b;border:1px solid #334155;">
-                <div style="font-size:14px;font-weight:700;color:#f8fafc;">${escapeHtml(String(w.title ?? "Workout"))}</div>
-                <div style="font-size:11px;color:#94a3b8;margin-top:2px;">${escapeHtml(dLabel)} &middot; ${mins}m &middot; ${Math.round(Number(w.total_volume ?? 0)).toLocaleString()} ${escapeHtml(units)}</div>
+              return `<div style="margin-bottom:10px;padding:14px;border-radius:12px;background:#f8fafc;border:1px solid #e2e8f0;">
+                <div style="font-size:14px;font-weight:700;color:#0f172a;">${escapeHtml(String(w.title ?? "Workout"))}</div>
+                <div style="font-size:11px;color:#64748b;margin-top:2px;">${escapeHtml(dLabel)} &middot; ${mins}m &middot; ${Math.round(Number(w.total_volume ?? 0)).toLocaleString()} ${escapeHtml(units)}</div>
                 ${
                   items.length > 0
-                    ? `<div style="margin-top:8px;font-size:12px;color:#cbd5e1;">${items
+                    ? `<div style="margin-top:8px;font-size:12px;color:#334155;">${items
                         .map((line) => `<div>${escapeHtml(line)}</div>`)
                         .join("")}</div>`
                     : ""
@@ -306,13 +319,13 @@ async function buildUserDigestPayload(
   const upcomingHtml =
     opts.includeUpcoming && upcomingRows.length > 0
       ? `<div style="margin:20px 0;">
-          <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:#94a3b8;margin-bottom:10px;">On Deck This Week</div>
+          <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:#475569;margin-bottom:10px;">On Deck This Week</div>
           ${upcomingRows
             .map(
               (u) =>
-                `<div style="padding:10px 14px;margin-bottom:6px;border-radius:10px;background:#1e293b;border:1px solid #334155;font-size:13px;color:#f8fafc;">
+                `<div style="padding:10px 14px;margin-bottom:6px;border-radius:10px;background:#f8fafc;border:1px solid #e2e8f0;font-size:13px;color:#0f172a;">
                   <strong>${escapeHtml(String(u.scheduled_date))}</strong> &mdash; ${escapeHtml(String(u.title))}
-                  <span style="color:#94a3b8;font-size:11px;text-transform:uppercase;"> (${escapeHtml(String(u.sport))}${
+                  <span style="color:#64748b;font-size:11px;text-transform:uppercase;"> (${escapeHtml(String(u.sport))}${
                     u.reminder_enabled && u.reminder_time
                       ? ` &middot; Reminder ${escapeHtml(String(u.reminder_time))}`
                       : ""
@@ -331,53 +344,53 @@ async function buildUserDigestPayload(
   const html = `<!DOCTYPE html>
 <html lang="en">
 <head><meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /></head>
-<body style="margin:0;padding:0;background:#090d16;color:#f8fafc;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
-  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#090d16;padding:24px 12px;">
+<body style="margin:0;padding:0;background:#f8fafc;color:#0f172a;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f8fafc;padding:24px 12px;">
     <tr>
       <td align="center">
-        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px;background:#0f172a;border:1px solid #1e293b;border-radius:16px;overflow:hidden;">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px;background:#ffffff;border:1px solid #e2e8f0;border-radius:16px;overflow:hidden;">
           <tr>
-            <td style="padding:24px 24px 16px;border-bottom:1px solid #1e293b;">
-              <div style="font-size:11px;font-weight:800;letter-spacing:0.12em;text-transform:uppercase;color:#f97316;">FOUNDRY TRAINING STUDIO</div>
-              <h1 style="margin:6px 0 4px;font-size:22px;color:#f8fafc;">Weekly Progress Report</h1>
+            <td style="padding:24px 24px 16px;border-bottom:1px solid #e2e8f0;">
+              <div style="font-size:11px;font-weight:800;letter-spacing:0.12em;text-transform:uppercase;color:#ea580c;">FOUNDRY TRAINING STUDIO</div>
+              <h1 style="margin:6px 0 4px;font-size:22px;color:#0f172a;">Weekly Progress Report</h1>
             </td>
           </tr>
           <tr>
             <td style="padding:20px 24px;">
-              <div style="padding:16px;border-radius:12px;background:#1e293b;border:1px solid rgba(249,115,22,0.4);margin-bottom:20px;">
-                <div style="font-size:15px;font-weight:700;color:#f8fafc;">${escapeHtml(encouragementTitle)}</div>
-                <p style="margin:6px 0 0;font-size:13px;line-height:1.5;color:#cbd5e1;">${escapeHtml(encouragementBody)}</p>
+              <div style="padding:16px;border-radius:12px;background:#fff7ed;border:1px solid #fed7aa;margin-bottom:20px;">
+                <div style="font-size:15px;font-weight:700;color:#0f172a;">${escapeHtml(encouragementTitle)}</div>
+                <p style="margin:6px 0 0;font-size:13px;line-height:1.5;color:#334155;">${escapeHtml(encouragementBody)}</p>
               </div>
               <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin-bottom:16px;">
                 <tr>
-                  <td width="33%" style="padding:12px;background:#1e293b;border-radius:12px;border:1px solid #334155;">
-                    <div style="font-size:10px;text-transform:uppercase;color:#94a3b8;">Sessions</div>
-                    <div style="font-size:20px;font-weight:800;color:#f8fafc;margin-top:2px;">${thisWeek.length}/${weeklyGoal}</div>
+                  <td width="33%" style="padding:12px;background:#f8fafc;border-radius:12px;border:1px solid #e2e8f0;">
+                    <div style="font-size:10px;text-transform:uppercase;color:#64748b;">Sessions</div>
+                    <div style="font-size:20px;font-weight:800;color:#0f172a;margin-top:2px;">${thisWeek.length}/${weeklyGoal}</div>
                   </td>
                   <td width="8"></td>
-                  <td width="33%" style="padding:12px;background:#1e293b;border-radius:12px;border:1px solid #334155;">
-                    <div style="font-size:10px;text-transform:uppercase;color:#94a3b8;">Tonnage (${escapeHtml(units)})</div>
-                    <div style="font-size:20px;font-weight:800;color:#f8fafc;margin-top:2px;">${tonnageThis.toLocaleString()}</div>
-                    <div style="font-size:11px;color:#10b981;">${escapeHtml(deltaLabel)}</div>
+                  <td width="33%" style="padding:12px;background:#f8fafc;border-radius:12px;border:1px solid #e2e8f0;">
+                    <div style="font-size:10px;text-transform:uppercase;color:#64748b;">Tonnage (${escapeHtml(units)})</div>
+                    <div style="font-size:20px;font-weight:800;color:#0f172a;margin-top:2px;">${tonnageThis.toLocaleString()}</div>
+                    <div style="font-size:11px;color:#059669;">${escapeHtml(deltaLabel)}</div>
                   </td>
                   <td width="8"></td>
-                  <td width="33%" style="padding:12px;background:#1e293b;border-radius:12px;border:1px solid #334155;">
-                    <div style="font-size:10px;text-transform:uppercase;color:#94a3b8;">Working Sets</div>
-                    <div style="font-size:20px;font-weight:800;color:#f8fafc;margin-top:2px;">${workingSetsCount}</div>
+                  <td width="33%" style="padding:12px;background:#f8fafc;border-radius:12px;border:1px solid #e2e8f0;">
+                    <div style="font-size:10px;text-transform:uppercase;color:#64748b;">Working Sets</div>
+                    <div style="font-size:20px;font-weight:800;color:#0f172a;margin-top:2px;">${workingSetsCount}</div>
                   </td>
                 </tr>
               </table>
               ${recentHtml}
               ${upcomingHtml}
               <div style="text-align:center;margin:26px 0 8px;">
-                <a href="${escapeHtml(appUrl)}" style="display:inline-block;padding:12px 24px;border-radius:12px;background:#f97316;color:#ffffff;font-size:14px;font-weight:700;text-decoration:none;">Open Foundry Studio &rarr;</a>
+                <a href="${escapeHtml(appUrl)}" style="display:inline-block;padding:12px 24px;border-radius:12px;background:#ea580c;color:#ffffff;font-size:14px;font-weight:700;text-decoration:none;">Open Foundry Studio &rarr;</a>
               </div>
             </td>
           </tr>
           <tr>
-            <td style="padding:16px 24px;border-top:1px solid #1e293b;text-align:center;font-size:11px;color:#64748b;">
+            <td style="padding:16px 24px;border-top:1px solid #e2e8f0;text-align:center;font-size:11px;color:#64748b;">
               You opted in to weekly training summaries in Foundry Settings.<br />
-              <a href="${escapeHtml(unsubscribeUrl)}" style="color:#94a3b8;text-decoration:underline;">Unsubscribe in 1 click</a> &middot; Bebop Solutions LLC
+              <a href="${escapeHtml(unsubscribeUrl)}" style="color:#475569;text-decoration:underline;">Unsubscribe in 1 click</a> &middot; Bebop Solutions LLC
             </td>
           </tr>
         </table>
@@ -387,44 +400,82 @@ async function buildUserDigestPayload(
 </body>
 </html>`;
 
-  return { subject, html };
+  const textLines: string[] = [
+    "FOUNDRY TRAINING STUDIO — Weekly Progress Report",
+    "",
+    encouragementTitle,
+    encouragementBody,
+    "",
+    `Sessions: ${thisWeek.length}/${weeklyGoal}`,
+    `Tonnage: ${tonnageThis.toLocaleString()} ${units} (${deltaLabel})`,
+    `Working Sets: ${workingSetsCount}`,
+  ];
+
+  if (opts.includeLifts && recentSlices.length > 0) {
+    textLines.push("", "PREVIOUS LIFTS RECAP:");
+    for (const w of recentSlices) {
+      const mins = Math.max(1, Math.round(Number(w.duration_sec ?? 0) / 60));
+      textLines.push(
+        `- ${String(w.title ?? "Workout")} (${mins}m, ${Math.round(Number(w.total_volume ?? 0)).toLocaleString()} ${units})`
+      );
+      for (const item of workoutBestByWorkout.get(w.id) ?? []) {
+        textLines.push(`  * ${item}`);
+      }
+    }
+  }
+
+  if (opts.includeUpcoming && upcomingRows.length > 0) {
+    textLines.push("", "ON DECK THIS WEEK:");
+    for (const u of upcomingRows) {
+      textLines.push(`- ${String(u.scheduled_date)}: ${String(u.title)} (${String(u.sport)})`);
+    }
+  }
+
+  textLines.push(
+    "",
+    `Open Foundry Studio: ${appUrl}`,
+    `Unsubscribe in 1 click: ${unsubscribeUrl}`,
+    "Bebop Solutions LLC"
+  );
+
+  return { subject, html, text: textLines.join("\n") };
 }
 
-function buildReminderEmailHtml(params: {
+function buildReminderEmailPayload(params: {
   title: string;
   scheduledDate: string;
   notes: string;
   exerciseNames: string[];
   appUrl: string;
-}): string {
+}): { html: string; text: string } {
   const { title, scheduledDate, notes, exerciseNames, appUrl } = params;
-  return `<!DOCTYPE html>
+  const html = `<!DOCTYPE html>
 <html lang="en">
 <head><meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /></head>
-<body style="margin:0;padding:0;background:#090d16;color:#f8fafc;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
-  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#090d16;padding:24px 12px;">
+<body style="margin:0;padding:0;background:#f8fafc;color:#0f172a;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f8fafc;padding:24px 12px;">
     <tr>
       <td align="center">
-        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:560px;background:#0f172a;border:1px solid #1e293b;border-radius:16px;padding:24px;">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:560px;background:#ffffff;border:1px solid #e2e8f0;border-radius:16px;padding:24px;">
           <tr>
             <td>
-              <div style="font-size:11px;font-weight:800;letter-spacing:0.12em;text-transform:uppercase;color:#f97316;">FOUNDRY WORKOUT REMINDER</div>
-              <h1 style="margin:8px 0 4px;font-size:21px;color:#f8fafc;">${escapeHtml(title)}</h1>
-              <div style="font-size:12px;color:#94a3b8;margin-bottom:16px;">Scheduled for today (${escapeHtml(scheduledDate)})</div>
+              <div style="font-size:11px;font-weight:800;letter-spacing:0.12em;text-transform:uppercase;color:#ea580c;">FOUNDRY WORKOUT REMINDER</div>
+              <h1 style="margin:8px 0 4px;font-size:21px;color:#0f172a;">${escapeHtml(title)}</h1>
+              <div style="font-size:12px;color:#64748b;margin-bottom:16px;">Scheduled for today (${escapeHtml(scheduledDate)})</div>
               ${
                 notes
-                  ? `<div style="padding:12px;border-radius:10px;background:#1e293b;border:1px solid #334155;font-size:13px;color:#cbd5e1;margin-bottom:16px;">${escapeHtml(notes)}</div>`
+                  ? `<div style="padding:12px;border-radius:10px;background:#f8fafc;border:1px solid #e2e8f0;font-size:13px;color:#334155;margin-bottom:16px;">${escapeHtml(notes)}</div>`
                   : ""
               }
               ${
                 exerciseNames.length > 0
-                  ? `<div style="margin-bottom:18px;font-size:13px;color:#e2e8f0;">
-                      <div style="font-size:11px;font-weight:700;text-transform:uppercase;color:#94a3b8;margin-bottom:6px;">Your Planned Lineup</div>
+                  ? `<div style="margin-bottom:18px;font-size:13px;color:#334155;">
+                      <div style="font-size:11px;font-weight:700;text-transform:uppercase;color:#64748b;margin-bottom:6px;">Your Planned Lineup</div>
                       ${exerciseNames.map((n) => `<div style="padding:2px 0;">&bull; ${escapeHtml(n)}</div>`).join("")}
                     </div>`
                   : ""
               }
-              <a href="${escapeHtml(appUrl)}" style="display:inline-block;padding:12px 24px;border-radius:12px;background:#f97316;color:#ffffff;font-size:14px;font-weight:700;text-decoration:none;">Open &amp; Start Workout &rarr;</a>
+              <a href="${escapeHtml(appUrl)}" style="display:inline-block;padding:12px 24px;border-radius:12px;background:#ea580c;color:#ffffff;font-size:14px;font-weight:700;text-decoration:none;">Open &amp; Start Workout &rarr;</a>
             </td>
           </tr>
         </table>
@@ -433,6 +484,23 @@ function buildReminderEmailHtml(params: {
   </table>
 </body>
 </html>`;
+
+  const textLines = [
+    `FOUNDRY WORKOUT REMINDER — ${title}`,
+    `Scheduled for today (${scheduledDate})`,
+    "",
+  ];
+  if (notes) {
+    textLines.push(`Notes: ${notes}`, "");
+  }
+  if (exerciseNames.length > 0) {
+    textLines.push("Your Planned Lineup:");
+    for (const n of exerciseNames) textLines.push(`- ${n}`);
+    textLines.push("");
+  }
+  textLines.push(`Open & Start Workout: ${appUrl}`);
+
+  return { html, text: textLines.join("\n") };
 }
 
 Deno.serve(async (req: Request) => {
@@ -444,18 +512,18 @@ Deno.serve(async (req: Request) => {
   const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
   const resendApiKey = Deno.env.get("RESEND_API_KEY") ?? "";
   const fromEmail =
-    Deno.env.get("RESEND_FROM_EMAIL") ?? "Foundry <digest@foundrylift.com>";
+    Deno.env.get("RESEND_FROM_EMAIL") ?? "Foundry <hello@foundrylift.com>";
   const cronSecret = Deno.env.get("DIGEST_CRON_SECRET") ?? "";
   const publicAppUrl = "https://app.foundrylift.com/";
-  const functionBaseUrl = `${supabaseUrl}/functions/v1/weekly-digest`;
+  const unsubscribeBaseUrl = "https://app.foundrylift.com/unsubscribe";
 
-  // 1-click unsubscribe GET link
-  if (req.method === "GET") {
-    const url = new URL(req.url);
-    const token = url.searchParams.get("unsubscribe")?.trim() ?? "";
-    if (!token || !supabaseUrl || !serviceRoleKey) {
+  // 1-click unsubscribe handler (GET browser link or RFC 8058 POST)
+  const reqUrl = new URL(req.url);
+  const unsubToken = reqUrl.searchParams.get("unsubscribe")?.trim() ?? "";
+  if (unsubToken) {
+    if (!supabaseUrl || !serviceRoleKey) {
       return htmlResponse(
-        "<html><body style='font-family:sans-serif;background:#090d16;color:#f8fafc;padding:40px;'><h2>Invalid unsubscribe link</h2></body></html>",
+        "<html><body style='font-family:sans-serif;background:#f8fafc;color:#0f172a;padding:40px;'><h2>Invalid unsubscribe link</h2></body></html>",
         400
       );
     }
@@ -465,15 +533,19 @@ Deno.serve(async (req: Request) => {
     await admin
       .from("user_email_preferences")
       .update({ weekly_digest_enabled: false, updated_at: new Date().toISOString() })
-      .eq("unsubscribe_token", token);
+      .eq("unsubscribe_token", unsubToken);
+
+    if (req.method === "POST") {
+      return jsonResponse({ ok: true, unsubscribed: true });
+    }
 
     return htmlResponse(
-      `<!DOCTYPE html><html><body style="font-family:sans-serif;background:#090d16;color:#f8fafc;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:24px;">
-        <div style="max-width:440px;background:#0f172a;border:1px solid #1e293b;border-radius:16px;padding:28px;text-align:center;">
-          <div style="color:#f97316;font-size:12px;font-weight:800;letter-spacing:0.1em;text-transform:uppercase;">FOUNDRY</div>
+      `<!DOCTYPE html><html><body style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:#f8fafc;color:#0f172a;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:24px;">
+        <div style="max-width:440px;background:#ffffff;border:1px solid #e2e8f0;border-radius:16px;padding:28px;text-align:center;">
+          <div style="color:#ea580c;font-size:12px;font-weight:800;letter-spacing:0.1em;text-transform:uppercase;">FOUNDRY</div>
           <h1 style="font-size:20px;margin:10px 0;">Unsubscribed from Weekly Emails</h1>
-          <p style="font-size:14px;color:#94a3b8;line-height:1.5;">You will no longer receive Weekly Progress Reports. You can re-enable them anytime in Settings.</p>
-          <a href="${escapeHtml(publicAppUrl)}" style="display:inline-block;margin-top:16px;padding:10px 20px;border-radius:10px;background:#f97316;color:#fff;text-decoration:none;font-weight:700;font-size:13px;">Return to Foundry</a>
+          <p style="font-size:14px;color:#475569;line-height:1.5;">You will no longer receive Weekly Progress Reports. You can re-enable them anytime in Settings.</p>
+          <a href="${escapeHtml(publicAppUrl)}" style="display:inline-block;margin-top:16px;padding:10px 20px;border-radius:10px;background:#ea580c;color:#fff;text-decoration:none;font-weight:700;font-size:13px;">Return to Foundry</a>
         </div>
       </body></html>`
     );
@@ -541,7 +613,7 @@ Deno.serve(async (req: Request) => {
           continue;
         }
 
-        const unsubUrl = `${functionBaseUrl}?unsubscribe=${encodeURIComponent(
+        const unsubUrl = `${unsubscribeBaseUrl}?token=${encodeURIComponent(
           String(pref.unsubscribe_token)
         )}`;
         const digest = await buildUserDigestPayload(
@@ -561,6 +633,11 @@ Deno.serve(async (req: Request) => {
           to: toEmail,
           subject: digest.subject,
           html: digest.html,
+          text: digest.text,
+          headers: {
+            "List-Unsubscribe": `<${unsubUrl}>`,
+            "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+          },
         });
         if (sent.ok) {
           digestsSent += 1;
@@ -612,7 +689,7 @@ Deno.serve(async (req: Request) => {
               .filter(Boolean)
           : [];
 
-        const html = buildReminderEmailHtml({
+        const reminder = buildReminderEmailPayload({
           title: String(pw.title ?? "Scheduled Workout"),
           scheduledDate: String(pw.scheduled_date),
           notes: String(pw.notes ?? ""),
@@ -625,7 +702,8 @@ Deno.serve(async (req: Request) => {
           from: fromEmail,
           to: toEmail,
           subject: `Today's Foundry Workout: ${String(pw.title ?? "Scheduled Session")}`,
-          html,
+          html: reminder.html,
+          text: reminder.text,
         });
         if (sent.ok) {
           remindersSent += 1;
@@ -737,11 +815,21 @@ Deno.serve(async (req: Request) => {
           ? payload.appUrl
           : publicAppUrl;
 
+      const { data: prefRow } = await admin
+        .from("user_email_preferences")
+        .select("unsubscribe_token")
+        .eq("user_id", user.id)
+        .maybeSingle();
+
+      const unsubUrl = prefRow?.unsubscribe_token
+        ? `${unsubscribeBaseUrl}?token=${encodeURIComponent(String(prefRow.unsubscribe_token))}`
+        : `${appUrl}`;
+
       const digest = await buildUserDigestPayload(
         admin,
         user.id,
         appUrl,
-        `${appUrl}?settings=digest-unsubscribe`,
+        unsubUrl,
         {
           includeLifts: p.includeLifts !== false,
           includeUpcoming: p.includeUpcoming !== false,
@@ -752,8 +840,15 @@ Deno.serve(async (req: Request) => {
         apiKey: resendApiKey,
         from: fromEmail,
         to: user.email,
-        subject: `[Test] ${digest.subject}`,
+        subject: digest.subject,
         html: digest.html,
+        text: digest.text,
+        headers: prefRow?.unsubscribe_token
+          ? {
+              "List-Unsubscribe": `<${unsubUrl}>`,
+              "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+            }
+          : undefined,
       });
 
       if (!sent.ok) {
@@ -764,7 +859,7 @@ Deno.serve(async (req: Request) => {
       }
       return jsonResponse({
         ok: true,
-        message: `Test weekly progress email sent to ${user.email}.`,
+        message: `Weekly progress email sent to ${user.email}.`,
       });
     }
 
