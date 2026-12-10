@@ -630,6 +630,44 @@
         color: var(--text-secondary);
         font-size: 0.93rem;
       }
+
+      /* Pricing */
+      .pricing-card {
+        background: var(--bg-card);
+        border: 1px solid var(--border-subtle);
+        border-radius: 22px;
+        padding: 26px;
+        box-shadow: var(--shadow-sm);
+        display: flex;
+        flex-direction: column;
+      }
+      .pricing-card.featured {
+        border-color: var(--accent);
+        box-shadow: var(--shadow-lg);
+      }
+      .price-row {
+        display: flex;
+        align-items: baseline;
+        gap: 10px;
+        margin: 14px 0 8px;
+      }
+      .price-amount {
+        font-size: 2.25rem;
+        font-weight: 850;
+        letter-spacing: -0.03em;
+        line-height: 1;
+      }
+      .price-term {
+        font-size: 0.9rem;
+        font-weight: 600;
+        color: var(--text-muted);
+      }
+      .pricing-note {
+        margin-top: 16px;
+        text-align: center;
+        color: var(--text-muted);
+        font-size: 0.85rem;
+      }
       .check-dot {
         width: 18px;
         height: 18px;
@@ -737,6 +775,7 @@
           <a href="#hybrid-engine">Hybrid Engine</a>
           <a href="#exercises">Exercises</a>
           <a href="#profiles">Your Setup</a>
+          <a href="#pricing">Pricing</a>
         </nav>
         <div class="nav-actions">
           <button
@@ -794,7 +833,7 @@
 
             <div class="trust-bar">
               <span><i class="trust-dot" aria-hidden="true"></i> 3-day full trial</span>
-              <span><i class="trust-dot" aria-hidden="true"></i> Zero ads or tracking</span>
+              <span><i class="trust-dot" aria-hidden="true"></i> $19.99 once &middot; no app subscription</span>
               <span><i class="trust-dot" aria-hidden="true"></i> Works offline in any gym</span>
               <span><i class="trust-dot" aria-hidden="true"></i> Export JSON / CSV / .FIT</span>
             </div>
@@ -1139,6 +1178,67 @@
               </ul>
             </article>
           </div>
+        </div>
+      </section>
+
+      <section id="pricing">
+        <div class="container">
+          <div class="section-head">
+            <div class="section-kicker">Simple, Honest Pricing</div>
+            <h2>Buy the app once. Only pay for servers if you want them.</h2>
+            <p class="section-sub">
+              Foundry runs natively on your device&mdash;no bloated recurring app subscriptions. Start with a full 3-day
+              free trial, then unlock the entire offline app forever for one flat price.
+            </p>
+          </div>
+          <div class="split-cards">
+            <article class="pricing-card featured">
+              <div>
+                <span class="chip chip-accent">Own Forever &middot; No Subscription</span>
+                <h3 style="margin:12px 0 4px; font-size:1.3rem;">Foundry Lifetime App</h3>
+                <div class="price-row tabular-nums">
+                  <span class="price-amount">$19.99</span>
+                  <span class="price-term">one-time &middot; Foundry v2</span>
+                </div>
+                <p style="margin:0; color:var(--text-secondary); font-size:0.94rem;">
+                  One non-consumable purchase unlocks every strength, mobility, and run-planning feature on your device
+                  forever&mdash;with zero ads and zero subscription lockouts.
+                </p>
+              </div>
+              <ul class="audience-list">
+                <li><span class="check-dot">&#10003;</span> Full 3-day free trial before unlocking (no credit card required)</li>
+                <li><span class="check-dot">&#10003;</span> All splits, saved granular gym profiles &amp; smart progressive overload</li>
+                <li><span class="check-dot">&#10003;</span> Readiness-targeted mobility routines &amp; 100+ custom form illustrations</li>
+                <li><span class="check-dot">&#10003;</span> Structured run workout builder, 5-zone pace calculator &amp; pre-long-run adaptation</li>
+                <li><span class="check-dot">&#10003;</span> Full local data ownership: unlimited JSON, CSV &amp; Garmin <code>.fit</code> exports</li>
+              </ul>
+            </article>
+
+            <article class="pricing-card">
+              <div>
+                <span class="chip chip-blue">Optional Add-On</span>
+                <h3 style="margin:12px 0 4px; font-size:1.3rem;">Cloud &amp; Watch Sync Pass</h3>
+                <div class="price-row tabular-nums">
+                  <span class="price-amount">$14.99</span>
+                  <span class="price-term">/ year (or $1.99/mo)</span>
+                </div>
+                <p style="margin:0; color:var(--text-secondary); font-size:0.94rem;">
+                  Covers hosted cloud infrastructure and third-party watch/Strava API integrations only. Totally
+                  optional&mdash;never required to use Foundry.
+                </p>
+              </div>
+              <ul class="audience-list">
+                <li><span class="check-dot">&#10003;</span> Encrypted multi-device Supabase cloud backup &amp; restore</li>
+                <li><span class="check-dot">&#10003;</span> Live Strava auto-sync &amp; automatic planned-run matching</li>
+                <li><span class="check-dot">&#10003;</span> Watch calendar sync via Intervals.icu &amp; upcoming Garmin Connect APIs</li>
+                <li><span class="check-dot">&#10003;</span> 7-day offline grace window so dead zones never interrupt active blocks</li>
+                <li><span class="check-dot">&#10003;</span> Cancel anytime and keep 100% of your purchased offline app &amp; local history</li>
+              </ul>
+            </article>
+          </div>
+          <p class="pricing-note">
+            Open Web App Early Access is free to test right now before App Store &amp; Google Play billing turns on.
+          </p>
         </div>
       </section>
 

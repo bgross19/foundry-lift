@@ -10,6 +10,16 @@ export interface ReleaseNote {
  */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '2.26.0',
+    date: '2026-12-10',
+    title: 'Model 2 Pricing: Buy Once, Optional Sync Pass',
+    highlights: [
+      'Locked in Foundry’s anti-subscription Model 2 pricing on foundrylift.com: start with a 3-day free trial, unlock the complete offline Foundry v2 app for $19.99 one-time, and optionally add a $14.99/yr ($1.99/mo) Cloud & Watch Sync Pass with zero lock-in.',
+      'Updated Terms of Service, Help & Support, and mobile launch docs to reflect one-time non-consumable store purchases, optional Sync Pass terms, and Bebop Solutions LLC’s solo-athlete focus.',
+      'Added foundational user_entitlements database schema, 7-day offline-grace entitlement resolver, and Early Access pricing guard (billing enforcement kept off while store accounts complete verification).',
+    ],
+  },
+  {
     version: '2.25.1',
     date: '2026-12-09',
     title: 'Streamlined Solo Athlete Focus',

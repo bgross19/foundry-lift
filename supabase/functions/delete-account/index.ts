@@ -156,6 +156,10 @@ Deno.serve(async (req: Request) => {
         run: () => adminClient.from("strava_connections").delete().eq("user_id", user.id),
       },
       {
+        table: "user_entitlements",
+        run: () => adminClient.from("user_entitlements").delete().eq("user_id", user.id),
+      },
+      {
         table: "user_settings",
         run: () => adminClient.from("user_settings").delete().eq("user_id", user.id),
       },

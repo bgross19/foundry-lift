@@ -5,7 +5,10 @@ import {
   SUPPORT_EMAIL,
 } from '../../data/legal';
 import { handleRequest } from '../../../worker/index';
-import { COACHING_FEATURES_ENABLED } from '../featureFlags';
+import {
+  BILLING_ENFORCEMENT_ENABLED,
+  COACHING_FEATURES_ENABLED,
+} from '../featureFlags';
 
 describe('legal notices & Cloudflare hosting config', () => {
   it('defines Bebop Solutions LLC legal constants cleanly', () => {
@@ -36,15 +39,24 @@ describe('legal notices & Cloudflare hosting config', () => {
     expect(landingHtml).toContain('https://app.foundrylift.com/');
     expect(landingHtml).toContain('App Store');
     expect(landingHtml).toContain('Google Play');
+    expect(landingHtml).toContain('id="pricing"');
+    expect(landingHtml).toContain('$19.99');
+    expect(landingHtml).toContain('$14.99');
+    expect(landingHtml).toContain('Buy the app once');
     expect(landingHtml).not.toContain('Coach Workspace');
     expect(landingHtml).not.toContain('Coaches &amp; Clubs');
     expect(COACHING_FEATURES_ENABLED).toBe(false);
+    expect(BILLING_ENFORCEMENT_ENABLED).toBe(false);
 
     const termsHtml = fs.readFileSync(
       new URL('../../../public/terms.html', import.meta.url),
       'utf8'
     );
     expect(termsHtml).toContain('State of Indiana');
+    expect(termsHtml).toContain('One-Time App Purchase');
+    expect(termsHtml).toContain('Sync Pass');
+    expect(termsHtml).not.toContain('Coach or Team subscriptions');
+    expect(termsHtml).not.toContain('join a Coach workspace');
   });
 
   it('provides valid Cloudflare Workers Static Assets _headers, no conflicting _redirects, and portable SW notification URLs', async () => {
