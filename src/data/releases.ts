@@ -10,6 +10,16 @@ export interface ReleaseNote {
  */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '2.30.0',
+    date: '2026-12-10',
+    title: 'Schedule Workouts, Reminders & Opt-In Weekly Progress Emails',
+    highlights: [
+      'Added a Schedule button right beside Start Workout in Train so you can assign your exact workout lineup to any date with one click.',
+      'Added an optional "Send Reminder Notification?" checkbox with time selection—delivering native mobile local alerts, email reminders, and an in-app Open Workout banner.',
+      'Added Opt-In Weekly Progress Emails in Settings with configurable day, delivery hour, timezone, 1-click unsubscribe, and an interactive in-app Email Preview modal.',
+    ],
+  },
+  {
     version: '2.29.0',
     date: '2026-12-10',
     title: 'Desktop Training Studio, Phone PWA Handoff & Web Billing',

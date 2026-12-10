@@ -1,0 +1,778 @@
+import "jsr:@supabase/functions-js/edge-runtime.d.ts";
+import { createClient } from "npm:@supabase/supabase-js@2";
+
+const corsHeaders = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers":
+    "authorization, x-client-info, apikey, content-type, x-cron-secret",
+  "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+};
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...corsHeaders, "Content-Type": "application/json" },
+  });
+}
+
+function htmlResponse(html: string, status = 200): Response {
+  return new Response(html, {
+    status,
+    headers: { "Content-Type": "text/html; charset=utf-8" },
+  });
+}
+
+function constantTimeEqual(a: string, b: string): boolean {
+  if (!a || a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
+function escapeHtml(input: string): string {
+  return input
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function formatExerciseLabel(id: string): string {
+  return id
+    .replace(/^(bb|db|kb|bw|cab|mach)_/, "")
+    .split("_")
+    .filter(Boolean)
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+    .join(" ");
+}
+
+function getLocalClock(now: Date, tz: string): {
+  dateStr: string;
+  dayOfWeek: number;
+  hour: number;
+  hmStr: string;
+} {
+  let zone = tz || "America/Indiana/Indianapolis";
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: zone }).format(now);
+  } catch {
+    zone = "America/Indiana/Indianapolis";
+  }
+
+  const fmt = new Intl.DateTimeFormat("en-US", {
+    timeZone: zone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    weekday: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
+
+  const parts = fmt.formatToParts(now);
+  const pick = (type: string) =>
+    parts.find((p) => p.type === type)?.value ?? "";
+  const year = pick("year");
+  const month = pick("month");
+  const day = pick("day");
+  const rawHour = Number(pick("hour")) % 24;
+  const minute = pick("minute").padStart(2, "0");
+  const weekdayMap: Record<string, number> = {
+    Sun: 0,
+    Mon: 1,
+    Tue: 2,
+    Wed: 3,
+    Thu: 4,
+    Fri: 5,
+    Sat: 6,
+  };
+  const dayOfWeek = weekdayMap[pick("weekday")] ?? now.getUTCDay();
+
+  return {
+    dateStr: `${year}-${month}-${day}`,
+    dayOfWeek,
+    hour: rawHour,
+    hmStr: `${String(rawHour).padStart(2, "0")}:${minute}`,
+  };
+}
+
+async function sendResendEmail(params: {
+  apiKey: string;
+  from: string;
+  to: string;
+  subject: string;
+  html: string;
+}): Promise<{ ok: boolean; error?: string }> {
+  const res = await fetch("https://api.resend.com/emails", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${params.apiKey}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      from: params.from,
+      to: [params.to],
+      subject: params.subject,
+      html: params.html,
+    }),
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    return {
+      ok: false,
+      error:
+        typeof json?.message === "string"
+          ? json.message
+          : `Resend HTTP ${res.status}`,
+    };
+  }
+  return { ok: true };
+}
+
+async function buildUserDigestPayload(
+  admin: ReturnType<typeof createClient>,
+  userId: string,
+  appUrl: string,
+  unsubscribeUrl: string,
+  opts: {
+    includeLifts: boolean;
+    includeUpcoming: boolean;
+  }
+): Promise<{ subject: string; html: string }> {
+  const now = new Date();
+  const twoWeeksAgoIso = new Date(now.getTime() - 14 * 86400 * 1000).toISOString();
+  const oneWeekAgoMs = now.getTime() - 7 * 86400 * 1000;
+  const todayStr = now.toISOString().slice(0, 10);
+  const plus7Str = new Date(now.getTime() + 7 * 86400 * 1000)
+    .toISOString()
+    .slice(0, 10);
+
+  const [settingsRes, workoutsRes, plannedRes] = await Promise.all([
+    admin
+      .from("user_settings")
+      .select("units, preferences_json")
+      .eq("user_id", userId)
+      .maybeSingle(),
+    admin
+      .from("workouts")
+      .select("id, title, completed_at, duration_sec, total_volume")
+      .eq("user_id", userId)
+      .gte("completed_at", twoWeeksAgoIso)
+      .order("completed_at", { ascending: false }),
+    admin
+      .from("planned_workouts")
+      .select("id, scheduled_date, sport, title, reminder_enabled, reminder_time, status")
+      .eq("user_id", userId)
+      .eq("status", "planned")
+      .gte("scheduled_date", todayStr)
+      .lte("scheduled_date", plus7Str)
+      .order("scheduled_date", { ascending: true }),
+  ]);
+
+  const units = String(settingsRes.data?.units ?? "lbs");
+  const prefJson = (settingsRes.data?.preferences_json as Record<string, unknown> | null) ?? {};
+  const weeklyGoal =
+    typeof prefJson.weeklySessionGoal === "number" ? prefJson.weeklySessionGoal : 4;
+
+  const allWorkouts = workoutsRes.data ?? [];
+  const thisWeek = allWorkouts.filter(
+    (w) => w.completed_at && new Date(w.completed_at).getTime() >= oneWeekAgoMs
+  );
+  const prevWeek = allWorkouts.filter(
+    (w) => w.completed_at && new Date(w.completed_at).getTime() < oneWeekAgoMs
+  );
+
+  const tonnageThis = Math.round(
+    thisWeek.reduce((s, w) => s + Number(w.total_volume ?? 0), 0)
+  );
+  const tonnagePrev = Math.round(
+    prevWeek.reduce((s, w) => s + Number(w.total_volume ?? 0), 0)
+  );
+  const deltaPct =
+    tonnagePrev > 0 ? Math.round(((tonnageThis - tonnagePrev) / tonnagePrev) * 100) : null;
+
+  const thisWeekIds = thisWeek.map((w) => w.id);
+  let prCount = 0;
+  let workingSetsCount = 0;
+  const workoutBestByWorkout = new Map<string, string[]>();
+
+  if (thisWeekIds.length > 0 && opts.includeLifts) {
+    const [exRes, setRes] = await Promise.all([
+      admin
+        .from("workout_exercises")
+        .select("id, workout_id, exercise_id, order_index")
+        .in("workout_id", thisWeekIds)
+        .order("order_index", { ascending: true }),
+      admin
+        .from("workout_sets")
+        .select("workout_exercise_id, weight, reps, completed, is_warmup, is_pr")
+        .in("workout_id", thisWeekIds),
+    ]);
+
+    const setsByExId = new Map<
+      string,
+      Array<{ weight: number; reps: number; completed: boolean; is_warmup: boolean; is_pr: boolean }>
+    >();
+    for (const s of setRes.data ?? []) {
+      if (!s.is_warmup && s.completed) {
+        workingSetsCount += 1;
+        if (s.is_pr) prCount += 1;
+      }
+      const list = setsByExId.get(s.workout_exercise_id) ?? [];
+      list.push({
+        weight: Number(s.weight ?? 0),
+        reps: Number(s.reps ?? 0),
+        completed: Boolean(s.completed),
+        is_warmup: Boolean(s.is_warmup),
+        is_pr: Boolean(s.is_pr),
+      });
+      setsByExId.set(s.workout_exercise_id, list);
+    }
+
+    for (const ex of exRes.data ?? []) {
+      const done = (setsByExId.get(ex.id) ?? []).filter(
+        (s) => !s.is_warmup && s.completed && s.reps > 0
+      );
+      if (done.length === 0) continue;
+      const best = done.reduce((a, b) => (b.weight * b.reps > a.weight * a.reps ? b : a));
+      const arr = workoutBestByWorkout.get(ex.workout_id) ?? [];
+      if (arr.length < 3) {
+        arr.push(`${formatExerciseLabel(ex.exercise_id)}: ${best.weight} ${units} × ${best.reps}`);
+        workoutBestByWorkout.set(ex.workout_id, arr);
+      }
+    }
+  }
+
+  let encouragementTitle = "Fresh week ahead";
+  let encouragementBody =
+    "Everything is primed for a great training week. Pick your next split day in Foundry and build momentum.";
+
+  if (prCount > 0) {
+    encouragementTitle = `${prCount} PR set${prCount === 1 ? "" : "s"} locked in this week`;
+    encouragementBody =
+      "Progressive overload is actively working for you. Recover well and keep chasing steady quality reps.";
+  } else if (thisWeek.length >= weeklyGoal) {
+    encouragementTitle = `Weekly goal hit (${thisWeek.length}/${weeklyGoal} sessions)`;
+    encouragementBody =
+      "You checked every box this week. That consistency compounds faster than any single heavy session.";
+  } else if (thisWeek.length > 0) {
+    encouragementTitle = `${thisWeek.length} session${thisWeek.length === 1 ? "" : "s"} banked`;
+    encouragementBody =
+      "Solid work showing up this week. Schedule your next workout in Foundry so tomorrow's decision is already made.";
+  }
+
+  const subject =
+    prCount > 0
+      ? `Foundry Weekly: ${prCount} PRs + ${thisWeek.length} sessions`
+      : `Your Foundry Weekly Recap (${thisWeek.length} sessions · ${tonnageThis.toLocaleString()} ${units})`;
+
+  const recentHtml =
+    opts.includeLifts && thisWeek.length > 0
+      ? `<div style="margin:20px 0;">
+          <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:#94a3b8;margin-bottom:10px;">Previous Lifts Recap</div>
+          ${thisWeek
+            .slice(0, 4)
+            .map((w) => {
+              const items = workoutBestByWorkout.get(w.id) ?? [];
+              const mins = Math.max(1, Math.round(Number(w.duration_sec ?? 0) / 60));
+              const dLabel = w.completed_at
+                ? new Date(w.completed_at).toLocaleDateString("en-US", {
+                    weekday: "short",
+                    month: "short",
+                    day: "numeric",
+                  })
+                : "";
+              return `<div style="margin-bottom:10px;padding:14px;border-radius:12px;background:#1e293b;border:1px solid #334155;">
+                <div style="font-size:14px;font-weight:700;color:#f8fafc;">${escapeHtml(String(w.title ?? "Workout"))}</div>
+                <div style="font-size:11px;color:#94a3b8;margin-top:2px;">${escapeHtml(dLabel)} &middot; ${mins}m &middot; ${Math.round(Number(w.total_volume ?? 0)).toLocaleString()} ${escapeHtml(units)}</div>
+                ${
+                  items.length > 0
+                    ? `<div style="margin-top:8px;font-size:12px;color:#cbd5e1;">${items
+                        .map((line) => `<div>${escapeHtml(line)}</div>`)
+                        .join("")}</div>`
+                    : ""
+                }
+              </div>`;
+            })
+            .join("")}
+        </div>`
+      : "";
+
+  const upcomingRows = (plannedRes.data ?? []).slice(0, 5);
+  const upcomingHtml =
+    opts.includeUpcoming && upcomingRows.length > 0
+      ? `<div style="margin:20px 0;">
+          <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:#94a3b8;margin-bottom:10px;">On Deck This Week</div>
+          ${upcomingRows
+            .map(
+              (u) =>
+                `<div style="padding:10px 14px;margin-bottom:6px;border-radius:10px;background:#1e293b;border:1px solid #334155;font-size:13px;color:#f8fafc;">
+                  <strong>${escapeHtml(String(u.scheduled_date))}</strong> &mdash; ${escapeHtml(String(u.title))}
+                  <span style="color:#94a3b8;font-size:11px;text-transform:uppercase;"> (${escapeHtml(String(u.sport))}${
+                    u.reminder_enabled && u.reminder_time
+                      ? ` &middot; Reminder ${escapeHtml(String(u.reminder_time))}`
+                      : ""
+                  })</span>
+                </div>`
+            )
+            .join("")}
+        </div>`
+      : "";
+
+  const deltaLabel =
+    deltaPct !== null
+      ? `${deltaPct >= 0 ? "+" : ""}${deltaPct}% vs last wk`
+      : "First tracked week";
+
+  const html = `<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /></head>
+<body style="margin:0;padding:0;background:#090d16;color:#f8fafc;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#090d16;padding:24px 12px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px;background:#0f172a;border:1px solid #1e293b;border-radius:16px;overflow:hidden;">
+          <tr>
+            <td style="padding:24px 24px 16px;border-bottom:1px solid #1e293b;">
+              <div style="font-size:11px;font-weight:800;letter-spacing:0.12em;text-transform:uppercase;color:#f97316;">FOUNDRY TRAINING STUDIO</div>
+              <h1 style="margin:6px 0 4px;font-size:22px;color:#f8fafc;">Weekly Progress Report</h1>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:20px 24px;">
+              <div style="padding:16px;border-radius:12px;background:#1e293b;border:1px solid rgba(249,115,22,0.4);margin-bottom:20px;">
+                <div style="font-size:15px;font-weight:700;color:#f8fafc;">${escapeHtml(encouragementTitle)}</div>
+                <p style="margin:6px 0 0;font-size:13px;line-height:1.5;color:#cbd5e1;">${escapeHtml(encouragementBody)}</p>
+              </div>
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin-bottom:16px;">
+                <tr>
+                  <td width="33%" style="padding:12px;background:#1e293b;border-radius:12px;border:1px solid #334155;">
+                    <div style="font-size:10px;text-transform:uppercase;color:#94a3b8;">Sessions</div>
+                    <div style="font-size:20px;font-weight:800;color:#f8fafc;margin-top:2px;">${thisWeek.length}/${weeklyGoal}</div>
+                  </td>
+                  <td width="8"></td>
+                  <td width="33%" style="padding:12px;background:#1e293b;border-radius:12px;border:1px solid #334155;">
+                    <div style="font-size:10px;text-transform:uppercase;color:#94a3b8;">Tonnage (${escapeHtml(units)})</div>
+                    <div style="font-size:20px;font-weight:800;color:#f8fafc;margin-top:2px;">${tonnageThis.toLocaleString()}</div>
+                    <div style="font-size:11px;color:#10b981;">${escapeHtml(deltaLabel)}</div>
+                  </td>
+                  <td width="8"></td>
+                  <td width="33%" style="padding:12px;background:#1e293b;border-radius:12px;border:1px solid #334155;">
+                    <div style="font-size:10px;text-transform:uppercase;color:#94a3b8;">Working Sets</div>
+                    <div style="font-size:20px;font-weight:800;color:#f8fafc;margin-top:2px;">${workingSetsCount}</div>
+                  </td>
+                </tr>
+              </table>
+              ${recentHtml}
+              ${upcomingHtml}
+              <div style="text-align:center;margin:26px 0 8px;">
+                <a href="${escapeHtml(appUrl)}" style="display:inline-block;padding:12px 24px;border-radius:12px;background:#f97316;color:#ffffff;font-size:14px;font-weight:700;text-decoration:none;">Open Foundry Studio &rarr;</a>
+              </div>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:16px 24px;border-top:1px solid #1e293b;text-align:center;font-size:11px;color:#64748b;">
+              You opted in to weekly training summaries in Foundry Settings.<br />
+              <a href="${escapeHtml(unsubscribeUrl)}" style="color:#94a3b8;text-decoration:underline;">Unsubscribe in 1 click</a> &middot; Bebop Solutions LLC
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+
+  return { subject, html };
+}
+
+function buildReminderEmailHtml(params: {
+  title: string;
+  scheduledDate: string;
+  notes: string;
+  exerciseNames: string[];
+  appUrl: string;
+}): string {
+  const { title, scheduledDate, notes, exerciseNames, appUrl } = params;
+  return `<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /></head>
+<body style="margin:0;padding:0;background:#090d16;color:#f8fafc;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#090d16;padding:24px 12px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:560px;background:#0f172a;border:1px solid #1e293b;border-radius:16px;padding:24px;">
+          <tr>
+            <td>
+              <div style="font-size:11px;font-weight:800;letter-spacing:0.12em;text-transform:uppercase;color:#f97316;">FOUNDRY WORKOUT REMINDER</div>
+              <h1 style="margin:8px 0 4px;font-size:21px;color:#f8fafc;">${escapeHtml(title)}</h1>
+              <div style="font-size:12px;color:#94a3b8;margin-bottom:16px;">Scheduled for today (${escapeHtml(scheduledDate)})</div>
+              ${
+                notes
+                  ? `<div style="padding:12px;border-radius:10px;background:#1e293b;border:1px solid #334155;font-size:13px;color:#cbd5e1;margin-bottom:16px;">${escapeHtml(notes)}</div>`
+                  : ""
+              }
+              ${
+                exerciseNames.length > 0
+                  ? `<div style="margin-bottom:18px;font-size:13px;color:#e2e8f0;">
+                      <div style="font-size:11px;font-weight:700;text-transform:uppercase;color:#94a3b8;margin-bottom:6px;">Your Planned Lineup</div>
+                      ${exerciseNames.map((n) => `<div style="padding:2px 0;">&bull; ${escapeHtml(n)}</div>`).join("")}
+                    </div>`
+                  : ""
+              }
+              <a href="${escapeHtml(appUrl)}" style="display:inline-block;padding:12px 24px;border-radius:12px;background:#f97316;color:#ffffff;font-size:14px;font-weight:700;text-decoration:none;">Open &amp; Start Workout &rarr;</a>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+}
+
+Deno.serve(async (req: Request) => {
+  if (req.method === "OPTIONS") {
+    return new Response("ok", { headers: corsHeaders });
+  }
+
+  const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
+  const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+  const resendApiKey = Deno.env.get("RESEND_API_KEY") ?? "";
+  const fromEmail =
+    Deno.env.get("RESEND_FROM_EMAIL") ?? "Foundry <digest@foundrylift.com>";
+  const cronSecret = Deno.env.get("DIGEST_CRON_SECRET") ?? "";
+  const publicAppUrl = "https://app.foundrylift.com/";
+  const functionBaseUrl = `${supabaseUrl}/functions/v1/weekly-digest`;
+
+  // 1-click unsubscribe GET link
+  if (req.method === "GET") {
+    const url = new URL(req.url);
+    const token = url.searchParams.get("unsubscribe")?.trim() ?? "";
+    if (!token || !supabaseUrl || !serviceRoleKey) {
+      return htmlResponse(
+        "<html><body style='font-family:sans-serif;background:#090d16;color:#f8fafc;padding:40px;'><h2>Invalid unsubscribe link</h2></body></html>",
+        400
+      );
+    }
+    const admin = createClient(supabaseUrl, serviceRoleKey, {
+      auth: { autoRefreshToken: false, persistSession: false },
+    });
+    await admin
+      .from("user_email_preferences")
+      .update({ weekly_digest_enabled: false, updated_at: new Date().toISOString() })
+      .eq("unsubscribe_token", token);
+
+    return htmlResponse(
+      `<!DOCTYPE html><html><body style="font-family:sans-serif;background:#090d16;color:#f8fafc;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:24px;">
+        <div style="max-width:440px;background:#0f172a;border:1px solid #1e293b;border-radius:16px;padding:28px;text-align:center;">
+          <div style="color:#f97316;font-size:12px;font-weight:800;letter-spacing:0.1em;text-transform:uppercase;">FOUNDRY</div>
+          <h1 style="font-size:20px;margin:10px 0;">Unsubscribed from Weekly Emails</h1>
+          <p style="font-size:14px;color:#94a3b8;line-height:1.5;">You will no longer receive Weekly Progress Reports. You can re-enable them anytime in Settings.</p>
+          <a href="${escapeHtml(publicAppUrl)}" style="display:inline-block;margin-top:16px;padding:10px 20px;border-radius:10px;background:#f97316;color:#fff;text-decoration:none;font-weight:700;font-size:13px;">Return to Foundry</a>
+        </div>
+      </body></html>`
+    );
+  }
+
+  try {
+    const payload = await req.json().catch(() => ({}));
+    const action = String(payload?.action ?? "");
+
+    // Hourly cron dispatcher (digests + scheduled workout email reminders)
+    const providedCronSecret = req.headers.get("x-cron-secret") ?? "";
+    if (
+      action === "run_hourly_dispatch" &&
+      cronSecret &&
+      constantTimeEqual(providedCronSecret, cronSecret)
+    ) {
+      if (!resendApiKey) {
+        return jsonResponse({
+          ok: true,
+          skipped: "RESEND_API_KEY not configured",
+          digestsSent: 0,
+          remindersSent: 0,
+        });
+      }
+
+      const admin = createClient(supabaseUrl, serviceRoleKey, {
+        auth: { autoRefreshToken: false, persistSession: false },
+      });
+      const now = new Date();
+      const nowIso = now.toISOString();
+      let digestsSent = 0;
+      let remindersSent = 0;
+      let skipped = 0;
+      const errors: string[] = [];
+
+      // 1. Weekly Digests due this hour
+      const { data: emailPrefs } = await admin
+        .from("user_email_preferences")
+        .select("*")
+        .eq("weekly_digest_enabled", true);
+
+      for (const pref of emailPrefs ?? []) {
+        const local = getLocalClock(now, String(pref.timezone ?? ""));
+        if (
+          local.dayOfWeek !== Number(pref.digest_day_of_week) ||
+          local.hour !== Number(pref.digest_hour)
+        ) {
+          skipped += 1;
+          continue;
+        }
+        if (pref.last_digest_sent_at) {
+          const daysSince =
+            (now.getTime() - new Date(pref.last_digest_sent_at).getTime()) /
+            (86400 * 1000);
+          if (daysSince < 6) {
+            skipped += 1;
+            continue;
+          }
+        }
+
+        const { data: userRes } = await admin.auth.admin.getUserById(pref.user_id);
+        const toEmail = userRes?.user?.email;
+        if (!toEmail) {
+          skipped += 1;
+          continue;
+        }
+
+        const unsubUrl = `${functionBaseUrl}?unsubscribe=${encodeURIComponent(
+          String(pref.unsubscribe_token)
+        )}`;
+        const digest = await buildUserDigestPayload(
+          admin,
+          pref.user_id,
+          publicAppUrl,
+          unsubUrl,
+          {
+            includeLifts: Boolean(pref.include_lifts),
+            includeUpcoming: Boolean(pref.include_upcoming),
+          }
+        );
+
+        const sent = await sendResendEmail({
+          apiKey: resendApiKey,
+          from: fromEmail,
+          to: toEmail,
+          subject: digest.subject,
+          html: digest.html,
+        });
+        if (sent.ok) {
+          digestsSent += 1;
+          await admin
+            .from("user_email_preferences")
+            .update({ last_digest_sent_at: nowIso, updated_at: nowIso })
+            .eq("user_id", pref.user_id);
+        } else if (sent.error) {
+          errors.push(`digest(${pref.user_id}): ${sent.error}`);
+        }
+      }
+
+      // 2. Scheduled Workout Email Reminders due today
+      const yesterdayYmd = new Date(now.getTime() - 86400 * 1000)
+        .toISOString()
+        .slice(0, 10);
+      const tomorrowYmd = new Date(now.getTime() + 86400 * 1000)
+        .toISOString()
+        .slice(0, 10);
+
+      const { data: duePlanned } = await admin
+        .from("planned_workouts")
+        .select(
+          "id, user_id, scheduled_date, title, notes, reminder_time, reminder_timezone, workout_snapshot"
+        )
+        .eq("reminder_enabled", true)
+        .is("reminder_sent_at", null)
+        .eq("status", "planned")
+        .gte("scheduled_date", yesterdayYmd)
+        .lte("scheduled_date", tomorrowYmd);
+
+      for (const pw of duePlanned ?? []) {
+        const local = getLocalClock(
+          now,
+          String(pw.reminder_timezone ?? "America/Indiana/Indianapolis")
+        );
+        const targetTime = pw.reminder_time ? String(pw.reminder_time) : "07:00";
+        if (local.dateStr !== String(pw.scheduled_date) || local.hmStr < targetTime) {
+          continue;
+        }
+        const { data: userRes } = await admin.auth.admin.getUserById(pw.user_id);
+        const toEmail = userRes?.user?.email;
+        if (!toEmail) continue;
+
+        const snapExercises = Array.isArray(pw.workout_snapshot?.exercises)
+          ? (pw.workout_snapshot.exercises as Array<{ exerciseId?: string }>)
+              .slice(0, 8)
+              .map((ex) => formatExerciseLabel(String(ex.exerciseId ?? "")))
+              .filter(Boolean)
+          : [];
+
+        const html = buildReminderEmailHtml({
+          title: String(pw.title ?? "Scheduled Workout"),
+          scheduledDate: String(pw.scheduled_date),
+          notes: String(pw.notes ?? ""),
+          exerciseNames: snapExercises,
+          appUrl: publicAppUrl,
+        });
+
+        const sent = await sendResendEmail({
+          apiKey: resendApiKey,
+          from: fromEmail,
+          to: toEmail,
+          subject: `Today's Foundry Workout: ${String(pw.title ?? "Scheduled Session")}`,
+          html,
+        });
+        if (sent.ok) {
+          remindersSent += 1;
+          await admin
+            .from("planned_workouts")
+            .update({ reminder_sent_at: nowIso })
+            .eq("id", pw.id);
+        } else if (sent.error) {
+          errors.push(`reminder(${pw.id}): ${sent.error}`);
+        }
+      }
+
+      return jsonResponse({ ok: true, digestsSent, remindersSent, skipped, errors });
+    }
+
+    // Authenticated user requests
+    const authHeader = req.headers.get("Authorization");
+    if (!authHeader?.startsWith("Bearer ")) {
+      return jsonResponse({ error: "Missing Authorization header" }, 401);
+    }
+
+    const token = authHeader.replace("Bearer ", "").trim();
+    const apiKey =
+      req.headers.get("apikey") ?? Deno.env.get("SUPABASE_ANON_KEY") ?? "";
+
+    const supabase = createClient(supabaseUrl, apiKey, {
+      global: { headers: { Authorization: authHeader } },
+    });
+
+    const {
+      data: { user },
+      error: authErr,
+    } = await supabase.auth.getUser(token);
+    if (authErr || !user) {
+      return jsonResponse({ error: "Unauthorized" }, 401);
+    }
+
+    if (action === "get_status") {
+      const { data: row } = await supabase
+        .from("user_email_preferences")
+        .select("*")
+        .eq("user_id", user.id)
+        .maybeSingle();
+
+      return jsonResponse({
+        configured: Boolean(resendApiKey),
+        preferences: row
+          ? {
+              enabled: Boolean(row.weekly_digest_enabled),
+              dayOfWeek: Number(row.digest_day_of_week ?? 0),
+              hour: Number(row.digest_hour ?? 18),
+              timezone: String(row.timezone ?? "America/Indiana/Indianapolis"),
+              includeLifts: Boolean(row.include_lifts ?? true),
+              includeRuns: Boolean(row.include_runs ?? true),
+              includeUpcoming: Boolean(row.include_upcoming ?? true),
+              lastSentAt: row.last_digest_sent_at ?? null,
+              updatedAt: row.updated_at,
+            }
+          : null,
+      });
+    }
+
+    if (action === "save_preferences") {
+      const p = (payload?.preferences as Record<string, unknown> | undefined) ?? {};
+      const day = Math.max(0, Math.min(6, Math.round(Number(p.dayOfWeek ?? 0))));
+      const hour = Math.max(0, Math.min(23, Math.round(Number(p.hour ?? 18))));
+      const timezone = String(p.timezone ?? "America/Indiana/Indianapolis");
+
+      const { error: upsertErr } = await supabase
+        .from("user_email_preferences")
+        .upsert({
+          user_id: user.id,
+          weekly_digest_enabled: Boolean(p.enabled),
+          digest_day_of_week: day,
+          digest_hour: hour,
+          timezone,
+          include_lifts: p.includeLifts !== false,
+          include_runs: p.includeRuns !== false,
+          include_upcoming: p.includeUpcoming !== false,
+          updated_at: new Date().toISOString(),
+        });
+
+      if (upsertErr) {
+        return jsonResponse({ error: upsertErr.message }, 400);
+      }
+      return jsonResponse({ ok: true });
+    }
+
+    if (action === "send_test") {
+      if (!resendApiKey) {
+        return jsonResponse(
+          {
+            error:
+              "Resend API key is not configured yet. Follow docs/mobile-launch/email-setup.md to set RESEND_API_KEY in Supabase Secrets.",
+          },
+          400
+        );
+      }
+      if (!user.email) {
+        return jsonResponse({ error: "No email address on this account." }, 400);
+      }
+
+      const admin = createClient(supabaseUrl, serviceRoleKey, {
+        auth: { autoRefreshToken: false, persistSession: false },
+      });
+      const p = (payload?.preferences as Record<string, unknown> | undefined) ?? {};
+      const appUrl =
+        typeof payload?.appUrl === "string" && payload.appUrl.startsWith("https://")
+          ? payload.appUrl
+          : publicAppUrl;
+
+      const digest = await buildUserDigestPayload(
+        admin,
+        user.id,
+        appUrl,
+        `${appUrl}?settings=digest-unsubscribe`,
+        {
+          includeLifts: p.includeLifts !== false,
+          includeUpcoming: p.includeUpcoming !== false,
+        }
+      );
+
+      const sent = await sendResendEmail({
+        apiKey: resendApiKey,
+        from: fromEmail,
+        to: user.email,
+        subject: `[Test] ${digest.subject}`,
+        html: digest.html,
+      });
+
+      if (!sent.ok) {
+        return jsonResponse(
+          { error: sent.error ?? "Failed to send test email." },
+          400
+        );
+      }
+      return jsonResponse({
+        ok: true,
+        message: `Test weekly progress email sent to ${user.email}.`,
+      });
+    }
+
+    return jsonResponse({ error: `Unsupported action: ${action}` }, 400);
+  } catch (err) {
+    return jsonResponse(
+      { error: err instanceof Error ? err.message : "Weekly digest error" },
+      500
+    );
+  }
+});

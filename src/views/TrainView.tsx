@@ -10,6 +10,9 @@ import {
 } from 'react';
 import {
   ArrowLeftRight,
+  Bell,
+  Calendar,
+  CalendarPlus,
   Check,
   ChevronDown,
   Dumbbell,
@@ -78,6 +81,7 @@ import { CustomExerciseModal } from '../components/CustomExerciseModal';
 import { GymProfileIcon } from '../components/GymProfileIcon';
 import { LiftDetailModal } from '../components/LiftDetailModal';
 import { MuscleMapSvg } from '../components/MuscleMapSvg';
+import { ScheduleWorkoutModal } from '../components/ScheduleWorkoutModal';
 import { SwapExerciseModal } from '../components/SwapExerciseModal';
 
 interface Props {
@@ -89,8 +93,13 @@ interface Props {
   stravaRuns: StravaRunSummary[];
   customMuscles: MuscleGroup[];
   hasActiveDraft?: boolean;
+  isSignedIn?: boolean;
   requestedDayKey?: string | null;
+  requestedPlannedWorkoutId?: string | null;
   onConsumeRequestedDay?: () => void;
+  onConsumeRequestedPlannedWorkout?: () => void;
+  onSavePlannedWorkout?: (planned: PlannedWorkout) => void;
+  onDeletePlannedWorkout?: (plannedId: string) => void;
   onChangeCustomMuscles: (muscles: MuscleGroup[]) => void;
   onQuickSwitchGym: (profile: Exclude<GymProfileId, 'custom'>) => void;
   onChangeModifier: (modifier: TrainingModifier) => void;
@@ -137,8 +146,13 @@ export function TrainView({
   stravaRuns,
   customMuscles,
   hasActiveDraft = false,
+  isSignedIn = false,
   requestedDayKey,
+  requestedPlannedWorkoutId,
   onConsumeRequestedDay,
+  onConsumeRequestedPlannedWorkout,
+  onSavePlannedWorkout,
+  onDeletePlannedWorkout,
   onChangeCustomMuscles,
   onQuickSwitchGym,
   onChangeModifier,
@@ -186,21 +200,79 @@ export function TrainView({
 
   const [taperOverrideDate, setTaperOverrideDate] = useState<string | null>(null);
   const [selectedDayKey, setSelectedDayKey] = useState<string>(recommendedDay.key);
+  const [variationSeed, setVariationSeed] = useState(0);
+  const [editedPreview, setEditedPreview] = useState<Workout | null>(null);
+  const [showScheduleModal, setShowScheduleModal] = useState(false);
+  const [loadedScheduledId, setLoadedScheduledId] = useState<string | null>(null);
+  const [scheduledToast, setScheduledToast] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!requestedDayKey) return;
+    if (!requestedPlannedWorkoutId) return;
+    const match = plannedWorkouts.find((pw) => pw.id === requestedPlannedWorkoutId);
+    if (match) {
+      if (
+        match.strengthDayKey &&
+        (match.strengthDayKey === MOBILITY_DAY_KEY ||
+          split.days.some((d) => d.key === match.strengthDayKey))
+      ) {
+        setSelectedDayKey(match.strengthDayKey);
+      }
+      setVariationSeed(0);
+      setEditedPreview(match.strengthSnapshot ?? null);
+      setLoadedScheduledId(match.id);
+    }
+    onConsumeRequestedPlannedWorkout?.();
+  }, [
+    requestedPlannedWorkoutId,
+    plannedWorkouts,
+    split.days,
+    onConsumeRequestedPlannedWorkout,
+  ]);
+
+  useEffect(() => {
+    if (!requestedDayKey || requestedPlannedWorkoutId) return;
     if (
       requestedDayKey === MOBILITY_DAY_KEY ||
       split.days.some((d) => d.key === requestedDayKey)
     ) {
       setEditedPreview(null);
+      setLoadedScheduledId(null);
       setVariationSeed(0);
       setSelectedDayKey(requestedDayKey);
     }
     onConsumeRequestedDay?.();
-  }, [requestedDayKey, split.days, onConsumeRequestedDay]);
-  const [variationSeed, setVariationSeed] = useState(0);
-  const [editedPreview, setEditedPreview] = useState<Workout | null>(null);
+  }, [requestedDayKey, requestedPlannedWorkoutId, split.days, onConsumeRequestedDay]);
+
+  useEffect(() => {
+    if (!scheduledToast) return;
+    const t = window.setTimeout(() => setScheduledToast(null), 4000);
+    return () => window.clearTimeout(t);
+  }, [scheduledToast]);
+
+  const scheduledStrengthToday = useMemo(
+    () =>
+      plannedWorkouts.find(
+        (pw) =>
+          pw.status === 'planned' &&
+          pw.sport !== 'run' &&
+          pw.scheduledDate === todayDateStr
+      ) ?? null,
+    [plannedWorkouts, todayDateStr]
+  );
+
+  const upcomingScheduledStrength = useMemo(
+    () =>
+      plannedWorkouts
+        .filter(
+          (pw) =>
+            pw.status === 'planned' &&
+            pw.sport !== 'run' &&
+            pw.scheduledDate >= todayDateStr
+        )
+        .sort((a, b) => a.scheduledDate.localeCompare(b.scheduledDate))
+        .slice(0, 4),
+    [plannedWorkouts, todayDateStr]
+  );
 
   useEffect(() => {
     setEditedPreview(null);
@@ -1163,10 +1235,202 @@ export function TrainView({
           )}
         </div>
       </div>
+
+      {upcomingScheduledStrength.length > 0 && (
+        <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 space-y-2.5">
+          <div className="flex items-center justify-between text-xs">
+            <span className="font-semibold uppercase tracking-wider text-[11px] text-[var(--text-secondary)] flex items-center gap-1.5">
+              <Calendar className="h-3.5 w-3.5 text-[var(--accent)]" />
+              Scheduled Workouts
+            </span>
+            <span className="text-[11px] text-[var(--text-muted)]">
+              {upcomingScheduledStrength.length} upcoming
+            </span>
+          </div>
+          <div className="space-y-1.5">
+            {upcomingScheduledStrength.map((pw) => {
+              const isToday = pw.scheduledDate === todayDateStr;
+              const isLoaded = loadedScheduledId === pw.id;
+              return (
+                <div
+                  key={pw.id}
+                  className={`rounded-xl border px-3 py-2 flex items-center justify-between gap-2 text-xs ${
+                    isLoaded
+                      ? 'border-[var(--accent)] bg-[var(--accent-soft)]/40'
+                      : 'border-[var(--border-subtle)] bg-[var(--bg-surface)]'
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <div className="font-semibold truncate flex items-center gap-1.5">
+                      <span>{pw.title}</span>
+                      {pw.reminderEnabled && (
+                        <span
+                          className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-[var(--accent-soft)] text-[var(--accent)] text-[10px] font-bold shrink-0"
+                          title={`Reminder at ${pw.reminderTime ?? '07:00'}`}
+                        >
+                          <Bell className="h-2.5 w-2.5" />
+                          {pw.reminderTime ?? '07:00'}
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-[10px] text-[var(--text-muted)]">
+                      {isToday
+                        ? 'Today'
+                        : new Date(`${pw.scheduledDate}T12:00:00`).toLocaleDateString('en-US', {
+                            weekday: 'short',
+                            month: 'short',
+                            day: 'numeric',
+                          })}
+                      {pw.strengthSnapshot?.exercises?.length
+                        ? ` · ${pw.strengthSnapshot.exercises.length} lifts saved`
+                        : ''}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (
+                          pw.strengthDayKey &&
+                          (pw.strengthDayKey === MOBILITY_DAY_KEY ||
+                            split.days.some((d) => d.key === pw.strengthDayKey))
+                        ) {
+                          setSelectedDayKey(pw.strengthDayKey);
+                        }
+                        setEditedPreview(pw.strengthSnapshot ?? null);
+                        setLoadedScheduledId(pw.id);
+                      }}
+                      className="px-2 py-1 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[11px] font-semibold text-[var(--text-primary)]"
+                    >
+                      {isLoaded ? 'Loaded' : 'Load'}
+                    </button>
+                    {onDeletePlannedWorkout && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (loadedScheduledId === pw.id) {
+                            setLoadedScheduledId(null);
+                            setEditedPreview(null);
+                          }
+                          onDeletePlannedWorkout(pw.id);
+                        }}
+                        className="h-7 w-7 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] flex items-center justify-center text-[var(--text-muted)] hover:text-rose-400"
+                        aria-label={`Remove ${pw.title}`}
+                        title="Remove scheduled workout"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
       </div>
 
       <div className="space-y-4">
-        {/* Primary Start CTA + Regenerate */}
+        {scheduledToast && (
+          <div className="rounded-xl border border-[var(--emerald)]/40 bg-[var(--emerald-soft)] px-3 py-2 text-xs font-semibold text-[var(--emerald)] flex items-center justify-between">
+            <span>{scheduledToast}</span>
+            <button
+              type="button"
+              onClick={() => setScheduledToast(null)}
+              className="underline text-[11px]"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
+
+        {scheduledStrengthToday && (
+          <div className="rounded-2xl border border-[var(--accent)]/40 bg-[var(--accent-soft)]/50 p-3.5 flex flex-wrap items-center justify-between gap-2.5 text-xs">
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-[var(--accent)]">
+                <Calendar className="h-3 w-3" />
+                Scheduled for Today
+                {scheduledStrengthToday.reminderEnabled && (
+                  <span className="inline-flex items-center gap-0.5 ml-1">
+                    <Bell className="h-3 w-3" />
+                    {scheduledStrengthToday.reminderTime ?? '07:00'}
+                  </span>
+                )}
+              </div>
+              <div className="font-bold text-sm text-[var(--text-primary)] truncate mt-0.5">
+                {scheduledStrengthToday.title}
+              </div>
+              {scheduledStrengthToday.notes && (
+                <div className="text-[11px] text-[var(--text-secondary)] truncate">
+                  {scheduledStrengthToday.notes}
+                </div>
+              )}
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  const target = scheduledStrengthToday.strengthSnapshot ?? previewWorkout;
+                  if (
+                    hasActiveDraft &&
+                    !window.confirm(
+                      'You have an active workout in progress. Replace it and start this scheduled workout?'
+                    )
+                  ) {
+                    return;
+                  }
+                  onStartWorkout({
+                    ...target,
+                    id: crypto.randomUUID(),
+                    startedAt: new Date().toISOString(),
+                    updatedAt: new Date().toISOString(),
+                  });
+                }}
+                className="px-3 py-1.5 rounded-xl bg-[var(--accent)] text-white font-bold text-[11px] flex items-center gap-1"
+              >
+                <Play className="h-3 w-3 fill-current" />
+                Start Scheduled
+              </button>
+              {loadedScheduledId === scheduledStrengthToday.id ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditedPreview(null);
+                    setLoadedScheduledId(null);
+                  }}
+                  className="px-2.5 py-1.5 rounded-xl bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[11px] font-semibold text-[var(--text-secondary)]"
+                  title="Recalculate fresh weights from progression engine"
+                >
+                  Refresh Targets
+                </button>
+              ) : (
+                scheduledStrengthToday.strengthSnapshot && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (
+                        scheduledStrengthToday.strengthDayKey &&
+                        (scheduledStrengthToday.strengthDayKey === MOBILITY_DAY_KEY ||
+                          split.days.some(
+                            (d) => d.key === scheduledStrengthToday.strengthDayKey
+                          ))
+                      ) {
+                        setSelectedDayKey(scheduledStrengthToday.strengthDayKey);
+                      }
+                      setEditedPreview(scheduledStrengthToday.strengthSnapshot ?? null);
+                      setLoadedScheduledId(scheduledStrengthToday.id);
+                    }}
+                    className="px-2.5 py-1.5 rounded-xl bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[11px] font-semibold text-[var(--text-primary)]"
+                  >
+                    Load Lineup
+                  </button>
+                )
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Primary Start CTA + Schedule + Shuffle */}
       <div className="flex gap-2">
         <button
           onClick={() => {
@@ -1188,13 +1452,24 @@ export function TrainView({
           <Play className="h-5 w-5 fill-current" />
           Start Workout
         </button>
+        {onSavePlannedWorkout && (
+          <button
+            type="button"
+            onClick={() => setShowScheduleModal(true)}
+            className="h-13 px-3.5 rounded-2xl bg-[var(--bg-card)] border border-[var(--border-subtle)] text-sm font-semibold text-[var(--text-primary)] flex items-center gap-1.5 active:scale-95 transition"
+            title="Schedule this workout for a chosen day"
+          >
+            <CalendarPlus className="h-4 w-4 text-[var(--accent)]" />
+            <span className="hidden sm:inline">Schedule</span>
+          </button>
+        )}
         <button
           onClick={handleRegenerate}
-          className="h-13 px-4 rounded-2xl bg-[var(--bg-card)] border border-[var(--border-subtle)] text-sm font-semibold text-[var(--text-primary)] flex items-center gap-1.5 active:scale-95 transition"
+          className="h-13 px-3.5 sm:px-4 rounded-2xl bg-[var(--bg-card)] border border-[var(--border-subtle)] text-sm font-semibold text-[var(--text-primary)] flex items-center gap-1.5 active:scale-95 transition"
           title="Generate a fresh variation"
         >
           <RefreshCw className="h-4 w-4 text-[var(--accent)]" />
-          Shuffle
+          <span className="hidden xs:inline sm:inline">Shuffle</span>
         </button>
       </div>
 
@@ -1610,6 +1885,29 @@ export function TrainView({
             }
           }}
           onClose={() => setShowCustomModal(false)}
+        />
+      )}
+
+      {showScheduleModal && onSavePlannedWorkout && (
+        <ScheduleWorkoutModal
+          previewWorkout={previewWorkout}
+          isMobilityDay={isMobilityDay}
+          exerciseMap={exerciseMap}
+          existingPlannedWorkouts={plannedWorkouts}
+          isSignedIn={isSignedIn}
+          onSchedule={(planned) => {
+            onSavePlannedWorkout(planned);
+            const dateLabel = new Date(`${planned.scheduledDate}T12:00:00`).toLocaleDateString(
+              'en-US',
+              { weekday: 'short', month: 'short', day: 'numeric' }
+            );
+            setScheduledToast(
+              planned.reminderEnabled
+                ? `Scheduled "${planned.title}" for ${dateLabel} with a ${planned.reminderTime ?? '07:00'} reminder.`
+                : `Scheduled "${planned.title}" for ${dateLabel}.`
+            );
+          }}
+          onClose={() => setShowScheduleModal(false)}
         />
       )}
     </div>

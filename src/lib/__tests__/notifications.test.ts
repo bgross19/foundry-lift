@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { EXERCISE_MAP } from '../../data/exercises';
+import type { PlannedWorkout } from '../../types/running';
 import type { Workout } from '../../types/workout';
 import {
   ACTIVE_WORKOUT_TAG,
   buildWorkoutNotificationPayload,
+  checkDueInAppReminders,
   findNextPendingSet,
 } from '../notifications';
 
@@ -148,5 +150,60 @@ describe('lock-screen workout notification builder', () => {
 
     expect(payload.title).toBe('Legs · 24:10');
     expect(payload.actions.map((a) => a.action)).toEqual(['open']);
+  });
+});
+
+describe('scheduled workout reminder checks', () => {
+  it('returns only today planned workouts whose reminder time has arrived', () => {
+    const now = new Date(2026, 11, 10, 9, 30, 0); // 2026-12-10 09:30 local
+    const planned: PlannedWorkout[] = [
+      {
+        id: 'due-1',
+        scheduledDate: '2026-12-10',
+        sport: 'strength',
+        title: 'Push Day',
+        notes: '',
+        status: 'planned',
+        reminderEnabled: true,
+        reminderTime: '08:00',
+        updatedAt: now.toISOString(),
+      },
+      {
+        id: 'future-time',
+        scheduledDate: '2026-12-10',
+        sport: 'strength',
+        title: 'Pull Day',
+        notes: '',
+        status: 'planned',
+        reminderEnabled: true,
+        reminderTime: '17:00',
+        updatedAt: now.toISOString(),
+      },
+      {
+        id: 'completed-1',
+        scheduledDate: '2026-12-10',
+        sport: 'strength',
+        title: 'Already Done',
+        notes: '',
+        status: 'completed',
+        reminderEnabled: true,
+        reminderTime: '07:00',
+        updatedAt: now.toISOString(),
+      },
+      {
+        id: 'tomorrow-1',
+        scheduledDate: '2026-12-11',
+        sport: 'strength',
+        title: 'Legs Tomorrow',
+        notes: '',
+        status: 'planned',
+        reminderEnabled: true,
+        reminderTime: '07:00',
+        updatedAt: now.toISOString(),
+      },
+    ];
+
+    const due = checkDueInAppReminders(planned, now);
+    expect(due.map((p) => p.id)).toEqual(['due-1']);
   });
 });

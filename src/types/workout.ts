@@ -118,6 +118,18 @@ export interface ExerciseDef {
 
 export type EquipmentMap = Record<EquipmentKey, boolean>;
 
+export interface WeeklyDigestPreferences {
+  enabled: boolean;
+  dayOfWeek: number; // 0 (Sunday) .. 6 (Saturday)
+  hour: number; // 0 .. 23 local hour
+  timezone: string;
+  includeLifts: boolean;
+  includeRuns: boolean;
+  includeUpcoming: boolean;
+  lastSentAt?: string | null;
+  updatedAt: string;
+}
+
 /** Non-identifying weight baselines produced by the optional onboarding estimator. */
 export interface StartingWeightBaselines {
   barbellLower: number;
@@ -170,6 +182,7 @@ export interface UserSettings {
   defaultReadinessView?: 'bars' | 'map';
   defaultLineupMode?: LineupDefaultMode;
   showExerciseImages?: boolean;
+  weeklyDigest?: WeeklyDigestPreferences;
   updatedAt: string;
 }
 

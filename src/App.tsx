@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
+  Bell,
   Clock,
   Cloud,
   CloudOff,
@@ -36,10 +37,12 @@ import {
   DEFAULT_SETTINGS,
   getGymProfileEquipment,
   GYM_PROFILE_PRESETS,
+  MOBILITY_DAY_KEY,
   resetGymProfileToDefault,
   SPLITS,
 } from './data/splits';
 import { buildRepeatWorkout } from './engine/generator';
+import { toLocalDateString } from './engine/hybridPlan';
 import { getActivePlanProgress } from './engine/runPlans';
 import { deleteCurrentAccount } from './lib/accountClient';
 import {
@@ -86,8 +89,11 @@ import {
   registerNativeDeepLinkHandler,
 } from './lib/nativePlatform';
 import {
+  cancelWorkoutReminderNotification,
+  checkDueInAppReminders,
   clearWorkoutNotifications,
   requestNotificationPermission,
+  showScheduledReminderBrowserNotification,
 } from './lib/notifications';
 import { initPwaUpdater, type PwaUpdaterControls } from './lib/pwaUpdate';
 import {
@@ -207,6 +213,9 @@ export function App() {
   );
   const [athleteCoachLinks, setAthleteCoachLinks] = useState<CoachAthleteLink[]>([]);
   const [requestedTrainDayKey, setRequestedTrainDayKey] = useState<string | null>(null);
+  const [requestedPlannedWorkoutId, setRequestedPlannedWorkoutId] = useState<string | null>(null);
+  const [dismissedReminderIds, setDismissedReminderIds] = useState<Set<string>>(() => new Set());
+  const [reminderNowMs, setReminderNowMs] = useState<number>(() => Date.now());
   const [stravaStatus, setStravaStatus] = useState<StravaStatus>(() => loadStravaStatus());
   const [stravaRuns, setStravaRuns] = useState<StravaRunSummary[]>(() => loadStravaRuns());
   const [intervalsStatus, setIntervalsStatus] = useState<IntervalsStatus>(() =>
@@ -324,6 +333,43 @@ export function App() {
     () => buildExerciseMap(customExercises),
     [customExercises]
   );
+
+  useEffect(() => {
+    const id = window.setInterval(() => setReminderNowMs(Date.now()), 60_000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const dueReminderWorkouts = useMemo(() => {
+    const due = checkDueInAppReminders(plannedWorkouts, new Date(reminderNowMs));
+    return due.filter((pw) => !dismissedReminderIds.has(pw.id));
+  }, [plannedWorkouts, reminderNowMs, dismissedReminderIds]);
+
+  useEffect(() => {
+    if (dueReminderWorkouts.length === 0 || typeof window === 'undefined') return;
+    const todayStr = toLocalDateString(new Date(reminderNowMs));
+    let notified: Record<string, string> = {};
+    try {
+      const raw = window.localStorage.getItem('foundry_notified_reminders_v1');
+      if (raw) notified = JSON.parse(raw) as Record<string, string>;
+    } catch {
+      notified = {};
+    }
+    let changed = false;
+    for (const pw of dueReminderWorkouts) {
+      if (notified[pw.id] !== todayStr) {
+        notified[pw.id] = todayStr;
+        changed = true;
+        showScheduledReminderBrowserNotification(pw).catch(() => {});
+      }
+    }
+    if (changed) {
+      try {
+        window.localStorage.setItem('foundry_notified_reminders_v1', JSON.stringify(notified));
+      } catch {
+        // Ignore storage quota errors
+      }
+    }
+  }, [dueReminderWorkouts, reminderNowMs]);
 
   useEffect(() => {
     pwaUpdaterRef.current = initPwaUpdater(() => {
@@ -1176,6 +1222,31 @@ export function App() {
     setTab('history');
     if (demoModeRef.current) return;
 
+    const todayStr = toLocalDateString(new Date());
+    const matchingPlanned = plannedWorkouts.find(
+      (pw) =>
+        pw.status === 'planned' &&
+        pw.sport !== 'run' &&
+        pw.scheduledDate === todayStr &&
+        (pw.strengthDayKey === finalWorkout.dayKey ||
+          (finalWorkout.dayKey === MOBILITY_DAY_KEY && pw.sport === 'mobility'))
+    );
+    if (matchingPlanned) {
+      const updatedPlanned: PlannedWorkout = {
+        ...matchingPlanned,
+        status: 'completed',
+        completedWorkoutId: finalWorkout.id,
+        updatedAt: new Date().toISOString(),
+      };
+      const nextPlanned = plannedWorkouts.map((p) =>
+        p.id === updatedPlanned.id ? updatedPlanned : p
+      );
+      setPlannedWorkouts(nextPlanned);
+      savePlannedWorkouts(nextPlanned);
+      enqueueSyncOp({ type: 'upsert_planned_workout', payload: updatedPlanned });
+      cancelWorkoutReminderNotification(updatedPlanned.id).catch(() => {});
+    }
+
     saveWorkouts(nextWorkouts);
     const q = enqueueSyncOp({ type: 'upsert_workout', payload: finalWorkout });
     setPendingSyncCount(q.length);
@@ -1234,6 +1305,7 @@ export function App() {
 
   const handleDeletePlannedWorkout = (plannedId: string) => {
     dismissedStravaMatchIdsRef.current.delete(plannedId);
+    cancelWorkoutReminderNotification(plannedId).catch(() => {});
     const next = plannedWorkouts.filter((p) => p.id !== plannedId);
     setPlannedWorkouts(next);
     if (demoModeRef.current) return;
@@ -1667,6 +1739,52 @@ export function App() {
         </div>
       )}
 
+      {dueReminderWorkouts.length > 0 && (
+        <div className="max-w-xl lg:max-w-6xl w-full mx-auto px-4 pt-3 space-y-2">
+          {dueReminderWorkouts.map((pw) => (
+            <div
+              key={pw.id}
+              className="rounded-xl bg-[var(--accent-soft)] border border-[var(--accent)]/40 px-3 py-2 text-xs font-medium flex items-center justify-between gap-2"
+            >
+              <span className="flex items-center gap-1.5 text-[var(--text-primary)] truncate">
+                <Bell className="h-3.5 w-3.5 text-[var(--accent)] shrink-0" />
+                <span className="truncate">
+                  Reminder ({pw.reminderTime ?? '07:00'}): <strong>{pw.title}</strong> scheduled today
+                </span>
+              </span>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDismissedReminderIds((prev) => new Set(prev).add(pw.id));
+                    if (pw.sport === 'run') {
+                      setTab('plan');
+                    } else {
+                      if (pw.strengthDayKey) setRequestedTrainDayKey(pw.strengthDayKey);
+                      setRequestedPlannedWorkoutId(pw.id);
+                      setTab('train');
+                    }
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-[var(--accent)] text-white font-bold text-[11px]"
+                >
+                  Open Workout
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setDismissedReminderIds((prev) => new Set(prev).add(pw.id))
+                  }
+                  className="h-6 w-6 rounded-md flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                  aria-label="Dismiss reminder"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
       <main
         className={`flex-1 ${
           activeTab === 'coach' ? 'max-w-4xl' : 'max-w-xl lg:max-w-6xl'
@@ -1677,14 +1795,19 @@ export function App() {
             <TrainView
               settings={settings}
               completedWorkouts={workouts}
-              plannedWorkouts={settings.runnerFeaturesEnabled ? plannedWorkouts : []}
+              plannedWorkouts={plannedWorkouts}
               preferences={preferences}
               customExercises={customExercises}
               stravaRuns={effectiveStravaRuns}
               customMuscles={customMuscles}
               hasActiveDraft={Boolean(activeDraft)}
+              isSignedIn={Boolean(userId)}
               requestedDayKey={requestedTrainDayKey}
+              requestedPlannedWorkoutId={requestedPlannedWorkoutId}
               onConsumeRequestedDay={() => setRequestedTrainDayKey(null)}
+              onConsumeRequestedPlannedWorkout={() => setRequestedPlannedWorkoutId(null)}
+              onSavePlannedWorkout={handleSavePlannedWorkout}
+              onDeletePlannedWorkout={handleDeletePlannedWorkout}
               onChangeCustomMuscles={(m) => {
                 setCustomMuscles(m);
                 if (!demoMode) saveCustomMuscles(m);
@@ -1720,8 +1843,9 @@ export function App() {
                 onBatchUpdatePlannedWorkouts={handleBatchUpdatePlannedWorkouts}
                 onUpdateSettings={handleUpdateSettings}
                 onSavePaceZones={handleSavePaceZones}
-                onStartPrescribedLift={(dayKey) => {
+                onStartPrescribedLift={(dayKey, plannedId) => {
                   if (dayKey) setRequestedTrainDayKey(dayKey);
+                  if (plannedId) setRequestedPlannedWorkoutId(plannedId);
                   setTab('train');
                 }}
                 onPushRunToIntervals={handlePushRunToIntervals}
@@ -1782,6 +1906,7 @@ export function App() {
                 lastSyncedAt={lastSyncedAt}
                 stravaStatus={stravaStatus}
                 stravaRunsCount={stravaRuns.length}
+                stravaRuns={effectiveStravaRuns}
                 intervalsStatus={intervalsStatus}
                 garminStatus={garminStatus}
                 athleteCoachLinks={athleteCoachLinks}

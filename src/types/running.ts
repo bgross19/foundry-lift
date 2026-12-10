@@ -1,4 +1,4 @@
-import type { StravaRunSummary } from './workout';
+import type { StravaRunSummary, Workout } from './workout';
 
 export type RunDistanceUnit = 'mi' | 'km';
 export type RunStepDistanceUnit = 'mi' | 'km' | 'm';
@@ -59,6 +59,11 @@ export interface PlannedWorkout {
   estimatedDurationSec?: number | null;
   steps?: RunWorkoutNode[];
   strengthDayKey?: string;
+  strengthSnapshot?: Workout | null;
+  reminderEnabled?: boolean;
+  reminderTime?: string | null;
+  reminderTimezone?: string | null;
+  reminderSentAt?: string | null;
   completedWorkoutId?: string | null;
   completedStravaActivityId?: number | null;
   stravaActual?: StravaRunSummary | null;
