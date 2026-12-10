@@ -10,6 +10,15 @@ export interface ReleaseNote {
  */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '2.25.1',
+    date: '2026-12-09',
+    title: 'Streamlined Solo Athlete Focus',
+    highlights: [
+      'Shelved Coaching & Teams UI behind an internal feature flag so Foundry stays focused on individual strength, mobility, and hybrid athletes (underlying coaching code preserved for future TempoHQ integration).',
+      'Updated foundrylift.com showcase sections and metadata to spotlight granular gym equipment profiles and season-aware hybrid running.',
+    ],
+  },
+  {
     version: '2.25.0',
     date: '2026-12-09',
     title: 'Granular Gym Equipment & Saved Gym Profiles',

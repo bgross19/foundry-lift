@@ -36,6 +36,7 @@ import { buildRepeatWorkout } from './engine/generator';
 import { deleteCurrentAccount } from './lib/accountClient';
 import { fetchCoachLinks } from './lib/coachClient';
 import { buildInvestorDemoDataset, type DemoCoachData } from './lib/demoData';
+import { COACHING_FEATURES_ENABLED } from './lib/featureFlags';
 import { downloadFile } from './lib/format';
 import {
   applyPendingOnboardingToSettings,
@@ -441,7 +442,9 @@ export function App() {
           setCustomExercises(merged.customExercises);
           setPlannedWorkouts(merged.plannedWorkouts);
           refreshStravaData(uid, effectiveSettings.runnerFeaturesEnabled);
-          void loadAthleteCoachLinks(uid);
+          if (COACHING_FEATURES_ENABLED) {
+            void loadAthleteCoachLinks(uid);
+          }
           if (effectiveSettings.runnerFeaturesEnabled) {
             void refreshIntervalsData(uid);
           }
@@ -1098,10 +1101,13 @@ export function App() {
     if (userId) runSync(userId, false);
   }, [settings.runnerFeaturesEnabled, effectiveStravaRuns, plannedWorkouts, userId, runSync]);
 
+  const coachingEnabled =
+    COACHING_FEATURES_ENABLED && Boolean(settings.coachModeEnabled);
+
   const activeTab: TabId =
     !settings.runnerFeaturesEnabled && tab === 'plan'
       ? 'train'
-      : !settings.coachModeEnabled && tab === 'coach'
+      : !coachingEnabled && tab === 'coach'
       ? 'train'
       : tab;
 
@@ -1150,7 +1156,7 @@ export function App() {
           </div>
 
           <div className="flex items-center gap-2">
-            {settings.coachModeEnabled && (
+            {coachingEnabled && (
               <button
                 type="button"
                 onClick={() => setTab(activeTab === 'coach' ? 'train' : 'coach')}
@@ -1328,7 +1334,7 @@ export function App() {
                 settings={settings}
                 plannedWorkouts={plannedWorkouts}
                 completedWorkouts={workouts}
-                activeCoaches={athleteCoachLinks}
+                activeCoaches={COACHING_FEATURES_ENABLED ? athleteCoachLinks : []}
                 intervalsConnected={intervalsStatus.connected}
                 onSavePlannedWorkout={handleSavePlannedWorkout}
                 onDeletePlannedWorkout={handleDeletePlannedWorkout}
@@ -1344,7 +1350,7 @@ export function App() {
               />
             )}
 
-            {activeTab === 'coach' && settings.coachModeEnabled && (
+            {coachingEnabled && activeTab === 'coach' && (
               <CoachView
                 userId={userId}
                 userEmail={userEmail}
