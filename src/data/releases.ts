@@ -10,6 +10,15 @@ export interface ReleaseNote {
  */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '2.30.1',
+    date: '2026-12-10',
+    title: 'Desktop Web Lineup Exchange & Delete Buttons',
+    highlights: [
+      'Replaced horizontal swipe sliders on desktop/laptop web lineup cards with direct Exchange and Delete buttons next to Pin.',
+      'Hid desktop card-swipe configuration controls in Train and Settings while preserving touch swipes on phones.',
+    ],
+  },
+  {
     version: '2.30.0',
     date: '2026-12-10',
     title: 'Schedule Workouts, Reminders & Opt-In Weekly Progress Emails',

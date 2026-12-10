@@ -59,9 +59,11 @@ import { isTimedExercise } from '../lib/liftDetail';
 import { getExercisePoseMedia } from '../lib/exerciseMedia';
 import {
   computeSwipeOffset,
+  DESKTOP_LINEUP_MEDIA_QUERY,
   formatLineupSwipeHint,
   LINEUP_SWIPE_OPTIONS,
   resolveLineupSwipeConfig,
+  shouldUseDesktopLineupButtons,
   SWIPE_LOCK_PX,
 } from '../lib/lineupSwipe';
 import type { PlannedWorkout } from '../types/running';
@@ -340,6 +342,21 @@ export function TrainView({
     () => resolveLineupSwipeConfig(settings),
     [settings.lineupSwipeLeftAction, settings.lineupSwipeRightAction]
   );
+
+  const [useDesktopActions, setUseDesktopActions] = useState<boolean>(() =>
+    shouldUseDesktopLineupButtons()
+  );
+  const useDesktopActionsRef = useRef(useDesktopActions);
+  useDesktopActionsRef.current = useDesktopActions;
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mql = window.matchMedia(DESKTOP_LINEUP_MEDIA_QUERY);
+    const update = () => setUseDesktopActions(shouldUseDesktopLineupButtons());
+    update();
+    mql.addEventListener('change', update);
+    return () => mql.removeEventListener('change', update);
+  }, []);
 
   const itemRefs = useRef<Map<string, HTMLDivElement>>(new Map());
   const previewWorkoutRef = useRef<Workout>(null as unknown as Workout);
@@ -651,7 +668,7 @@ export function TrainView({
         if (absX >= SWIPE_LOCK_PX && absX > absY * 1.35) {
           suppressClickUntilRef.current = Date.now() + 350;
           const cfg = swipeConfigRef.current;
-          if (cfg.left === 'none' && cfg.right === 'none') {
+          if (useDesktopActionsRef.current || (cfg.left === 'none' && cfg.right === 'none')) {
             g.mode = 'scroll';
             g.pendingId = null;
             return;
@@ -778,7 +795,8 @@ export function TrainView({
 
   const startCardHold = (exId: string, e: ReactPointerEvent, immediate: boolean) => {
     const canReorder = previewWorkout.exercises.length > 1;
-    const hasSwipe = swipeConfig.left !== 'none' || swipeConfig.right !== 'none';
+    const hasSwipe =
+      !useDesktopActions && (swipeConfig.left !== 'none' || swipeConfig.right !== 'none');
     if (immediate && !canReorder) return;
     if (!immediate && !canReorder && !hasSwipe) return;
     if (e.button !== 0 && e.pointerType === 'mouse') return;
@@ -1494,12 +1512,18 @@ export function TrainView({
               )}
             </h3>
             <p className="text-[10px] text-[var(--text-muted)] mt-0.5 pl-5 leading-snug">
-              Tap lift for guide ·{' '}
-              {formatLineupSwipeHint(swipeConfig, previewWorkout.exercises.length > 1)}
+              {useDesktopActions
+                ? `Click lift for guide${
+                    previewWorkout.exercises.length > 1 ? ' · Drag handle to reorder' : ''
+                  }`
+                : `Tap lift for guide · ${formatLineupSwipeHint(
+                    swipeConfig,
+                    previewWorkout.exercises.length > 1
+                  )}`}
             </p>
           </div>
           <div className="flex items-center gap-2 shrink-0">
-            {onUpdateSwipeActions && (
+            {!useDesktopActions && onUpdateSwipeActions && (
               <button
                 type="button"
                 onClick={() => setShowSwipeConfig((prev) => !prev)}
@@ -1524,7 +1548,7 @@ export function TrainView({
           </div>
         </div>
 
-        {showSwipeConfig && onUpdateSwipeActions && (
+        {!useDesktopActions && showSwipeConfig && onUpdateSwipeActions && (
           <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3 space-y-2 text-xs">
             <div className="flex items-center justify-between gap-2">
               <span className="font-semibold text-[var(--text-secondary)]">
@@ -1807,21 +1831,50 @@ export function TrainView({
                   </div>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() =>
-                  onUpdatePreference(exRow.exerciseId, { pinned: !isPinned })
-                }
-                className={`h-9 w-8 rounded-xl flex items-center justify-center shrink-0 transition ${
-                  isPinned
-                    ? 'bg-[var(--amber-soft)] text-[var(--amber)]'
-                    : 'bg-[var(--bg-surface)] text-[var(--text-muted)]'
-                }`}
-                aria-label={isPinned ? `Unpin ${def.name}` : `Pin ${def.name}`}
-                title={isPinned ? 'Unpin staple exercise' : 'Pin as staple exercise'}
-              >
-                <Pin className="h-3.5 w-3.5" />
-              </button>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {useDesktopActions && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setSwapModal({ mode: 'swap', targetExRowId: exRow.id })}
+                      className="h-9 w-8 rounded-xl bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--accent)] hover:bg-[var(--accent-soft)] flex items-center justify-center shrink-0 transition"
+                      aria-label={`Exchange ${def.name}`}
+                      title="Exchange exercise"
+                    >
+                      <ArrowLeftRight className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={previewWorkout.exercises.length <= 1}
+                      onClick={() => executeSwipeAction(exRow.id, 'remove')}
+                      className="h-9 w-8 rounded-xl bg-[var(--bg-surface)] text-[var(--text-muted)] hover:text-rose-400 hover:bg-rose-500/10 disabled:opacity-35 disabled:pointer-events-none flex items-center justify-center shrink-0 transition"
+                      aria-label={`Delete ${def.name}`}
+                      title={
+                        previewWorkout.exercises.length > 1
+                          ? 'Remove exercise'
+                          : 'Keep at least 1 exercise'
+                      }
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </>
+                )}
+                <button
+                  type="button"
+                  onClick={() =>
+                    onUpdatePreference(exRow.exerciseId, { pinned: !isPinned })
+                  }
+                  className={`h-9 w-8 rounded-xl flex items-center justify-center shrink-0 transition ${
+                    isPinned
+                      ? 'bg-[var(--amber-soft)] text-[var(--amber)]'
+                      : 'bg-[var(--bg-surface)] text-[var(--text-muted)]'
+                  }`}
+                  aria-label={isPinned ? `Unpin ${def.name}` : `Pin ${def.name}`}
+                  title={isPinned ? 'Unpin staple exercise' : 'Pin as staple exercise'}
+                >
+                  <Pin className="h-3.5 w-3.5" />
+                </button>
+              </div>
             </div>
             </div>
           );
