@@ -38,6 +38,7 @@ import {
   computeBlockMileageSeries,
   copyPreviousWeekRuns,
   getActivePlanProgress,
+  getMonthCalendarWeeks,
 } from '../engine/runPlans';
 import {
   estimateRunWorkoutTotals,
@@ -138,6 +139,9 @@ export function PlanView({
   const [editingWorkout, setEditingWorkout] = useState<PlannedWorkout | null>(null);
   const [showRunModal, setShowRunModal] = useState(false);
   const [showZonesModal, setShowZonesModal] = useState(false);
+  const [viewMode, setViewMode] = useState<'week' | 'month'>('week');
+  const [dragWorkoutId, setDragWorkoutId] = useState<string | null>(null);
+  const [dragOverDate, setDragOverDate] = useState<string | null>(null);
   const [plansModalTab, setPlansModalTab] = useState<'browse' | 'partner' | 'active' | null>(null);
   const [fitFeedback, setFitFeedback] = useState<string | null>(null);
   const [feedbackOpenId, setFeedbackOpenId] = useState<string | null>(null);
@@ -212,6 +216,11 @@ export function PlanView({
     () => (activePlan ? getActivePlanProgress(activePlan, todayStr) : null),
     [activePlan, todayStr]
   );
+  const monthCalendar = useMemo(() => getMonthCalendarWeeks(weekStart), [weekStart]);
+  const monthPhaseByMonday = useMemo(
+    () => new Map((activePlan?.weekPhases ?? []).map((wp) => [wp.mondayDate, wp])),
+    [activePlan]
+  );
   const savedRoutines = settings.savedRunWeekRoutines ?? [];
 
   const blockMileageSeries = useMemo(
@@ -248,23 +257,50 @@ export function PlanView({
     }
   };
 
-  const handleCopyPreviousWeek = () => {
+  const handleShiftViewedMonth = (deltaMonths: number) => {
+    const dt = parseLocalDateNoon(weekStart);
+    const nextFirst = new Date(dt.getFullYear(), dt.getMonth() + deltaMonths, 1, 12, 0, 0, 0);
+    const nextDate = toLocalDateString(nextFirst);
+    setWeekStart(getWeekStartDateString(nextDate));
+    setSelectedDate(nextDate);
+  };
+
+  const handleDropWorkoutOnDate = (targetDate: string, droppedId?: string) => {
+    const targetId = droppedId || dragWorkoutId;
+    setDragWorkoutId(null);
+    setDragOverDate(null);
+    if (!targetId) return;
+    const targetPw = plannedWorkouts.find((p) => p.id === targetId);
+    if (!targetPw || targetPw.scheduledDate === targetDate) return;
+    onSavePlannedWorkout({
+      ...targetPw,
+      scheduledDate: targetDate,
+      updatedAt: new Date().toISOString(),
+    });
+    setSelectedDate(targetDate);
+    setWeekStart(getWeekStartDateString(targetDate));
+    setFitFeedback(`Moved "${targetPw.title}" to ${formatShortCalendarDate(targetDate)}.`);
+  };
+
+  const handleCopyPreviousWeek = (overrideTargetWeekStart?: string) => {
+    const targetWs =
+      typeof overrideTargetWeekStart === 'string' ? overrideTargetWeekStart : weekStart;
     const res = copyPreviousWeekRuns({
       plannedWorkouts,
-      targetWeekStart: weekStart,
+      targetWeekStart: targetWs,
       overwriteConflicts: false,
     });
     if (res.copiedCount === 0) {
       setFitFeedback(
         res.skippedCount > 0
-          ? 'Last week’s run days already have planned runs this week.'
+          ? 'Target week already has planned runs on those days.'
           : 'No runs found in the previous week to copy.'
       );
       return;
     }
     applyBatchWorkouts(res.workoutsToUpsert, res.workoutIdsToDelete);
     setFitFeedback(
-      `Copied ${res.copiedCount} run${res.copiedCount === 1 ? '' : 's'} from last week${
+      `Copied ${res.copiedCount} run${res.copiedCount === 1 ? '' : 's'} into week of ${formatShortCalendarDate(targetWs)}${
         res.skippedCount > 0 ? ` (${res.skippedCount} overlap skipped)` : ''
       }.`
     );
@@ -454,6 +490,8 @@ export function PlanView({
         </div>
       </div>
 
+      <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_400px] lg:gap-5 lg:items-start space-y-4 lg:space-y-0">
+      <div className="space-y-4">
       {/* Active Race Block Banner or Quick Plan Callout */}
       {activePlan && activePlanProgress ? (
         <section className="rounded-2xl border border-[var(--accent)]/40 bg-[var(--accent-soft)] p-3.5 flex items-center justify-between gap-3">
@@ -518,47 +556,19 @@ export function PlanView({
         </div>
       )}
 
-      {/* Pace Zones Card */}
-      <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3.5 flex items-center justify-between gap-3">
-        <div className="min-w-0">
-          <div className="text-xs font-bold flex items-center gap-1.5">
-            <Calculator className="h-3.5 w-3.5 text-[var(--accent)] shrink-0" />
-            <span>Training Pace Zones ({unit === 'km' ? '/km' : '/mi'})</span>
-          </div>
-          {paceProfile ? (
-            <div className="text-[11px] text-[var(--text-secondary)] mt-0.5 truncate tabular-nums">
-              Threshold {formatPace(paceProfile.thresholdSecPerKm, unit)} · Easy{' '}
-              {formatPaceRange(
-                paceProfile.zones.easy.fastSecPerKm,
-                paceProfile.zones.easy.slowSecPerKm,
-                unit
-              )}
-              {' · '}Live-linked to plans
-            </div>
-          ) : (
-            <div className="text-[11px] text-[var(--text-muted)] mt-0.5">
-              Enter a recent race time or threshold pace to auto-fill watch targets
-            </div>
-          )}
-        </div>
-        <button
-          type="button"
-          onClick={() => setShowZonesModal(true)}
-          className="h-8 px-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[11px] font-semibold shrink-0"
-        >
-          {paceProfile ? 'Edit Zones' : 'Set Zones'}
-        </button>
-      </section>
-
-      {/* Week Calendar Strip */}
+      {/* Week / Month Calendar Section */}
       <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 space-y-3">
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-1.5">
             <button
               type="button"
-              onClick={() => setWeekStart(addDaysToDateString(weekStart, -7))}
+              onClick={() =>
+                viewMode === 'month'
+                  ? handleShiftViewedMonth(-1)
+                  : setWeekStart(addDaysToDateString(weekStart, -7))
+              }
               className="h-8 w-8 rounded-lg bg-[var(--bg-surface)] flex items-center justify-center"
-              aria-label="Previous week"
+              aria-label={viewMode === 'month' ? 'Previous month' : 'Previous week'}
             >
               <ChevronLeft className="h-4 w-4" />
             </button>
@@ -571,13 +581,17 @@ export function PlanView({
               className="px-2.5 h-8 rounded-lg bg-[var(--bg-surface)] text-xs font-bold flex items-center gap-1.5"
             >
               <Calendar className="h-3.5 w-3.5 text-[var(--accent)]" />
-              {weekLabel}
+              {viewMode === 'month' ? monthCalendar.monthLabel : weekLabel}
             </button>
             <button
               type="button"
-              onClick={() => setWeekStart(addDaysToDateString(weekStart, 7))}
+              onClick={() =>
+                viewMode === 'month'
+                  ? handleShiftViewedMonth(1)
+                  : setWeekStart(addDaysToDateString(weekStart, 7))
+              }
               className="h-8 w-8 rounded-lg bg-[var(--bg-surface)] flex items-center justify-center"
-              aria-label="Next week"
+              aria-label={viewMode === 'month' ? 'Next month' : 'Next week'}
             >
               <ChevronRight className="h-4 w-4" />
             </button>
@@ -594,72 +608,265 @@ export function PlanView({
               </button>
             )}
           </div>
-          <span className="text-[11px] font-semibold text-[var(--text-secondary)] tabular-nums">
-            {weeklyStravaMeters > 0 && weeklyPlannedMeters > 0
-              ? `${formatDistanceMeters(weeklyStravaMeters, unit)} / ${formatDistanceMeters(weeklyPlannedMeters, unit)} planned`
-              : weeklyStravaMeters > 0
-              ? `${formatDistanceMeters(weeklyStravaMeters, unit)} run (Strava)`
-              : `${formatDistanceMeters(weeklyPlannedMeters, unit)} planned`}
-          </span>
-        </div>
-
-        <div className="grid grid-cols-7 gap-1.5">
-          {weekDates.map((dStr, idx) => {
-            const isSelected = dStr === selectedDate;
-            const isToday = dStr === todayStr;
-            const dayNum = parseLocalDateNoon(dStr).getDate();
-            const dayPlanned = plannedByDate.get(dStr) ?? [];
-            const dayStravaRuns = stravaRunsByDate.get(dStr) ?? [];
-            const dayLifts = liftCountByDate.get(dStr) ?? 0;
-
-            return (
+          <div className="flex items-center gap-2">
+            <span className="text-[11px] font-semibold text-[var(--text-secondary)] tabular-nums">
+              {weeklyStravaMeters > 0 && weeklyPlannedMeters > 0
+                ? `${formatDistanceMeters(weeklyStravaMeters, unit)} / ${formatDistanceMeters(weeklyPlannedMeters, unit)} planned`
+                : weeklyStravaMeters > 0
+                ? `${formatDistanceMeters(weeklyStravaMeters, unit)} run (Strava)`
+                : `${formatDistanceMeters(weeklyPlannedMeters, unit)} planned`}
+            </span>
+            <div className="flex rounded-lg bg-[var(--bg-surface)] p-0.5 text-[11px] font-bold">
               <button
-                key={dStr}
                 type="button"
-                onClick={() => setSelectedDate(dStr)}
-                className={`rounded-xl py-2 px-1 flex flex-col items-center gap-1 border transition ${
-                  isSelected
-                    ? 'bg-[var(--accent)] border-[var(--accent)] text-white'
-                    : isToday
-                    ? 'bg-[var(--accent-soft)] border-[var(--accent)]/40 text-[var(--text-primary)]'
-                    : 'bg-[var(--bg-surface)] border-transparent text-[var(--text-secondary)]'
+                onClick={() => setViewMode('week')}
+                className={`px-2 py-1 rounded-md ${
+                  viewMode === 'week'
+                    ? 'bg-[var(--bg-card)] shadow-xs text-[var(--text-primary)]'
+                    : 'text-[var(--text-secondary)]'
                 }`}
               >
-                <span className="text-[10px] font-semibold">{WEEKDAY_LABELS[idx]}</span>
-                <span className="text-xs font-bold tabular-nums">{dayNum}</span>
-                <div className="flex items-center gap-0.5 h-2">
-                  {dayPlanned.length > 0 && (
-                    <span
-                      className={`h-1.5 w-1.5 rounded-full ${
-                        isSelected
-                          ? 'bg-white'
-                          : dayPlanned.some((w) => w.priority === 'race')
-                          ? 'bg-red-500'
-                          : dayPlanned.some((w) => w.priority === 'long_run' || w.priority === 'key')
-                          ? 'bg-[var(--amber)]'
-                          : 'bg-[var(--accent)]'
-                      }`}
-                    />
-                  )}
-                  {dayStravaRuns.length > 0 && (
-                    <span
-                      className={`h-1.5 w-1.5 rounded-full ${
-                        isSelected ? 'bg-sky-200' : 'bg-[var(--blue)]'
-                      }`}
-                    />
-                  )}
-                  {dayLifts > 0 && (
-                    <span
-                      className={`h-1.5 w-1.5 rounded-full ${
-                        isSelected ? 'bg-emerald-200' : 'bg-[var(--emerald)]'
-                      }`}
-                    />
-                  )}
-                </div>
+                Week
               </button>
-            );
-          })}
+              <button
+                type="button"
+                onClick={() => setViewMode('month')}
+                className={`px-2 py-1 rounded-md ${
+                  viewMode === 'month'
+                    ? 'bg-[var(--bg-card)] shadow-xs text-[var(--text-primary)]'
+                    : 'text-[var(--text-secondary)]'
+                }`}
+              >
+                Month
+              </button>
+            </div>
+          </div>
         </div>
+
+        {viewMode === 'week' ? (
+          <div className="grid grid-cols-7 gap-1.5">
+            {weekDates.map((dStr, idx) => {
+              const isSelected = dStr === selectedDate;
+              const isToday = dStr === todayStr;
+              const isDropTarget = dragOverDate === dStr;
+              const dayNum = parseLocalDateNoon(dStr).getDate();
+              const dayPlanned = plannedByDate.get(dStr) ?? [];
+              const dayStravaRuns = stravaRunsByDate.get(dStr) ?? [];
+              const dayLifts = liftCountByDate.get(dStr) ?? 0;
+
+              return (
+                <button
+                  key={dStr}
+                  type="button"
+                  onClick={() => setSelectedDate(dStr)}
+                  onDragOver={(e) => {
+                    if (!dragWorkoutId) return;
+                    e.preventDefault();
+                    setDragOverDate(dStr);
+                  }}
+                  onDragLeave={() => {
+                    if (dragOverDate === dStr) setDragOverDate(null);
+                  }}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    const dropped = e.dataTransfer.getData('text/plain');
+                    handleDropWorkoutOnDate(dStr, dropped || undefined);
+                  }}
+                  className={`rounded-xl py-2 px-1 flex flex-col items-center gap-1 border transition ${
+                    isDropTarget
+                      ? 'bg-[var(--blue-soft)] border-[var(--blue)] ring-2 ring-[var(--blue)]/30'
+                      : isSelected
+                      ? 'bg-[var(--accent)] border-[var(--accent)] text-white'
+                      : isToday
+                      ? 'bg-[var(--accent-soft)] border-[var(--accent)]/40 text-[var(--text-primary)]'
+                      : 'bg-[var(--bg-surface)] border-transparent text-[var(--text-secondary)]'
+                  }`}
+                >
+                  <span className="text-[10px] font-semibold">{WEEKDAY_LABELS[idx]}</span>
+                  <span className="text-xs font-bold tabular-nums">{dayNum}</span>
+                  <div className="flex items-center gap-0.5 h-2">
+                    {dayPlanned.length > 0 && (
+                      <span
+                        className={`h-1.5 w-1.5 rounded-full ${
+                          isSelected
+                            ? 'bg-white'
+                            : dayPlanned.some((w) => w.priority === 'race')
+                            ? 'bg-red-500'
+                            : dayPlanned.some((w) => w.priority === 'long_run' || w.priority === 'key')
+                            ? 'bg-[var(--amber)]'
+                            : 'bg-[var(--accent)]'
+                        }`}
+                      />
+                    )}
+                    {dayStravaRuns.length > 0 && (
+                      <span
+                        className={`h-1.5 w-1.5 rounded-full ${
+                          isSelected ? 'bg-sky-200' : 'bg-[var(--blue)]'
+                        }`}
+                      />
+                    )}
+                    {dayLifts > 0 && (
+                      <span
+                        className={`h-1.5 w-1.5 rounded-full ${
+                          isSelected ? 'bg-emerald-200' : 'bg-[var(--emerald)]'
+                        }`}
+                      />
+                    )}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="space-y-1.5">
+            <div className="grid grid-cols-7 sm:grid-cols-8 gap-1 text-[10px] font-bold uppercase text-[var(--text-muted)] text-center">
+              {WEEKDAY_LABELS.map((lbl) => (
+                <div key={lbl} className="py-1">
+                  {lbl}
+                </div>
+              ))}
+              <div className="hidden sm:block py-1">Week</div>
+            </div>
+
+            {monthCalendar.weeks.map((weekRow) => {
+              const rowMonday = weekRow[0];
+              const rowEnd = weekRow[6];
+              const isRowCurrentWeek = rowMonday === weekStart;
+              const rowPlannedMeters = plannedWorkouts.reduce((sum, pw) => {
+                if (
+                  pw.sport !== 'run' ||
+                  pw.scheduledDate < rowMonday ||
+                  pw.scheduledDate > rowEnd
+                ) {
+                  return sum;
+                }
+                const est = pw.steps?.length
+                  ? estimateRunWorkoutTotals(pw.steps, paceProfile).distanceMeters
+                  : pw.estimatedDistanceMeters ?? 0;
+                return sum + (est || 0);
+              }, 0);
+              const rowPhase = monthPhaseByMonday.get(rowMonday);
+
+              return (
+                <div key={rowMonday} className="grid grid-cols-7 sm:grid-cols-8 gap-1">
+                  {weekRow.map((dStr) => {
+                    const inMonth = dStr.startsWith(monthCalendar.monthKey);
+                    const isSelected = dStr === selectedDate;
+                    const isToday = dStr === todayStr;
+                    const isDropTarget = dragOverDate === dStr;
+                    const dayNum = parseLocalDateNoon(dStr).getDate();
+                    const dayPlanned = plannedByDate.get(dStr) ?? [];
+                    const dayStrava = stravaRunsByDate.get(dStr) ?? [];
+
+                    return (
+                      <div
+                        key={dStr}
+                        onClick={() => {
+                          setSelectedDate(dStr);
+                          setWeekStart(getWeekStartDateString(dStr));
+                        }}
+                        onDragOver={(e) => {
+                          if (!dragWorkoutId) return;
+                          e.preventDefault();
+                          setDragOverDate(dStr);
+                        }}
+                        onDragLeave={() => {
+                          if (dragOverDate === dStr) setDragOverDate(null);
+                        }}
+                        onDrop={(e) => {
+                          e.preventDefault();
+                          const dropped = e.dataTransfer.getData('text/plain');
+                          handleDropWorkoutOnDate(dStr, dropped || undefined);
+                        }}
+                        className={`min-h-[68px] sm:min-h-[82px] rounded-xl p-1 border cursor-pointer transition flex flex-col gap-1 ${
+                          isDropTarget
+                            ? 'bg-[var(--blue-soft)] border-[var(--blue)] ring-2 ring-[var(--blue)]/30'
+                            : isSelected
+                            ? 'bg-[var(--accent-soft)] border-[var(--accent)]'
+                            : isToday
+                            ? 'bg-[var(--bg-surface)] border-[var(--accent)]/40'
+                            : 'bg-[var(--bg-surface)]/55 border-transparent hover:border-[var(--border-subtle)]'
+                        } ${inMonth ? '' : 'opacity-45'}`}
+                      >
+                        <div className="flex items-center justify-between text-[10px] font-bold tabular-nums px-0.5">
+                          <span>{dayNum}</span>
+                          {dayStrava.length > 0 && (
+                            <span className="h-1.5 w-1.5 rounded-full bg-[var(--blue)]" />
+                          )}
+                        </div>
+                        <div className="space-y-0.5 overflow-hidden">
+                          {dayPlanned.slice(0, 2).map((pw) => (
+                            <div
+                              key={pw.id}
+                              draggable={pw.status !== 'completed'}
+                              onDragStart={(e) => {
+                                e.stopPropagation();
+                                setDragWorkoutId(pw.id);
+                                e.dataTransfer.setData('text/plain', pw.id);
+                              }}
+                              onDragEnd={() => {
+                                setDragWorkoutId(null);
+                                setDragOverDate(null);
+                              }}
+                              className={`rounded px-1 py-0.5 text-[9px] font-bold truncate ${
+                                pw.priority === 'race'
+                                  ? 'bg-red-500/20 text-red-400'
+                                  : pw.priority === 'long_run'
+                                  ? 'bg-[var(--amber-soft)] text-[var(--amber)]'
+                                  : pw.priority === 'key'
+                                  ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                                  : 'bg-[var(--bg-card)] text-[var(--text-primary)]'
+                              }`}
+                              title={pw.title}
+                            >
+                              {pw.title}
+                            </div>
+                          ))}
+                          {dayPlanned.length > 2 && (
+                            <div className="text-[9px] text-[var(--text-muted)] px-0.5 font-semibold">
+                              +{dayPlanned.length - 2} more
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+
+                  {/* Desktop 8th Column: Weekly Total + Phase + Copy Down */}
+                  <div
+                    className={`hidden sm:flex flex-col justify-between rounded-xl p-1.5 border text-[10px] ${
+                      isRowCurrentWeek
+                        ? 'bg-[var(--accent-soft)] border-[var(--accent)]/40'
+                        : 'bg-[var(--bg-surface)]/45 border-transparent'
+                    }`}
+                  >
+                    <div>
+                      <div className="font-extrabold tabular-nums">
+                        {formatDistanceMeters(rowPlannedMeters, unit)}
+                      </div>
+                      {rowPhase && (
+                        <div className="text-[9px] text-[var(--accent)] font-bold truncate">
+                          W{rowPhase.weekNumber} · {rowPhase.phase}
+                        </div>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleCopyPreviousWeek(addDaysToDateString(rowMonday, 7));
+                      }}
+                      className="text-[9px] font-bold text-[var(--text-secondary)] hover:text-[var(--accent)] text-left"
+                      title="Copy this week's runs into the next row"
+                    >
+                      Copy &darr;
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
 
         {/* Quick-Add Templates for Selected Day */}
         <div className="pt-2 border-t border-[var(--border-subtle)] space-y-1.5">
@@ -685,7 +892,7 @@ export function PlanView({
           <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
-              onClick={handleCopyPreviousWeek}
+              onClick={() => handleCopyPreviousWeek()}
               className="h-8 px-2.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[11px] font-semibold flex items-center gap-1"
             >
               <Copy className="h-3 w-3 text-[var(--accent)]" />
@@ -880,6 +1087,40 @@ export function PlanView({
           </div>
         </div>
       </section>
+      </div>
+
+      {/* Right Sticky Column on Desktop: Pace Zones & Week Schedule List */}
+      <div className="space-y-3 lg:sticky lg:top-6">
+        <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3.5 flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <div className="text-xs font-bold flex items-center gap-1.5">
+              <Calculator className="h-3.5 w-3.5 text-[var(--accent)] shrink-0" />
+              <span>Training Pace Zones ({unit === 'km' ? '/km' : '/mi'})</span>
+            </div>
+            {paceProfile ? (
+              <div className="text-[11px] text-[var(--text-secondary)] mt-0.5 truncate tabular-nums">
+                Threshold {formatPace(paceProfile.thresholdSecPerKm, unit)} · Easy{' '}
+                {formatPaceRange(
+                  paceProfile.zones.easy.fastSecPerKm,
+                  paceProfile.zones.easy.slowSecPerKm,
+                  unit
+                )}
+                {' · '}Live-linked to plans
+              </div>
+            ) : (
+              <div className="text-[11px] text-[var(--text-muted)] mt-0.5">
+                Enter a recent race time or threshold pace to auto-fill watch targets
+              </div>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowZonesModal(true)}
+            className="h-8 px-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[11px] font-semibold shrink-0"
+          >
+            {paceProfile ? 'Edit Zones' : 'Set Zones'}
+          </button>
+        </section>
 
       {fitFeedback && (
         <div className="rounded-xl bg-[var(--accent-soft)] border border-[var(--accent)]/40 px-3 py-2 text-xs font-medium flex items-center justify-between gap-2">
@@ -994,6 +1235,15 @@ export function PlanView({
             return (
               <div
                 key={pw.id}
+                draggable={pw.status !== 'completed'}
+                onDragStart={(e) => {
+                  setDragWorkoutId(pw.id);
+                  e.dataTransfer.setData('text/plain', pw.id);
+                }}
+                onDragEnd={() => {
+                  setDragWorkoutId(null);
+                  setDragOverDate(null);
+                }}
                 className={`rounded-2xl border bg-[var(--bg-card)] p-4 space-y-2.5 transition ${
                   isSelectedDay
                     ? 'border-[var(--accent)]'
@@ -1531,6 +1781,8 @@ export function PlanView({
           </p>
         )}
       </section>
+      </div>
+      </div>
 
       {showRunModal && (
         <RunWorkoutModal

@@ -10,6 +10,16 @@ export interface ReleaseNote {
  */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '2.29.0',
+    date: '2026-12-10',
+    title: 'Desktop Training Studio, Phone PWA Handoff & Web Billing',
+    highlights: [
+      'Added a persistent left-sidebar Desktop Training Studio on wide screens with multi-column Train, Run, History, and Progress views—plus a Month Calendar view with HTML5 drag-and-drop rescheduling and right-edge weekly mileage summaries.',
+      'Expanded Progress into a 12-week hybrid analytics dashboard with Planned vs Strava Running Volume, 5-Zone Pace Intensity splits, 12-week Strength Tonnage, 2-column Lift Progression Explorer, and 1-click CSV export.',
+      'Added a local offline SVG QR "Get on Your Phone" PWA install modal and complete Stripe Web Checkout / Customer Portal Edge Functions (`stripe-checkout` + `billing-webhook`, with Early Access remaining free until Stripe secrets are enabled).',
+    ],
+  },
+  {
     version: '2.28.0',
     date: '2026-12-10',
     title: 'Run Tab Upgrade: Race Plans, Weekly Routines & Partner Format',

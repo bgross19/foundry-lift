@@ -1,0 +1,78 @@
+import { getSupabaseClient } from './supabase';
+
+export interface StripeBillingConfig {
+  configured: boolean;
+  foundingCouponConfigured: boolean;
+  hasAnnualSyncPrice: boolean;
+  hasMonthlySyncPrice: boolean;
+}
+
+export const DEFAULT_STRIPE_BILLING_CONFIG: StripeBillingConfig = {
+  configured: false,
+  foundingCouponConfigured: false,
+  hasAnnualSyncPrice: false,
+  hasMonthlySyncPrice: false,
+};
+
+async function invokeStripeCheckout<T>(body: Record<string, unknown>): Promise<T> {
+  const sb = getSupabaseClient();
+  if (!sb) throw new Error('Supabase is not configured');
+
+  const { data: sessionData } = await sb.auth.getSession();
+  const accessToken = sessionData.session?.access_token;
+  if (!accessToken) {
+    throw new Error('Sign in under Settings -> Cloud Sync first so your purchase links to your account.');
+  }
+
+  const { data, error } = await sb.functions.invoke('stripe-checkout', {
+    body,
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+    },
+  });
+
+  if (error) {
+    throw new Error(error.message || 'Stripe checkout request failed');
+  }
+  if (data && typeof data === 'object' && 'error' in data && data.error) {
+    throw new Error(String((data as { error: unknown }).error));
+  }
+  return data as T;
+}
+
+export async function fetchStripeBillingConfig(): Promise<StripeBillingConfig> {
+  try {
+    const res = await invokeStripeCheckout<Partial<StripeBillingConfig>>({
+      action: 'get_config',
+    });
+    return {
+      configured: Boolean(res.configured),
+      foundingCouponConfigured: Boolean(res.foundingCouponConfigured),
+      hasAnnualSyncPrice: Boolean(res.hasAnnualSyncPrice),
+      hasMonthlySyncPrice: Boolean(res.hasMonthlySyncPrice),
+    };
+  } catch {
+    return { ...DEFAULT_STRIPE_BILLING_CONFIG };
+  }
+}
+
+export async function createStripeCheckoutUrl(params: {
+  product: 'app_unlock' | 'sync_pass_annual' | 'sync_pass_monthly';
+  applyFoundingPromo?: boolean;
+  successUrl: string;
+  cancelUrl: string;
+}): Promise<string> {
+  const res = await invokeStripeCheckout<{ url: string }>({
+    action: 'create_checkout',
+    ...params,
+  });
+  return res.url;
+}
+
+export async function createStripePortalUrl(returnUrl: string): Promise<string> {
+  const res = await invokeStripeCheckout<{ url: string }>({
+    action: 'create_portal',
+    returnUrl,
+  });
+  return res.url;
+}

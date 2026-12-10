@@ -114,6 +114,8 @@ interface Props {
   onDisconnectGarmin: () => Promise<void>;
   onToggleLockScreenNotifications: () => Promise<void>;
   onOpenWhatsNew: () => void;
+  onOpenInstallPhone?: () => void;
+  onOpenBilling?: () => void;
   onApplyStartingWeights: (baselines: StartingWeightBaselines | null, units?: Units) => void;
   demoMode?: boolean;
   onEnterDemoMode?: () => void;
@@ -227,6 +229,8 @@ export function SettingsView({
   onDisconnectGarmin,
   onToggleLockScreenNotifications,
   onOpenWhatsNew,
+  onOpenInstallPhone,
+  onOpenBilling,
   onApplyStartingWeights,
   demoMode = false,
   onEnterDemoMode,
@@ -2306,6 +2310,28 @@ export function SettingsView({
                       : `${unlockOffer.display} one-time app unlock (own offline forever) · Optional ${MODEL_2_PRICING.syncPassAnnualDisplay} Cloud & Watch Sync Pass — never required to use Foundry.`;
                   })()}
                 </p>
+                {(onOpenBilling || onOpenInstallPhone) && (
+                  <div className="flex flex-wrap gap-2 pt-2">
+                    {onOpenBilling && (
+                      <button
+                        type="button"
+                        onClick={onOpenBilling}
+                        className="px-3 py-1.5 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] hover:border-[var(--accent)] text-[11px] font-bold"
+                      >
+                        View Plans &amp; Billing
+                      </button>
+                    )}
+                    {onOpenInstallPhone && (
+                      <button
+                        type="button"
+                        onClick={onOpenInstallPhone}
+                        className="px-3 py-1.5 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] hover:border-[var(--accent)] text-[11px] font-bold"
+                      >
+                        Get on Your Phone (QR)
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
           </SettingsCard>
