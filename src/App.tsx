@@ -1,11 +1,11 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
-  Calendar,
   Clock,
   Cloud,
   CloudOff,
   Dumbbell,
+  Footprints,
   History,
   Play,
   RefreshCw,
@@ -1147,6 +1147,40 @@ export function App() {
     if (userId) runSync(userId, false);
   };
 
+  const handleBatchUpdatePlannedWorkouts = (
+    upserts: PlannedWorkout[],
+    deleteIds: string[]
+  ) => {
+    const deleteSet = new Set(deleteIds);
+    for (const delId of deleteIds) {
+      dismissedStravaMatchIdsRef.current.delete(delId);
+    }
+    const map = new Map<string, PlannedWorkout>();
+    for (const pw of plannedWorkouts) {
+      if (!deleteSet.has(pw.id)) {
+        map.set(pw.id, pw);
+      }
+    }
+    for (const up of upserts) {
+      map.set(up.id, up);
+    }
+    const next = Array.from(map.values()).sort((a, b) =>
+      a.scheduledDate.localeCompare(b.scheduledDate)
+    );
+    setPlannedWorkouts(next);
+    if (demoModeRef.current) return;
+    savePlannedWorkouts(next);
+    let q = loadSyncQueue();
+    for (const delId of deleteIds) {
+      q = enqueueSyncOp({ type: 'delete_planned_workout', payload: { plannedId: delId } });
+    }
+    for (const up of upserts) {
+      q = enqueueSyncOp({ type: 'upsert_planned_workout', payload: up });
+    }
+    setPendingSyncCount(q.length);
+    if (userId) runSync(userId, false);
+  };
+
   const handleSavePaceZones = (
     profile: RunningPaceProfile | null,
     runDistanceUnit: RunDistanceUnit
@@ -1422,6 +1456,8 @@ export function App() {
                 garminConnected={garminStatus.connected}
                 onSavePlannedWorkout={handleSavePlannedWorkout}
                 onDeletePlannedWorkout={handleDeletePlannedWorkout}
+                onBatchUpdatePlannedWorkouts={handleBatchUpdatePlannedWorkouts}
+                onUpdateSettings={handleUpdateSettings}
                 onSavePaceZones={handleSavePaceZones}
                 onStartPrescribedLift={(dayKey) => {
                   if (dayKey) setRequestedTrainDayKey(dayKey);
@@ -1620,7 +1656,7 @@ export function App() {
           {(settings.runnerFeaturesEnabled
             ? ([
                 { id: 'train', label: 'Train', icon: Dumbbell },
-                { id: 'plan', label: 'Plan', icon: Calendar },
+                { id: 'plan', label: 'Run', icon: Footprints },
                 { id: 'history', label: 'History', icon: History },
                 { id: 'progress', label: 'Progress', icon: Activity },
                 { id: 'settings', label: 'Settings', icon: SettingsIcon },

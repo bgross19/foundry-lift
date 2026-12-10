@@ -5,6 +5,7 @@ import {
   normalizeSplitId,
 } from '../data/splits';
 import type {
+  ActiveRunPlanState,
   PlannedWorkout,
   PlannedWorkoutSport,
   PlannedWorkoutStatus,
@@ -13,6 +14,7 @@ import type {
   RunPriority,
   RunningPaceProfile,
   RunWorkoutNode,
+  SavedRunWeekRoutine,
 } from '../types/running';
 import type {
   EffortRating,
@@ -64,6 +66,8 @@ export function extractExtendedSettings(s: UserSettings): Record<string, unknown
     coachModeEnabled: Boolean(s.coachModeEnabled),
     runDistanceUnit: s.runDistanceUnit ?? null,
     runningPaceProfile: s.runningPaceProfile ?? null,
+    activeRunPlan: s.activeRunPlan ?? null,
+    savedRunWeekRoutines: s.savedRunWeekRoutines ?? [],
     startingWeights: s.startingWeights ?? null,
     lineupSwipeLeftAction:
       s.lineupSwipeLeftAction ?? DEFAULT_SETTINGS.lineupSwipeLeftAction,
@@ -103,6 +107,8 @@ export function mergeExtendedSettings(
   | 'coachModeEnabled'
   | 'runDistanceUnit'
   | 'runningPaceProfile'
+  | 'activeRunPlan'
+  | 'savedRunWeekRoutines'
   | 'startingWeights'
   | 'lineupSwipeLeftAction'
   | 'lineupSwipeRightAction'
@@ -163,6 +169,13 @@ export function mergeExtendedSettings(
       'runningPaceProfile' in ext
         ? ((ext.runningPaceProfile as RunningPaceProfile | null) ?? null)
         : localSettings.runningPaceProfile ?? null,
+    activeRunPlan:
+      'activeRunPlan' in ext
+        ? ((ext.activeRunPlan as ActiveRunPlanState | null) ?? null)
+        : localSettings.activeRunPlan ?? null,
+    savedRunWeekRoutines: Array.isArray(ext.savedRunWeekRoutines)
+      ? (ext.savedRunWeekRoutines as SavedRunWeekRoutine[])
+      : localSettings.savedRunWeekRoutines ?? [],
     startingWeights:
       'startingWeights' in ext
         ? ((ext.startingWeights as StartingWeightBaselines | null) ?? null)

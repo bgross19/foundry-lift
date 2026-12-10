@@ -1,4 +1,9 @@
-import type { RunDistanceUnit, RunningPaceProfile } from './running';
+import type {
+  ActiveRunPlanState,
+  RunDistanceUnit,
+  RunningPaceProfile,
+  SavedRunWeekRoutine,
+} from './running';
 
 export type EquipmentKey =
   | 'barbell'
@@ -152,6 +157,8 @@ export interface UserSettings {
   coachModeEnabled?: boolean;
   runDistanceUnit?: RunDistanceUnit;
   runningPaceProfile?: RunningPaceProfile | null;
+  activeRunPlan?: ActiveRunPlanState | null;
+  savedRunWeekRoutines?: SavedRunWeekRoutine[];
   startingWeights?: StartingWeightBaselines | null;
   lineupSwipeLeftAction?: LineupSwipeAction;
   lineupSwipeRightAction?: LineupSwipeAction;
