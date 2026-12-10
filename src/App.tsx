@@ -24,7 +24,14 @@ import { TrialLockModal } from './components/TrialLockModal';
 import { WhatsNewModal } from './components/WhatsNewModal';
 import { buildExerciseMap } from './data/exercises';
 import { LATEST_RELEASE, shouldShowWhatsNew } from './data/releases';
-import { DEFAULT_SETTINGS, GYM_PROFILE_PRESETS, SPLITS } from './data/splits';
+import {
+  applyEquipmentMutation,
+  DEFAULT_SETTINGS,
+  getGymProfileEquipment,
+  GYM_PROFILE_PRESETS,
+  resetGymProfileToDefault,
+  SPLITS,
+} from './data/splits';
 import { buildRepeatWorkout } from './engine/generator';
 import { deleteCurrentAccount } from './lib/accountClient';
 import { fetchCoachLinks } from './lib/coachClient';
@@ -117,6 +124,7 @@ import type {
   ExercisePreference,
   GymProfileId,
   MuscleGroup,
+  SavedGymProfileId,
   SplitId,
   StartingWeightBaselines,
   StravaRunSummary,
@@ -627,21 +635,28 @@ export function App() {
     commitSettings({ ...settings, ...patch });
   };
 
-  const handleSelectGymPreset = (preset: Exclude<GymProfileId, 'custom'>) => {
+  const handleSelectGymPreset = (preset: SavedGymProfileId) => {
     commitSettings({
       ...settings,
       activeGymProfile: preset,
-      equipment: { ...GYM_PROFILE_PRESETS[preset].equipment },
+      equipment: getGymProfileEquipment(settings, preset),
     });
   };
 
   const handleToggleEquipment = (key: EquipmentKey) => {
-    const nextEquip = { ...settings.equipment, [key]: !settings.equipment[key] };
-    commitSettings({
-      ...settings,
-      activeGymProfile: 'custom',
-      equipment: nextEquip,
-    });
+    commitSettings(
+      applyEquipmentMutation(settings, { [key]: !settings.equipment[key] })
+    );
+  };
+
+  const handleToggleEquipmentCategory = (keys: EquipmentKey[], enable: boolean) => {
+    const patch: Partial<Record<EquipmentKey, boolean>> = {};
+    for (const k of keys) patch[k] = enable;
+    commitSettings(applyEquipmentMutation(settings, patch));
+  };
+
+  const handleResetGymProfile = (profile: SavedGymProfileId) => {
+    commitSettings(resetGymProfileToDefault(settings, profile));
   };
 
   const handleUpdatePreference = (
@@ -1386,6 +1401,8 @@ export function App() {
                 onUpdateSettings={handleUpdateSettings}
                 onSelectGymPreset={handleSelectGymPreset}
                 onToggleEquipment={handleToggleEquipment}
+                onToggleEquipmentCategory={handleToggleEquipmentCategory}
+                onResetGymProfile={handleResetGymProfile}
                 onSaveCustomExercise={handleSaveCustomExercise}
                 onDeleteCustomExercise={handleDeleteCustomExercise}
                 onTriggerSync={() => userId && runSync(userId, true)}

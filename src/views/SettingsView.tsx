@@ -27,8 +27,11 @@ import { LATEST_RELEASE } from '../data/releases';
 import { COPYRIGHT_NOTICE } from '../data/legal';
 import { getEffectiveRunUnit } from '../engine/runningZones';
 import {
+  countEnabledEquipment,
+  EQUIPMENT_CATEGORIES,
   EQUIPMENT_LABELS,
   GYM_PROFILE_PRESETS,
+  isGymProfileCustomized,
   MUSCLE_LABELS,
   SPLITS,
 } from '../data/splits';
@@ -57,9 +60,9 @@ import type {
   EquipmentKey,
   ExerciseDef,
   ExercisePreference,
-  GymProfileId,
   LineupSwipeAction,
   ProgressStatId,
+  SavedGymProfileId,
   SplitId,
   StartingWeightBaselines,
   StravaStatus,
@@ -88,8 +91,10 @@ interface Props {
   passwordRecoveryMode: boolean;
   onDismissPasswordRecovery: () => void;
   onUpdateSettings: (patch: Partial<UserSettings>) => void;
-  onSelectGymPreset: (preset: Exclude<GymProfileId, 'custom'>) => void;
+  onSelectGymPreset: (preset: SavedGymProfileId) => void;
   onToggleEquipment: (key: EquipmentKey) => void;
+  onToggleEquipmentCategory: (keys: EquipmentKey[], enable: boolean) => void;
+  onResetGymProfile: (profile: SavedGymProfileId) => void;
   onSaveCustomExercise: (exercise: ExerciseDef) => void;
   onDeleteCustomExercise: (exerciseId: string) => void;
   onTriggerSync: () => void;
@@ -127,8 +132,6 @@ const SPLIT_ORDER: SplitId[] = [
   'full_body',
   'custom',
 ];
-
-const EQUIPMENT_ORDER = Object.keys(EQUIPMENT_LABELS) as EquipmentKey[];
 
 function SettingsCard({
   title,
@@ -200,6 +203,8 @@ export function SettingsView({
   onUpdateSettings,
   onSelectGymPreset,
   onToggleEquipment,
+  onToggleEquipmentCategory,
+  onResetGymProfile,
   onSaveCustomExercise,
   onDeleteCustomExercise,
   onTriggerSync,
@@ -233,6 +238,7 @@ export function SettingsView({
     coach: true,
     cloud: true,
   });
+  const [openEquipCategories, setOpenEquipCategories] = useState<Record<string, boolean>>({});
 
   const [authMode, setAuthMode] = useState<'signin' | 'signup' | 'reset'>('signin');
   const [email, setEmail] = useState('');
@@ -985,26 +991,66 @@ export function SettingsView({
               settings.activeGymProfile === 'custom'
                 ? 'Custom'
                 : GYM_PROFILE_PRESETS[settings.activeGymProfile].label
-            } · ${EQUIPMENT_ORDER.filter((k) => settings.equipment[k]).length} items`}
+            } · ${countEnabledEquipment(settings.equipment)} items`}
             isOpen={isSectionOpen('equipment')}
             onToggle={() => toggleSection('equipment')}
           >
             <div className="flex flex-wrap gap-1.5">
-              {(['school', 'commercial', 'home', 'bodyweight'] as const).map((preset) => (
-                <button
-                  key={preset}
-                  type="button"
-                  onClick={() => onSelectGymPreset(preset)}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold border transition ${
-                    settings.activeGymProfile === preset
-                      ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
-                      : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
-                  }`}
-                >
-                  <GymProfileIcon profile={preset} className="h-3.5 w-3.5 shrink-0" />
-                  {GYM_PROFILE_PRESETS[preset].label}
-                </button>
-              ))}
+              {(['school', 'commercial', 'home', 'bodyweight'] as const).map((preset) => {
+                const customized = isGymProfileCustomized(settings, preset);
+                const active = settings.activeGymProfile === preset;
+                return (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => onSelectGymPreset(preset)}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold border transition ${
+                      active
+                        ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
+                        : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
+                    }`}
+                  >
+                    <GymProfileIcon profile={preset} className="h-3.5 w-3.5 shrink-0" />
+                    <span>{GYM_PROFILE_PRESETS[preset].label}</span>
+                    {customized && (
+                      <span
+                        className="h-1.5 w-1.5 rounded-full bg-[var(--emerald)] shrink-0"
+                        title="Saved with custom equipment"
+                      />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex items-center justify-between gap-2 rounded-xl bg-[var(--bg-surface)]/70 border border-[var(--border-subtle)] px-3 py-2 text-[11px]">
+              {settings.activeGymProfile !== 'custom' ? (
+                <>
+                  <span className="text-[var(--text-secondary)]">
+                    <span className="font-bold text-[var(--text-primary)]">
+                      {GYM_PROFILE_PRESETS[settings.activeGymProfile].label}:
+                    </span>{' '}
+                    {isGymProfileCustomized(settings, settings.activeGymProfile)
+                      ? 'Customized · Auto-saved'
+                      : 'Default preset · Changes save automatically'}
+                  </span>
+                  {isGymProfileCustomized(settings, settings.activeGymProfile) && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onResetGymProfile(settings.activeGymProfile as SavedGymProfileId)
+                      }
+                      className="text-[11px] font-bold text-[var(--accent)] shrink-0 hover:underline"
+                    >
+                      Reset Default
+                    </button>
+                  )}
+                </>
+              ) : (
+                <span className="text-[var(--text-secondary)]">
+                  Custom setup · Pick a gym profile above to save presets per gym
+                </span>
+              )}
             </div>
 
             <label className="flex items-center justify-between gap-3 rounded-xl bg-[var(--bg-surface)] p-3 text-xs">
@@ -1030,22 +1076,71 @@ export function SettingsView({
               />
             </label>
 
-            <div className="divide-y divide-[var(--border-subtle)]">
-              {EQUIPMENT_ORDER.map((eqKey) => {
-                const enabled = settings.equipment[eqKey];
+            <div className="space-y-2">
+              {EQUIPMENT_CATEGORIES.map((cat) => {
+                const isOpen = Boolean(openEquipCategories[cat.id]);
+                const enabledCount = cat.keys.filter((k) => Boolean(settings.equipment[k])).length;
+                const allEnabled = enabledCount === cat.keys.length;
                 return (
-                  <label
-                    key={eqKey}
-                    className="flex items-center justify-between py-2.5 text-xs cursor-pointer"
+                  <div
+                    key={cat.id}
+                    className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/40 overflow-hidden"
                   >
-                    <span className="font-medium">{EQUIPMENT_LABELS[eqKey]}</span>
-                    <input
-                      type="checkbox"
-                      checked={enabled}
-                      onChange={() => onToggleEquipment(eqKey)}
-                      className="h-4 w-4 accent-[var(--accent)]"
-                    />
-                  </label>
+                    <div className="flex items-center justify-between gap-2 px-3 py-2.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setOpenEquipCategories((prev) => ({
+                            ...prev,
+                            [cat.id]: !prev[cat.id],
+                          }))
+                        }
+                        aria-expanded={isOpen}
+                        className="flex-1 flex items-center justify-between gap-2 text-left min-w-0"
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="text-xs font-bold truncate">{cat.label}</span>
+                          <span className="px-1.5 py-0.5 rounded-full bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[10px] font-bold text-[var(--text-secondary)] tabular-nums shrink-0">
+                            {enabledCount}/{cat.keys.length}
+                          </span>
+                        </div>
+                        {isOpen ? (
+                          <ChevronUp className="h-4 w-4 text-[var(--text-muted)] shrink-0" />
+                        ) : (
+                          <ChevronDown className="h-4 w-4 text-[var(--text-muted)] shrink-0" />
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onToggleEquipmentCategory(cat.keys, !allEnabled)}
+                        className="px-2 py-1 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[10px] font-bold text-[var(--text-secondary)] hover:border-[var(--accent)] shrink-0"
+                      >
+                        {allEnabled ? 'None' : 'All'}
+                      </button>
+                    </div>
+
+                    {isOpen && (
+                      <div className="divide-y divide-[var(--border-subtle)] border-t border-[var(--border-subtle)] bg-[var(--bg-card)]/60 px-3">
+                        {cat.keys.map((eqKey) => {
+                          const enabled = Boolean(settings.equipment[eqKey]);
+                          return (
+                            <label
+                              key={eqKey}
+                              className="flex items-center justify-between py-2.5 text-xs cursor-pointer"
+                            >
+                              <span className="font-medium">{EQUIPMENT_LABELS[eqKey]}</span>
+                              <input
+                                type="checkbox"
+                                checked={enabled}
+                                onChange={() => onToggleEquipment(eqKey)}
+                                className="h-4 w-4 accent-[var(--accent)]"
+                              />
+                            </label>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
                 );
               })}
             </div>

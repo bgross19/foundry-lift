@@ -10,6 +10,15 @@ export interface ReleaseNote {
  */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '2.25.0',
+    date: '2026-12-09',
+    title: 'Granular Gym Equipment & Saved Gym Profiles',
+    highlights: [
+      'Split generic Machines into 12 specific machine options (Leg Press, Hack Squat, Leg Extension, Leg Curl, Chest Press, Pec Deck, Lat Pulldown, Row Machine, and more) inside 4 collapsible Settings category dropdowns with 1-tap All/None toggles.',
+      'Your Home Gym, Commercial Gym, School Gym, and Body Weight Workout profiles now automatically save and sync your custom equipment tweaks per gym, with a 1-tap Reset Default option anytime.',
+    ],
+  },
+  {
     version: '2.24.1',
     date: '2026-12-09',
     title: 'Display Synced Strava Runs in Plan View',

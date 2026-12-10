@@ -1,4 +1,9 @@
-import { DEFAULT_SETTINGS, normalizeSplitId } from '../data/splits';
+import {
+  DEFAULT_SETTINGS,
+  normalizeEquipmentMap,
+  normalizeGymProfileEquipmentMap,
+  normalizeSplitId,
+} from '../data/splits';
 import type { IntervalsStatus, PlannedWorkout } from '../types/running';
 import type {
   ExerciseDef,
@@ -73,15 +78,14 @@ export function loadSettings(): UserSettings {
     typeof stored.runnerFeaturesEnabled === 'boolean'
       ? stored.runnerFeaturesEnabled
       : activeSplit === 'runner' || stored.trainingModifier === 'pre_long_run';
+  const gymProfileEquipment = normalizeGymProfileEquipmentMap(stored.gymProfileEquipment);
   return {
     ...DEFAULT_SETTINGS,
     ...stored,
     activeSplit,
     runnerFeaturesEnabled,
-    equipment: {
-      ...DEFAULT_SETTINGS.equipment,
-      ...(stored.equipment ?? {}),
-    },
+    equipment: normalizeEquipmentMap(stored.equipment, DEFAULT_SETTINGS.equipment),
+    ...(gymProfileEquipment ? { gymProfileEquipment } : {}),
   };
 }
 

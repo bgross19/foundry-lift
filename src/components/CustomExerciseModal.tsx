@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
-import { EQUIPMENT_LABELS, MUSCLE_LABELS } from '../data/splits';
+import { EQUIPMENT_CATEGORIES, EQUIPMENT_LABELS, MUSCLE_LABELS } from '../data/splits';
 import type {
   EquipmentKey,
   ExerciseCategory,
@@ -18,7 +18,6 @@ interface Props {
 }
 
 const MUSCLES = Object.keys(MUSCLE_LABELS) as MuscleGroup[];
-const EQUIPMENT_KEYS = Object.keys(EQUIPMENT_LABELS) as EquipmentKey[];
 
 const PATTERN_BY_MUSCLE: Record<MuscleGroup, MovementPattern> = {
   quads: 'squat',
@@ -225,24 +224,33 @@ export function CustomExerciseModal({
             </div>
           </div>
 
-          <div className="space-y-1.5">
+          <div className="space-y-2">
             <span className="text-xs font-medium text-[var(--text-secondary)] block">
               Required Equipment
             </span>
-            <div className="flex flex-wrap gap-1.5">
-              {EQUIPMENT_KEYS.map((eq) => (
-                <button
-                  key={eq}
-                  type="button"
-                  onClick={() => toggleEquipment(eq)}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-medium transition ${
-                    requiredEquipment.includes(eq)
-                      ? 'bg-[var(--blue)] text-white'
-                      : 'bg-[var(--bg-surface)] text-[var(--text-secondary)]'
-                  }`}
-                >
-                  {EQUIPMENT_LABELS[eq]}
-                </button>
+            <div className="space-y-2">
+              {EQUIPMENT_CATEGORIES.map((cat) => (
+                <div key={cat.id} className="space-y-1">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                    {cat.label}
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {cat.keys.map((eq) => (
+                      <button
+                        key={eq}
+                        type="button"
+                        onClick={() => toggleEquipment(eq)}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-medium transition ${
+                          requiredEquipment.includes(eq)
+                            ? 'bg-[var(--blue)] text-white'
+                            : 'bg-[var(--bg-surface)] text-[var(--text-secondary)]'
+                        }`}
+                      >
+                        {EQUIPMENT_LABELS[eq]}
+                      </button>
+                    ))}
+                  </div>
+                </div>
               ))}
             </div>
           </div>
