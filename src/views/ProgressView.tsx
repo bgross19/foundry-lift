@@ -1,5 +1,16 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Award, BarChart3, Flame, HelpCircle, Search, SlidersHorizontal, TrendingUp } from 'lucide-react';
+import {
+  Activity,
+  Award,
+  BarChart3,
+  Download,
+  Dumbbell,
+  Flame,
+  HelpCircle,
+  Search,
+  SlidersHorizontal,
+  TrendingUp,
+} from 'lucide-react';
 import { buildExerciseMap, getAllExercises } from '../data/exercises';
 import { MUSCLE_LABELS } from '../data/splits';
 import {
@@ -7,9 +18,20 @@ import {
   computeConsistencyStats,
 } from '../engine/freshness';
 import { formatWeightDisplay, getExerciseHistory } from '../engine/progression';
+import {
+  buildHybridBlockSummaryCsv,
+  compute12WeekRunningTrend,
+  compute12WeekStrengthTrend,
+  computeRunningZoneDistribution,
+} from '../engine/progressAnalytics';
 import { formatDistanceMeters, getEffectiveRunUnit } from '../engine/runningZones';
 import { computeRunningLegFatigue } from '../engine/strava';
-import { formatDateShort, formatRelativeTime, formatVolume } from '../lib/format';
+import {
+  downloadFile,
+  formatDateShort,
+  formatRelativeTime,
+  formatVolume,
+} from '../lib/format';
 import {
   computeProgressMetrics,
   PROGRESS_STAT_META,
@@ -284,6 +306,61 @@ export function ProgressView({
     }));
   }, [activeDetail, metric]);
 
+  const runningTrend = useMemo(
+    () =>
+      compute12WeekRunningTrend({
+        plannedWorkouts,
+        stravaRuns,
+        paceProfile: settings.runningPaceProfile ?? null,
+      }),
+    [plannedWorkouts, stravaRuns, settings.runningPaceProfile]
+  );
+
+  const strengthTrend = useMemo(
+    () => compute12WeekStrengthTrend({ workouts }),
+    [workouts]
+  );
+
+  const zoneDistribution = useMemo(
+    () =>
+      computeRunningZoneDistribution({
+        plannedWorkouts,
+        paceProfile: settings.runningPaceProfile ?? null,
+        days: 28,
+      }),
+    [plannedWorkouts, settings.runningPaceProfile]
+  );
+
+  const maxRunTrendMeters = useMemo(
+    () =>
+      Math.max(
+        1,
+        ...runningTrend.map((pt) =>
+          Math.max(pt.plannedMeters, pt.actualMeters, pt.rolling4WkMeters)
+        )
+      ),
+    [runningTrend]
+  );
+
+  const maxStrengthTonnage = useMemo(
+    () => Math.max(1, ...strengthTrend.map((pt) => pt.tonnage)),
+    [strengthTrend]
+  );
+
+  const handleExport12WeekReport = () => {
+    const csv = buildHybridBlockSummaryCsv({
+      runningTrend,
+      strengthTrend,
+      unit: runUnit,
+      weightUnits: units,
+    });
+    downloadFile(
+      `foundry-12wk-report-${new Date().toISOString().slice(0, 10)}.csv`,
+      csv,
+      'text/csv'
+    );
+  };
+
   return (
     <div className="space-y-5 pb-28">
       <div className="flex items-start justify-between gap-2">
@@ -293,18 +370,29 @@ export function ProgressView({
             16-week consistency, muscle recovery heat map & lift progression
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => setShowStatPicker((prev) => !prev)}
-          className={`h-8 px-2.5 rounded-xl border text-xs font-semibold flex items-center gap-1 shrink-0 ${
-            showStatPicker
-              ? 'bg-[var(--accent-soft)] border-[var(--accent)]/40 text-[var(--accent)]'
-              : 'bg-[var(--bg-card)] border-[var(--border-subtle)] text-[var(--text-secondary)]'
-          }`}
-        >
-          <SlidersHorizontal className="h-3.5 w-3.5" />
-          Cards
-        </button>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={handleExport12WeekReport}
+            className="h-8 px-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] text-xs font-semibold text-[var(--text-secondary)] flex items-center gap-1"
+            title="Download 12-week strength & running CSV report"
+          >
+            <Download className="h-3.5 w-3.5 text-[var(--emerald)]" />
+            <span className="hidden sm:inline">12-Wk CSV</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowStatPicker((prev) => !prev)}
+            className={`h-8 px-2.5 rounded-xl border text-xs font-semibold flex items-center gap-1 ${
+              showStatPicker
+                ? 'bg-[var(--accent-soft)] border-[var(--accent)]/40 text-[var(--accent)]'
+                : 'bg-[var(--bg-card)] border-[var(--border-subtle)] text-[var(--text-secondary)]'
+            }`}
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5" />
+            Cards
+          </button>
+        </div>
       </div>
 
       {showStatPicker && (
@@ -468,7 +556,8 @@ export function ProgressView({
         </div>
       )}
 
-      {/* Consistency Heatmap */}
+      {/* Consistency Heatmap + Muscle Heat Map Side-by-Side on Desktop */}
+      <div className="space-y-5 lg:space-y-0 lg:grid lg:grid-cols-2 lg:gap-5 lg:items-start">
       <ConsistencyHeatmap
         stats={consistency}
         defaultWeeks={settings.defaultConsistencyWeeks ?? 8}
@@ -556,6 +645,181 @@ export function ProgressView({
           })}
         </div>
       </section>
+      </div>
+
+      {/* 12-Week Hybrid Running & Strength Trends */}
+      <div
+        className={`space-y-5 lg:space-y-0 lg:grid ${
+          settings.runnerFeaturesEnabled ? 'lg:grid-cols-2' : 'lg:grid-cols-1'
+        } lg:gap-5 lg:items-start`}
+      >
+        {settings.runnerFeaturesEnabled && (
+          <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-sm font-bold flex items-center gap-1.5">
+                <Activity className="h-4 w-4 text-[var(--blue)]" />
+                12-Week Running Volume ({runUnit})
+              </h3>
+              <span className="text-[10px] text-[var(--text-muted)]">
+                Planned · Actual · 4-Wk Avg
+              </span>
+            </div>
+
+            <div className="rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)] p-3">
+              <svg viewBox="0 0 360 130" className="w-full h-36 overflow-visible">
+                {runningTrend.map((pt, idx) => {
+                  const slotW = 340 / 12;
+                  const xBase = 10 + idx * slotW;
+                  const plannedH = Math.round((pt.plannedMeters / maxRunTrendMeters) * 92);
+                  const actualH = Math.round((pt.actualMeters / maxRunTrendMeters) * 92);
+                  return (
+                    <g key={pt.weekStart}>
+                      {plannedH > 0 && (
+                        <rect
+                          x={xBase + 2}
+                          y={104 - plannedH}
+                          width={10}
+                          height={plannedH}
+                          rx="2"
+                          fill="var(--accent)"
+                          opacity="0.4"
+                        />
+                      )}
+                      {actualH > 0 && (
+                        <rect
+                          x={xBase + 13}
+                          y={104 - actualH}
+                          width={10}
+                          height={actualH}
+                          rx="2"
+                          fill="var(--blue)"
+                        />
+                      )}
+                      {idx % 2 === 0 && (
+                        <text
+                          x={xBase + 12}
+                          y={120}
+                          textAnchor="middle"
+                          fontSize="8"
+                          fill="var(--text-muted)"
+                        >
+                          {pt.label}
+                        </text>
+                      )}
+                    </g>
+                  );
+                })}
+                <polyline
+                  fill="none"
+                  stroke="var(--emerald)"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  points={runningTrend
+                    .map((pt, idx) => {
+                      const slotW = 340 / 12;
+                      const x = 10 + idx * slotW + 12;
+                      const y = 104 - (pt.rolling4WkMeters / maxRunTrendMeters) * 92;
+                      return `${x},${y}`;
+                    })
+                    .join(' ')}
+                />
+              </svg>
+            </div>
+
+            {zoneDistribution.totalMeters > 0 && (
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="font-semibold text-[var(--text-secondary)]">
+                    Pace Zone Intensity Split (±28d)
+                  </span>
+                  <span className="text-[var(--text-muted)] tabular-nums">
+                    {formatDistanceMeters(zoneDistribution.totalMeters, runUnit)}
+                  </span>
+                </div>
+                <div className="h-2.5 rounded-full bg-[var(--bg-surface)] overflow-hidden flex">
+                  {zoneDistribution.zones
+                    .filter((z) => z.pct > 0)
+                    .map((z) => {
+                      const bg =
+                        z.zone === 'easy'
+                          ? 'bg-[var(--emerald)]'
+                          : z.zone === 'marathon'
+                          ? 'bg-[var(--blue)]'
+                          : z.zone === 'threshold'
+                          ? 'bg-[var(--amber)]'
+                          : z.zone === 'interval'
+                          ? 'bg-[var(--accent)]'
+                          : 'bg-purple-500';
+                      return (
+                        <div
+                          key={z.zone}
+                          className={bg}
+                          style={{ width: `${z.pct}%` }}
+                          title={`${z.label}: ${z.pct}%`}
+                        />
+                      );
+                    })}
+                </div>
+                <div className="flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-[var(--text-secondary)]">
+                  {zoneDistribution.zones
+                    .filter((z) => z.pct > 0)
+                    .map((z) => (
+                      <span key={z.zone} className="tabular-nums">
+                        <strong>{z.label}</strong> {z.pct}%
+                      </span>
+                    ))}
+                </div>
+              </div>
+            )}
+          </section>
+        )}
+
+        <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-sm font-bold flex items-center gap-1.5">
+              <Dumbbell className="h-4 w-4 text-[var(--accent)]" />
+              12-Week Strength Tonnage ({units})
+            </h3>
+            <span className="text-[10px] text-[var(--text-muted)] tabular-nums">
+              {strengthTrend.reduce((sum, pt) => sum + pt.workingSets, 0)} sets ·{' '}
+              {strengthTrend.reduce((sum, pt) => sum + pt.sessions, 0)} sessions
+            </span>
+          </div>
+          <div className="rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)] p-3">
+            <svg viewBox="0 0 360 130" className="w-full h-36 overflow-visible">
+              {strengthTrend.map((pt, idx) => {
+                const slotW = 340 / 12;
+                const xBase = 10 + idx * slotW;
+                const barH = Math.round((pt.tonnage / maxStrengthTonnage) * 92);
+                return (
+                  <g key={pt.weekStart}>
+                    <rect
+                      x={xBase + 5}
+                      y={barH > 0 ? 104 - barH : 101}
+                      width={18}
+                      height={barH > 0 ? barH : 3}
+                      rx="3"
+                      fill="var(--accent)"
+                      opacity={barH > 0 ? '0.85' : '0.2'}
+                    />
+                    {idx % 2 === 0 && (
+                      <text
+                        x={xBase + 14}
+                        y={120}
+                        textAnchor="middle"
+                        fontSize="8"
+                        fill="var(--text-muted)"
+                      >
+                        {pt.label}
+                      </text>
+                    )}
+                  </g>
+                );
+              })}
+            </svg>
+          </div>
+        </section>
+      </div>
 
       {/* Lift Progression Charts */}
       <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 space-y-3">
@@ -594,39 +858,44 @@ export function ProgressView({
             Complete a workout to unlock per-lift progression charts and PR tracking.
           </div>
         ) : (
-          <>
-            <div className="relative">
-              <Search className="h-4 w-4 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Filter logged lifts..."
-                className="w-full h-10 pl-9 pr-3 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)] text-xs focus:outline-none focus:border-[var(--accent)]"
-              />
-            </div>
+          <div className="space-y-3 lg:space-y-0 lg:grid lg:grid-cols-[260px_minmax(0,1fr)] lg:gap-4 lg:items-start">
+            <div className="space-y-2.5">
+              <div className="relative">
+                <Search className="h-4 w-4 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="Filter logged lifts..."
+                  className="w-full h-10 pl-9 pr-3 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)] text-xs focus:outline-none focus:border-[var(--accent)]"
+                />
+              </div>
 
-            <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-1">
-              {loggedExercises.map((item) => {
-                const active = item.ex.id === activeDetail?.ex.id;
-                return (
-                  <button
-                    key={item.ex.id}
-                    onClick={() => setSelectedExId(item.ex.id)}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-medium shrink-0 border transition ${
-                      active
-                        ? 'bg-[var(--accent)] border-[var(--accent)] text-white'
-                        : 'bg-[var(--bg-surface)] border-transparent text-[var(--text-secondary)]'
-                    }`}
-                  >
-                    {item.ex.name}
-                  </button>
-                );
-              })}
+              <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-1 lg:flex-col lg:max-h-72 lg:overflow-y-auto lg:pr-1">
+                {loggedExercises.map((item) => {
+                  const active = item.ex.id === activeDetail?.ex.id;
+                  return (
+                    <button
+                      key={item.ex.id}
+                      onClick={() => setSelectedExId(item.ex.id)}
+                      className={`px-3 py-1.5 rounded-xl text-xs font-medium shrink-0 border transition lg:text-left lg:flex lg:items-center lg:justify-between ${
+                        active
+                          ? 'bg-[var(--accent)] border-[var(--accent)] text-white'
+                          : 'bg-[var(--bg-surface)] border-transparent text-[var(--text-secondary)]'
+                      }`}
+                    >
+                      <span className="truncate">{item.ex.name}</span>
+                      <span className="hidden lg:inline text-[10px] opacity-80 tabular-nums">
+                        {item.history.length}x
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
             {activeDetail && (
-              <div className="space-y-3 pt-1">
+              <div className="space-y-3 pt-1 lg:pt-0">
                 <div className="flex items-center justify-between gap-2">
                   <div>
                     <div className="font-bold text-sm">
@@ -682,7 +951,7 @@ export function ProgressView({
                 </div>
               </div>
             )}
-          </>
+          </div>
         )}
       </section>
     </div>

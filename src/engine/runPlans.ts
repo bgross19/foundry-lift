@@ -678,6 +678,44 @@ export function computeBlockMileageSeries(params: {
 }
 
 /**
+ * Builds Monday-Sunday date rows covering the full calendar month containing `anchorDateStr`.
+ */
+export function getMonthCalendarWeeks(anchorDateStr: string): {
+  monthLabel: string;
+  monthKey: string;
+  weeks: string[][];
+} {
+  const anchorDt = parseLocalDateNoon(anchorDateStr);
+  const year = anchorDt.getFullYear();
+  const monthIdx = anchorDt.getMonth();
+  const monthKey = `${year}-${String(monthIdx + 1).padStart(2, '0')}`;
+  const monthLabel = anchorDt.toLocaleDateString('en-US', {
+    month: 'long',
+    year: 'numeric',
+  });
+
+  const firstOfMonth = `${monthKey}-01`;
+  const lastDayNum = new Date(year, monthIdx + 1, 0).getDate();
+  const lastOfMonth = `${monthKey}-${String(lastDayNum).padStart(2, '0')}`;
+
+  const gridStartMonday = getWeekStartDateString(firstOfMonth);
+  const gridEndMonday = getWeekStartDateString(lastOfMonth);
+
+  const weeks: string[][] = [];
+  let cursor = gridStartMonday;
+  while (cursor <= gridEndMonday && weeks.length < 6) {
+    const row: string[] = [];
+    for (let d = 0; d < 7; d++) {
+      row.push(addDaysToDateString(cursor, d));
+    }
+    weeks.push(row);
+    cursor = addDaysToDateString(cursor, 7);
+  }
+
+  return { monthLabel, monthKey, weeks };
+}
+
+/**
  * Validates and normalizes an external `foundry-plan/v1` partner JSON payload.
  */
 export function parseAndValidateFoundryPlanJson(

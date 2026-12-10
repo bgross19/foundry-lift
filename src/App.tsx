@@ -4,17 +4,24 @@ import {
   Clock,
   Cloud,
   CloudOff,
+  CreditCard,
   Dumbbell,
+  Flag,
   Footprints,
   History,
+  Moon,
   Play,
   RefreshCw,
   Settings as SettingsIcon,
+  Smartphone,
   Sparkles,
+  Sun,
   Users,
   X,
 } from 'lucide-react';
 import { ActiveWorkout } from './components/ActiveWorkout';
+import { BillingModal } from './components/BillingModal';
+import { InstallPhoneModal } from './components/InstallPhoneModal';
 import {
   OnboardingModal,
   type OnboardingCompletionMode,
@@ -33,9 +40,22 @@ import {
   SPLITS,
 } from './data/splits';
 import { buildRepeatWorkout } from './engine/generator';
+import { getActivePlanProgress } from './engine/runPlans';
 import { deleteCurrentAccount } from './lib/accountClient';
+import {
+  DEFAULT_STRIPE_BILLING_CONFIG,
+  fetchStripeBillingConfig,
+  type StripeBillingConfig,
+} from './lib/billingClient';
 import { fetchCoachLinks } from './lib/coachClient';
 import { buildInvestorDemoDataset, type DemoCoachData } from './lib/demoData';
+import {
+  DEFAULT_ENTITLEMENTS,
+  fetchUserEntitlements,
+  loadCachedEntitlements,
+  resolveEntitlementAccess,
+  type UserEntitlements,
+} from './lib/entitlements';
 import { COACHING_FEATURES_ENABLED } from './lib/featureFlags';
 import {
   buildGarminRedirectUri,
@@ -242,6 +262,18 @@ export function App() {
   );
   const [trialNowMs, setTrialNowMs] = useState(() => Date.now());
   const [showTrialAuthModal, setShowTrialAuthModal] = useState(false);
+  const [showInstallPhoneModal, setShowInstallPhoneModal] = useState(false);
+  const [showBillingModal, setShowBillingModal] = useState(false);
+  const [entitlements, setEntitlements] = useState<UserEntitlements>({
+    ...DEFAULT_ENTITLEMENTS,
+  });
+  const [billingConfig, setBillingConfig] = useState<StripeBillingConfig>({
+    ...DEFAULT_STRIPE_BILLING_CONFIG,
+  });
+  const [deferredInstallPrompt, setDeferredInstallPrompt] = useState<{
+    prompt: () => Promise<void>;
+    userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
+  } | null>(null);
   const realSnapshotRef = useRef<{
     settings: UserSettings;
     workouts: Workout[];
@@ -282,6 +314,8 @@ export function App() {
       connectedAt: null,
     });
     setGarminStatus({ ...DEFAULT_GARMIN_STATUS });
+    setEntitlements({ ...DEFAULT_ENTITLEMENTS });
+    setBillingConfig({ ...DEFAULT_STRIPE_BILLING_CONFIG });
     setPendingSyncCount(0);
     setLastSyncedAt(null);
   }, []);
@@ -297,6 +331,51 @@ export function App() {
       setUpdateDismissed(false);
     });
   }, []);
+
+  useEffect(() => {
+    const onBeforeInstall = (e: Event) => {
+      e.preventDefault();
+      setDeferredInstallPrompt(
+        e as unknown as {
+          prompt: () => Promise<void>;
+          userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
+        }
+      );
+    };
+    window.addEventListener('beforeinstallprompt', onBeforeInstall);
+    return () => window.removeEventListener('beforeinstallprompt', onBeforeInstall);
+  }, []);
+
+  useEffect(() => {
+    if (!userId) {
+      setEntitlements({ ...DEFAULT_ENTITLEMENTS });
+      return;
+    }
+    const cached = loadCachedEntitlements(userId);
+    if (cached) setEntitlements(cached);
+    void fetchUserEntitlements(userId).then(setEntitlements);
+    void fetchStripeBillingConfig().then(setBillingConfig);
+  }, [userId]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const billingStatus = params.get('billing');
+    if (!billingStatus) return;
+    params.delete('billing');
+    const cleanSearch = params.toString();
+    window.history.replaceState(
+      {},
+      '',
+      `${window.location.pathname}${cleanSearch ? `?${cleanSearch}` : ''}${window.location.hash}`
+    );
+    if (billingStatus === 'success') {
+      if (userId) void fetchUserEntitlements(userId).then(setEntitlements);
+      setStravaMessage('Payment confirmed! Your Foundry account has been updated.');
+    } else if (billingStatus === 'cancel') {
+      setStravaMessage('Checkout canceled — your account remains unchanged.');
+    }
+  }, [userId]);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', settings.theme);
@@ -578,6 +657,23 @@ export function App() {
     trialStartedAt,
     nowMs: trialNowMs,
   });
+
+  const entitlementAccess = resolveEntitlementAccess({
+    entitlements,
+    trialStatus,
+  });
+
+  const handleTriggerNativeInstall = async (): Promise<boolean> => {
+    if (!deferredInstallPrompt) return false;
+    try {
+      await deferredInstallPrompt.prompt();
+      const choice = await deferredInstallPrompt.userChoice;
+      setDeferredInstallPrompt(null);
+      return choice.outcome === 'accepted';
+    } catch {
+      return false;
+    }
+  };
 
   // Handle Strava and Garmin OAuth callbacks via web URL or native deep link
   const processExternalOAuthParams = useCallback((params: URLSearchParams, cleanBrowserHistory: boolean) => {
@@ -1257,9 +1353,174 @@ export function App() {
     );
   }
 
+  const desktopNavItems = settings.runnerFeaturesEnabled
+    ? ([
+        { id: 'train', label: 'Train', icon: Dumbbell },
+        { id: 'plan', label: 'Run', icon: Footprints },
+        { id: 'history', label: 'History', icon: History },
+        { id: 'progress', label: 'Progress', icon: Activity },
+        { id: 'settings', label: 'Settings', icon: SettingsIcon },
+      ] as const)
+    : ([
+        { id: 'train', label: 'Train', icon: Dumbbell },
+        { id: 'history', label: 'History', icon: History },
+        { id: 'progress', label: 'Progress', icon: Activity },
+        { id: 'settings', label: 'Settings', icon: SettingsIcon },
+      ] as const);
+
+  const activeRaceProgress =
+    settings.runnerFeaturesEnabled && settings.activeRunPlan
+      ? getActivePlanProgress(settings.activeRunPlan)
+      : null;
+
   return (
-    <div className="min-h-screen flex flex-col">
-      <header className="sticky top-0 z-30 border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)]/92 backdrop-blur-md safe-top">
+    <div className="min-h-screen flex flex-col lg:pl-60">
+      {/* Desktop Left Sidebar */}
+      <aside className="hidden lg:flex lg:flex-col lg:w-60 lg:fixed lg:inset-y-0 lg:left-0 z-30 border-r border-[var(--border-subtle)] bg-[var(--bg-card)]/95 backdrop-blur-md p-4 justify-between">
+        <div className="space-y-5">
+          <div className="flex items-center gap-2.5 px-1">
+            <div className="h-9 w-9 rounded-xl bg-[var(--accent)] flex items-center justify-center text-white shadow-sm shrink-0">
+              <Dumbbell className="h-5 w-5" />
+            </div>
+            <div className="min-w-0">
+              <div className="font-extrabold tracking-tight text-base leading-none">
+                Foundry
+              </div>
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)] mt-1">
+                Desktop Studio
+              </div>
+            </div>
+          </div>
+
+          <nav className="space-y-1" aria-label="Desktop Navigation">
+            {desktopNavItems.map((item) => {
+              const Icon = item.icon;
+              const active = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setTab(item.id)}
+                  className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-semibold transition ${
+                    active
+                      ? 'bg-[var(--accent-soft)] text-[var(--accent)] font-bold'
+                      : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  <Icon className="h-4 w-4 shrink-0" />
+                  <span>{item.label}</span>
+                </button>
+              );
+            })}
+          </nav>
+
+          {activeRaceProgress && settings.activeRunPlan && (
+            <button
+              type="button"
+              onClick={() => setTab('plan')}
+              className="w-full text-left rounded-xl border border-[var(--accent)]/35 bg-[var(--accent-soft)] p-3 space-y-1 hover:border-[var(--accent)] transition"
+            >
+              <div className="flex items-center justify-between gap-1 text-[10px] font-bold uppercase text-[var(--accent)]">
+                <span className="flex items-center gap-1">
+                  <Flag className="h-3 w-3" />
+                  Active Block
+                </span>
+                <span>
+                  {activeRaceProgress.daysUntilRace >= 0
+                    ? `${activeRaceProgress.daysUntilRace}d`
+                    : 'Done'}
+                </span>
+              </div>
+              <div className="text-xs font-bold truncate text-[var(--text-primary)]">
+                {settings.activeRunPlan.raceName}
+              </div>
+              <div className="text-[10px] text-[var(--text-secondary)] truncate">
+                Wk {activeRaceProgress.currentWeek}/{activeRaceProgress.totalWeeks} ·{' '}
+                {activeRaceProgress.phase}
+              </div>
+            </button>
+          )}
+        </div>
+
+        <div className="space-y-2 pt-4 border-t border-[var(--border-subtle)] text-xs">
+          <button
+            type="button"
+            onClick={() => setShowInstallPhoneModal(true)}
+            className="w-full h-9 px-3 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-[var(--accent)] font-semibold flex items-center gap-2 text-[var(--text-primary)]"
+          >
+            <Smartphone className="h-3.5 w-3.5 text-[var(--accent)] shrink-0" />
+            <span>Get on Your Phone</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowBillingModal(true)}
+            className="w-full h-9 px-3 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-[var(--accent)] font-semibold flex items-center justify-between gap-2 text-[var(--text-primary)]"
+          >
+            <span className="flex items-center gap-2">
+              <CreditCard className="h-3.5 w-3.5 text-[var(--blue)] shrink-0" />
+              <span>Plans &amp; Billing</span>
+            </span>
+            <span className="text-[10px] font-bold text-[var(--emerald)]">
+              {entitlements.appUnlocked
+                ? 'Unlocked'
+                : !entitlementAccess.billingEnforced
+                ? 'Free Beta'
+                : '$19.99'}
+            </span>
+          </button>
+
+          <div className="flex items-center gap-1.5 pt-1">
+            <button
+              type="button"
+              onClick={() =>
+                demoMode
+                  ? setTab('settings')
+                  : userId
+                  ? runSync(userId, true)
+                  : setTab('settings')
+              }
+              className="flex-1 h-8 px-2.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[11px] font-medium text-[var(--text-secondary)] flex items-center gap-1.5 truncate"
+            >
+              {syncStatus === 'synced' ? (
+                <>
+                  <Cloud className="h-3.5 w-3.5 text-[var(--emerald)] shrink-0" />
+                  <span className="truncate">Synced</span>
+                </>
+              ) : syncStatus === 'syncing' ? (
+                <>
+                  <Cloud className="h-3.5 w-3.5 text-[var(--accent)] animate-pulse shrink-0" />
+                  <span className="truncate">Syncing</span>
+                </>
+              ) : (
+                <>
+                  <CloudOff className="h-3.5 w-3.5 text-[var(--text-muted)] shrink-0" />
+                  <span className="truncate">{demoMode ? 'Demo' : 'Local'}</span>
+                </>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() =>
+                handleUpdateSettings({
+                  theme: settings.theme === 'dark' ? 'light' : 'dark',
+                })
+              }
+              aria-label="Toggle light or dark theme"
+              className="h-8 w-8 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] flex items-center justify-center text-[var(--text-secondary)] shrink-0"
+            >
+              {settings.theme === 'dark' ? (
+                <Sun className="h-3.5 w-3.5" />
+              ) : (
+                <Moon className="h-3.5 w-3.5" />
+              )}
+            </button>
+          </div>
+        </div>
+      </aside>
+
+      <header className="lg:hidden sticky top-0 z-30 border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)]/92 backdrop-blur-md safe-top">
         <div
           className={`${
             activeTab === 'coach' ? 'max-w-4xl' : 'max-w-xl'
@@ -1331,7 +1592,7 @@ export function App() {
       </header>
 
       {demoMode && (
-        <div className="max-w-xl w-full mx-auto px-4 pt-3">
+        <div className="max-w-xl lg:max-w-6xl w-full mx-auto px-4 pt-3">
           <div className="rounded-xl bg-[var(--accent-soft)] border border-[var(--accent)]/40 px-3 py-2 text-xs font-medium flex items-center justify-between gap-2">
             <span className="flex items-center gap-1.5 text-[var(--text-primary)] truncate">
               <Sparkles className="h-3.5 w-3.5 text-[var(--accent)] shrink-0" />
@@ -1349,7 +1610,7 @@ export function App() {
       )}
 
       {authReady && trialStatus.mode === 'active' && !showOnboarding && (
-        <div className="max-w-xl w-full mx-auto px-4 pt-3">
+        <div className="max-w-xl lg:max-w-6xl w-full mx-auto px-4 pt-3">
           <div className="rounded-xl bg-[var(--blue-soft)] border border-[var(--blue)]/35 px-3 py-2 text-xs font-medium flex items-center justify-between gap-2">
             <span className="flex items-center gap-1.5 text-[var(--text-primary)] truncate">
               <Clock className="h-3.5 w-3.5 text-[var(--blue)] shrink-0" />
@@ -1369,7 +1630,7 @@ export function App() {
       )}
 
       {updateAvailable && !updateDismissed && (
-        <div className="max-w-xl w-full mx-auto px-4 pt-3">
+        <div className="max-w-xl lg:max-w-6xl w-full mx-auto px-4 pt-3">
           <div className="rounded-xl bg-[var(--accent-soft)] border border-[var(--accent)]/40 px-3 py-2 text-xs font-medium flex items-center justify-between gap-2">
             <span className="flex items-center gap-1.5 text-[var(--text-primary)] truncate">
               <Sparkles className="h-3.5 w-3.5 text-[var(--accent)] shrink-0" />
@@ -1396,7 +1657,7 @@ export function App() {
       )}
 
       {stravaMessage && (
-        <div className="max-w-xl w-full mx-auto px-4 pt-3">
+        <div className="max-w-xl lg:max-w-6xl w-full mx-auto px-4 pt-3">
           <div className="rounded-xl bg-[#FC4C02]/15 border border-[#FC4C02]/40 px-3 py-2 text-xs font-medium text-[#FC4C02] flex items-center justify-between">
             <span>{stravaMessage}</span>
             <button onClick={() => setStravaMessage(null)} className="underline ml-2">
@@ -1408,7 +1669,7 @@ export function App() {
 
       <main
         className={`flex-1 ${
-          activeTab === 'coach' ? 'max-w-4xl' : 'max-w-xl'
+          activeTab === 'coach' ? 'max-w-4xl' : 'max-w-xl lg:max-w-6xl'
         } w-full mx-auto px-4 pt-4`}
       >
         <PullToRefresh onRefresh={handlePullToRefresh}>
@@ -1547,6 +1808,8 @@ export function App() {
                 onDisconnectGarmin={handleDisconnectGarmin}
                 onToggleLockScreenNotifications={handleToggleLockScreenNotifications}
                 onOpenWhatsNew={() => setShowWhatsNew(true)}
+                onOpenInstallPhone={() => setShowInstallPhoneModal(true)}
+                onOpenBilling={() => setShowBillingModal(true)}
                 onApplyStartingWeights={handleApplyStartingWeights}
                 demoMode={demoMode}
                 onEnterDemoMode={enterDemoMode}
@@ -1647,7 +1910,26 @@ export function App() {
         </div>
       )}
 
-      <nav className="fixed bottom-0 inset-x-0 z-30 border-t border-[var(--border-subtle)] bg-[var(--bg-canvas)]/95 backdrop-blur-md safe-bottom">
+      {showInstallPhoneModal && (
+        <InstallPhoneModal
+          canNativeInstall={Boolean(deferredInstallPrompt)}
+          onTriggerNativeInstall={handleTriggerNativeInstall}
+          onClose={() => setShowInstallPhoneModal(false)}
+        />
+      )}
+
+      {showBillingModal && (
+        <BillingModal
+          userEmail={userEmail}
+          entitlements={entitlements}
+          access={entitlementAccess}
+          billingConfig={billingConfig}
+          onOpenAccountSettings={() => setTab('settings')}
+          onClose={() => setShowBillingModal(false)}
+        />
+      )}
+
+      <nav className="lg:hidden fixed bottom-0 inset-x-0 z-30 border-t border-[var(--border-subtle)] bg-[var(--bg-canvas)]/95 backdrop-blur-md safe-bottom">
         <div
           className={`max-w-xl mx-auto grid ${
             settings.runnerFeaturesEnabled ? 'grid-cols-5' : 'grid-cols-4'

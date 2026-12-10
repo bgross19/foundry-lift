@@ -73,6 +73,7 @@ export function HistoryView({
   const [toDate, setToDate] = useState('');
   const [showDateFilter, setShowDateFilter] = useState(false);
   const [collapsedMonths, setCollapsedMonths] = useState<Record<string, boolean>>({});
+  const [desktopPreviewId, setDesktopPreviewId] = useState<string | null>(null);
 
   const exerciseMap = useMemo(
     () => buildExerciseMap(customExercises),
@@ -231,6 +232,8 @@ export function HistoryView({
         </div>
       </div>
 
+      <div className="lg:grid lg:grid-cols-[380px_minmax(0,1fr)] lg:gap-5 lg:items-start space-y-5 lg:space-y-0">
+      <div className="space-y-4">
       {totalCompletedCount > 0 && (
         <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3 space-y-2">
           <div className="flex items-center gap-2">
@@ -401,11 +404,25 @@ export function HistoryView({
                   key={w.id}
                   role="button"
                   tabIndex={0}
-                  onClick={() => openDetail(w)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') openDetail(w);
+                  onClick={() => {
+                    setDesktopPreviewId(w.id);
+                    if (typeof window === 'undefined' || window.innerWidth < 1024) {
+                      openDetail(w);
+                    }
                   }}
-                  className="w-full text-left rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 hover:border-[var(--accent)]/50 transition cursor-pointer"
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      setDesktopPreviewId(w.id);
+                      if (typeof window === 'undefined' || window.innerWidth < 1024) {
+                        openDetail(w);
+                      }
+                    }
+                  }}
+                  className={`w-full text-left rounded-2xl border bg-[var(--bg-card)] p-4 hover:border-[var(--accent)]/50 transition cursor-pointer ${
+                    desktopPreviewId === w.id
+                      ? 'lg:border-[var(--accent)] border-[var(--border-subtle)]'
+                      : 'border-[var(--border-subtle)]'
+                  }`}
                 >
                   <div className="flex items-start justify-between gap-2 mb-2">
                     <div>
@@ -500,6 +517,107 @@ export function HistoryView({
           );
         })
       )}
+      </div>
+
+      {/* Desktop Right-Hand Session Inspector */}
+      <div className="hidden lg:block lg:sticky lg:top-6">
+        {(() => {
+          const previewWorkout =
+            filteredWorkouts.find((w) => w.id === desktopPreviewId) ??
+            filteredWorkouts[0] ??
+            null;
+          if (!previewWorkout) {
+            return (
+              <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-8 text-center text-xs text-[var(--text-muted)]">
+                Select any logged workout on the left to inspect sets, PRs, notes, and exports.
+              </div>
+            );
+          }
+          return (
+            <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-5 space-y-4">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <div className="text-xs text-[var(--text-secondary)]">
+                    {formatDateShort(previewWorkout.completedAt ?? previewWorkout.startedAt)} ·{' '}
+                    {formatGymProfileLabel(previewWorkout.gymProfile)}
+                  </div>
+                  <h3 className="text-lg font-extrabold mt-0.5">{previewWorkout.title}</h3>
+                  <div className="flex items-center gap-3 text-xs text-[var(--text-secondary)] mt-1 tabular-nums">
+                    <span>{formatDuration(previewWorkout.durationSec)}</span>
+                    <span>&middot;</span>
+                    <span>{formatVolume(previewWorkout.totalVolume, units)}</span>
+                    <span>&middot;</span>
+                    <span>{previewWorkout.exercises.length} exercises</span>
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => handleDownloadFit(previewWorkout)}
+                    className="h-9 px-3 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs font-semibold flex items-center gap-1.5"
+                  >
+                    <Download className="h-3.5 w-3.5 text-[var(--emerald)]" />
+                    .FIT
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openDetail(previewWorkout)}
+                    className="h-9 px-3 rounded-xl bg-[var(--accent)] text-white text-xs font-bold flex items-center gap-1.5"
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                    Edit Sets
+                  </button>
+                </div>
+              </div>
+
+              {previewWorkout.notes && (
+                <div className="rounded-xl bg-[var(--bg-surface)] px-3 py-2 text-xs text-[var(--text-secondary)]">
+                  {previewWorkout.notes}
+                </div>
+              )}
+
+              <div className="space-y-2 max-h-[60vh] overflow-y-auto pr-1">
+                {previewWorkout.exercises.map((exRow) => {
+                  const def = exerciseMap[exRow.exerciseId];
+                  const workingSets = exRow.sets.filter((s) => !s.isWarmup && s.completed);
+                  return (
+                    <div
+                      key={exRow.id}
+                      className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/55 p-3 space-y-1.5"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold text-xs">{def?.name ?? exRow.exerciseId}</span>
+                        {exRow.effortRating && (
+                          <span className="px-2 py-0.5 rounded-full bg-[var(--bg-card)] text-[10px] font-semibold text-[var(--text-secondary)] uppercase">
+                            {exRow.effortRating.replace('_', ' ')}
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap gap-1.5 text-[11px] tabular-nums">
+                        {workingSets.map((s, sIdx) => (
+                          <span
+                            key={s.id}
+                            className={`px-2 py-0.5 rounded-md border ${
+                              s.isPr
+                                ? 'bg-[var(--amber-soft)] border-[var(--amber)]/40 text-[var(--amber)] font-bold'
+                                : 'bg-[var(--bg-card)] border-[var(--border-subtle)] text-[var(--text-primary)]'
+                            }`}
+                          >
+                            #{sIdx + 1}: {s.weight}
+                            {units} &times; {s.reps}
+                            {s.isPr ? ' PR' : ''}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          );
+        })()}
+      </div>
+      </div>
 
       {/* Editable Workout Detail Modal */}
       {activeDetail && editing && (

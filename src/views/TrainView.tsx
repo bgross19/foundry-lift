@@ -807,8 +807,9 @@ export function TrainView({
   const detailDef = detailExRow ? exerciseMap[detailExRow.exerciseId] ?? null : null;
 
   return (
-    <div className="space-y-4 pb-28">
-      {/* Split, Modifier & Quick Gym Switcher */}
+    <div className="space-y-4 pb-28 lg:grid lg:grid-cols-[360px_minmax(0,1fr)] lg:gap-5 lg:items-start lg:space-y-0">
+      <div className="space-y-4 lg:sticky lg:top-6">
+        {/* Split, Modifier & Quick Gym Switcher */}
       <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4">
         <div className="flex items-start justify-between gap-2 mb-3">
           <div>
@@ -1162,8 +1163,10 @@ export function TrainView({
           )}
         </div>
       </div>
+      </div>
 
-      {/* Primary Start CTA + Regenerate */}
+      <div className="space-y-4">
+        {/* Primary Start CTA + Regenerate */}
       <div className="flex gap-2">
         <button
           onClick={() => {
@@ -1548,6 +1551,7 @@ export function TrainView({
             </div>
           );
         })}
+      </div>
       </div>
 
       {detailExRow && detailDef && (
