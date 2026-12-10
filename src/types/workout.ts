@@ -13,7 +13,19 @@ export type EquipmentKey =
   | 'trap_bar'
   | 'band'
   | 'cable'
-  | 'machine';
+  | 'machine'
+  | 'leg_press'
+  | 'hack_squat'
+  | 'leg_extension'
+  | 'leg_curl'
+  | 'calf_machine'
+  | 'hip_abduction'
+  | 'chest_press_machine'
+  | 'pec_deck'
+  | 'shoulder_press_machine'
+  | 'lat_pulldown'
+  | 'row_machine'
+  | 'preacher_curl_machine';
 
 export type TrainingModifier = 'normal' | 'pre_long_run' | 'deload';
 
@@ -39,6 +51,8 @@ export type SplitId =
   | 'custom';
 
 export type GymProfileId = 'school' | 'commercial' | 'home' | 'bodyweight' | 'custom';
+
+export type SavedGymProfileId = Exclude<GymProfileId, 'custom'>;
 
 export type MovementPattern =
   | 'squat'
@@ -113,6 +127,7 @@ export interface UserSettings {
   activeSplit: SplitId;
   activeGymProfile: GymProfileId;
   equipment: EquipmentMap;
+  gymProfileEquipment?: Partial<Record<SavedGymProfileId, EquipmentMap>>;
   liftsPerWorkout: number;
   setsPerLift: number;
   isolationSetsPerLift?: number;

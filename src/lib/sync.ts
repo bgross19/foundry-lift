@@ -1,4 +1,9 @@
-import { DEFAULT_SETTINGS, normalizeSplitId } from '../data/splits';
+import {
+  DEFAULT_SETTINGS,
+  normalizeEquipmentMap,
+  normalizeGymProfileEquipmentMap,
+  normalizeSplitId,
+} from '../data/splits';
 import type {
   PlannedWorkout,
   PlannedWorkoutSport,
@@ -82,6 +87,7 @@ export function extractExtendedSettings(s: UserSettings): Record<string, unknown
       s.isolationSetsPerLift ?? DEFAULT_SETTINGS.isolationSetsPerLift,
     showExerciseImages:
       s.showExerciseImages ?? DEFAULT_SETTINGS.showExerciseImages,
+    gymProfileEquipment: s.gymProfileEquipment ?? {},
   };
 }
 
@@ -109,6 +115,7 @@ export function mergeExtendedSettings(
   | 'defaultLineupMode'
   | 'isolationSetsPerLift'
   | 'showExerciseImages'
+  | 'gymProfileEquipment'
 > {
   const ext =
     remoteJson && typeof remoteJson === 'object' && !Array.isArray(remoteJson)
@@ -195,6 +202,9 @@ export function mergeExtendedSettings(
       hasBool('showExerciseImages') ??
       localSettings.showExerciseImages ??
       DEFAULT_SETTINGS.showExerciseImages,
+    gymProfileEquipment:
+      normalizeGymProfileEquipmentMap(ext.gymProfileEquipment) ??
+      localSettings.gymProfileEquipment,
   };
 }
 
@@ -621,10 +631,10 @@ export async function pullAndMergeCloud(userId: string): Promise<{
         activeSplit: remoteSplit,
         activeGymProfile:
           (remote.active_gym_profile as GymProfileId) ?? DEFAULT_SETTINGS.activeGymProfile,
-        equipment: {
-          ...DEFAULT_SETTINGS.equipment,
-          ...(remote.equipment ?? {}),
-        },
+        equipment: normalizeEquipmentMap(
+          (remote.equipment as Partial<Record<EquipmentKey, boolean>> | undefined) ?? undefined,
+          DEFAULT_SETTINGS.equipment
+        ),
         liftsPerWorkout: Number(remote.lifts_per_workout ?? DEFAULT_SETTINGS.liftsPerWorkout),
         setsPerLift: Number(remote.sets_per_lift ?? DEFAULT_SETTINGS.setsPerLift),
         compoundRepMin: Number(remote.compound_rep_min ?? DEFAULT_SETTINGS.compoundRepMin),

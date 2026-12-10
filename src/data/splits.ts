@@ -3,6 +3,7 @@ import type {
   EquipmentMap,
   GymProfileId,
   MuscleGroup,
+  SavedGymProfileId,
   SplitDayDef,
   SplitDef,
   SplitId,
@@ -21,9 +22,83 @@ export const EQUIPMENT_LABELS: Record<EquipmentKey, string> = {
   landmine: 'Landmine Attachment',
   trap_bar: 'Trap Bar / Hex Bar',
   band: 'Resistance Bands',
-  cable: 'Cable Machine',
-  machine: 'Machines (Leg Press / Pulldown / Curl)',
+  cable: 'Cable Tower / Pulleys',
+  machine: 'Machines (General)',
+  leg_press: 'Leg Press',
+  hack_squat: 'Hack Squat Machine',
+  leg_extension: 'Leg Extension Machine',
+  leg_curl: 'Leg Curl Machine',
+  calf_machine: 'Seated Calf Raise Machine',
+  hip_abduction: 'Hip Abduction Machine',
+  chest_press_machine: 'Chest Press Machine',
+  pec_deck: 'Pec Deck Fly Machine',
+  shoulder_press_machine: 'Shoulder Press Machine',
+  lat_pulldown: 'Lat Pulldown',
+  row_machine: 'Chest-Supported Row Machine',
+  preacher_curl_machine: 'Preacher Curl Machine',
 };
+
+export const GRANULAR_MACHINE_KEYS: EquipmentKey[] = [
+  'leg_press',
+  'hack_squat',
+  'leg_extension',
+  'leg_curl',
+  'calf_machine',
+  'hip_abduction',
+  'chest_press_machine',
+  'pec_deck',
+  'shoulder_press_machine',
+  'lat_pulldown',
+  'row_machine',
+  'preacher_curl_machine',
+];
+
+export interface EquipmentCategoryDef {
+  id: string;
+  label: string;
+  keys: EquipmentKey[];
+}
+
+export const EQUIPMENT_CATEGORIES: EquipmentCategoryDef[] = [
+  {
+    id: 'free_weights',
+    label: 'Free Weights & Racks',
+    keys: ['barbell', 'rack', 'dumbbell', 'bench', 'kettlebell', 'trap_bar', 'landmine'],
+  },
+  {
+    id: 'bodyweight_cables',
+    label: 'Bodyweight, Bars & Cables',
+    keys: ['bodyweight', 'pullup_bar', 'dip_bar', 'band', 'cable'],
+  },
+  {
+    id: 'lower_machines',
+    label: 'Lower Body Machines',
+    keys: [
+      'leg_press',
+      'hack_squat',
+      'leg_extension',
+      'leg_curl',
+      'calf_machine',
+      'hip_abduction',
+    ],
+  },
+  {
+    id: 'upper_machines',
+    label: 'Upper Body Machines',
+    keys: [
+      'chest_press_machine',
+      'pec_deck',
+      'shoulder_press_machine',
+      'lat_pulldown',
+      'row_machine',
+      'preacher_curl_machine',
+    ],
+  },
+];
+
+export const SELECTABLE_EQUIPMENT_KEYS: EquipmentKey[] = EQUIPMENT_CATEGORIES.flatMap(
+  (c) => c.keys
+);
 
 export const MUSCLE_LABELS: Record<MuscleGroup, string> = {
   quads: 'Quads',
@@ -37,6 +112,50 @@ export const MUSCLE_LABELS: Record<MuscleGroup, string> = {
   triceps: 'Triceps',
   core: 'Core',
   neck: 'Neck',
+};
+
+const MACHINES_OFF: Record<
+  | 'leg_press'
+  | 'hack_squat'
+  | 'leg_extension'
+  | 'leg_curl'
+  | 'calf_machine'
+  | 'hip_abduction'
+  | 'chest_press_machine'
+  | 'pec_deck'
+  | 'shoulder_press_machine'
+  | 'lat_pulldown'
+  | 'row_machine'
+  | 'preacher_curl_machine',
+  boolean
+> = {
+  leg_press: false,
+  hack_squat: false,
+  leg_extension: false,
+  leg_curl: false,
+  calf_machine: false,
+  hip_abduction: false,
+  chest_press_machine: false,
+  pec_deck: false,
+  shoulder_press_machine: false,
+  lat_pulldown: false,
+  row_machine: false,
+  preacher_curl_machine: false,
+};
+
+const MACHINES_ON: typeof MACHINES_OFF = {
+  leg_press: true,
+  hack_squat: true,
+  leg_extension: true,
+  leg_curl: true,
+  calf_machine: true,
+  hip_abduction: true,
+  chest_press_machine: true,
+  pec_deck: true,
+  shoulder_press_machine: true,
+  lat_pulldown: true,
+  row_machine: true,
+  preacher_curl_machine: true,
 };
 
 export const SCHOOL_GYM_EQUIPMENT: EquipmentMap = {
@@ -53,6 +172,7 @@ export const SCHOOL_GYM_EQUIPMENT: EquipmentMap = {
   band: true,
   cable: false,
   machine: false,
+  ...MACHINES_OFF,
 };
 
 export const COMMERCIAL_GYM_EQUIPMENT: EquipmentMap = {
@@ -69,6 +189,7 @@ export const COMMERCIAL_GYM_EQUIPMENT: EquipmentMap = {
   band: true,
   cable: true,
   machine: true,
+  ...MACHINES_ON,
 };
 
 export const HOME_GYM_EQUIPMENT: EquipmentMap = {
@@ -85,6 +206,7 @@ export const HOME_GYM_EQUIPMENT: EquipmentMap = {
   band: true,
   cable: false,
   machine: false,
+  ...MACHINES_OFF,
 };
 
 export const BODYWEIGHT_GYM_EQUIPMENT: EquipmentMap = {
@@ -101,9 +223,13 @@ export const BODYWEIGHT_GYM_EQUIPMENT: EquipmentMap = {
   band: false,
   cable: false,
   machine: false,
+  ...MACHINES_OFF,
 };
 
-export const GYM_PROFILE_PRESETS: Record<Exclude<GymProfileId, 'custom'>, { label: string; equipment: EquipmentMap }> = {
+export const GYM_PROFILE_PRESETS: Record<
+  SavedGymProfileId,
+  { label: string; equipment: EquipmentMap }
+> = {
   school: {
     label: 'School Gym',
     equipment: SCHOOL_GYM_EQUIPMENT,
@@ -121,6 +247,122 @@ export const GYM_PROFILE_PRESETS: Record<Exclude<GymProfileId, 'custom'>, { labe
     equipment: BODYWEIGHT_GYM_EQUIPMENT,
   },
 };
+
+export const SAVED_GYM_PROFILE_IDS: SavedGymProfileId[] = [
+  'school',
+  'commercial',
+  'home',
+  'bodyweight',
+];
+
+export function normalizeEquipmentMap(
+  raw: Partial<Record<EquipmentKey, boolean>> | undefined,
+  fallback: EquipmentMap = SCHOOL_GYM_EQUIPMENT
+): EquipmentMap {
+  const next: EquipmentMap = { ...fallback };
+  if (raw) {
+    for (const k of Object.keys(next) as EquipmentKey[]) {
+      if (typeof raw[k] === 'boolean') {
+        next[k] = raw[k];
+      }
+    }
+    if (typeof raw.machine === 'boolean') {
+      for (const mk of GRANULAR_MACHINE_KEYS) {
+        if (typeof raw[mk] !== 'boolean') {
+          next[mk] = raw.machine;
+        }
+      }
+    }
+  }
+  next.machine = GRANULAR_MACHINE_KEYS.some((mk) => next[mk]);
+  return next;
+}
+
+export function normalizeGymProfileEquipmentMap(
+  raw: unknown
+): Partial<Record<SavedGymProfileId, EquipmentMap>> | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const src = raw as Record<string, unknown>;
+  const out: Partial<Record<SavedGymProfileId, EquipmentMap>> = {};
+  for (const id of SAVED_GYM_PROFILE_IDS) {
+    const entry = src[id];
+    if (entry && typeof entry === 'object' && !Array.isArray(entry)) {
+      out[id] = normalizeEquipmentMap(
+        entry as Partial<Record<EquipmentKey, boolean>>,
+        GYM_PROFILE_PRESETS[id].equipment
+      );
+    }
+  }
+  return out;
+}
+
+export function countEnabledEquipment(equipment: EquipmentMap): number {
+  return SELECTABLE_EQUIPMENT_KEYS.filter((k) => Boolean(equipment[k])).length;
+}
+
+export function getGymProfileEquipment(
+  settings: Pick<UserSettings, 'gymProfileEquipment'>,
+  profile: SavedGymProfileId
+): EquipmentMap {
+  return normalizeEquipmentMap(
+    settings.gymProfileEquipment?.[profile],
+    GYM_PROFILE_PRESETS[profile].equipment
+  );
+}
+
+export function isGymProfileCustomized(
+  settings: Pick<UserSettings, 'gymProfileEquipment'>,
+  profile: SavedGymProfileId
+): boolean {
+  const effective = getGymProfileEquipment(settings, profile);
+  const preset = GYM_PROFILE_PRESETS[profile].equipment;
+  return SELECTABLE_EQUIPMENT_KEYS.some((k) => effective[k] !== preset[k]);
+}
+
+export function applyEquipmentMutation(
+  settings: UserSettings,
+  patch: Partial<Record<EquipmentKey, boolean>>
+): UserSettings {
+  const merged = normalizeEquipmentMap(settings.equipment);
+  for (const [key, val] of Object.entries(patch) as Array<[EquipmentKey, boolean | undefined]>) {
+    if (typeof val === 'boolean') {
+      merged[key] = val;
+    }
+  }
+  merged.machine = GRANULAR_MACHINE_KEYS.some((mk) => merged[mk]);
+
+  if (settings.activeGymProfile === 'custom') {
+    return {
+      ...settings,
+      activeGymProfile: 'custom',
+      equipment: merged,
+    };
+  }
+
+  return {
+    ...settings,
+    equipment: merged,
+    gymProfileEquipment: {
+      ...(settings.gymProfileEquipment ?? {}),
+      [settings.activeGymProfile]: merged,
+    },
+  };
+}
+
+export function resetGymProfileToDefault(
+  settings: UserSettings,
+  profile: SavedGymProfileId
+): UserSettings {
+  const nextSaved = { ...(settings.gymProfileEquipment ?? {}) };
+  delete nextSaved[profile];
+  const presetEquip = { ...GYM_PROFILE_PRESETS[profile].equipment };
+  return {
+    ...settings,
+    equipment:
+      settings.activeGymProfile === profile ? presetEquip : settings.equipment,
+    gymProfileEquipment: nextSaved,
+  };
+}
 
 export function formatGymProfileLabel(profile: GymProfileId): string {
   if (profile === 'commercial') return 'Commercial Gym';

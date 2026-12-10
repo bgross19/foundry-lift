@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_SETTINGS } from '../../data/splits';
+import { DEFAULT_SETTINGS, HOME_GYM_EQUIPMENT } from '../../data/splits';
 import type { UserSettings } from '../../types/workout';
 import { extractExtendedSettings, mergeExtendedSettings } from '../sync';
 
@@ -16,6 +16,9 @@ describe('extended settings cloud sync helpers', () => {
       isolationSetsPerLift: 3,
       weeklySessionGoal: 5,
       showExerciseImages: false,
+      gymProfileEquipment: {
+        home: { ...HOME_GYM_EQUIPMENT, lat_pulldown: true },
+      },
     };
 
     const extracted = extractExtendedSettings(settings);
@@ -28,6 +31,10 @@ describe('extended settings cloud sync helpers', () => {
     expect(extracted.weeklySessionGoal).toBe(5);
     expect(extracted.showExerciseImages).toBe(false);
     expect(extracted.soundEnabled).toBe(false);
+    expect(
+      (extracted.gymProfileEquipment as { home?: { lat_pulldown?: boolean } })?.home
+        ?.lat_pulldown
+    ).toBe(true);
   });
 
   it('prefers valid remote extended preferences and falls back cleanly to local values when missing', () => {
@@ -46,6 +53,9 @@ describe('extended settings cloud sync helpers', () => {
         isolationSetsPerLift: 4,
         weeklySessionGoal: 6,
         showExerciseImages: false,
+        gymProfileEquipment: {
+          home: { lat_pulldown: true },
+        },
       },
       local,
       'ppl',
@@ -57,6 +67,8 @@ describe('extended settings cloud sync helpers', () => {
     expect(mergedFromRemote.weeklySessionGoal).toBe(6);
     expect(mergedFromRemote.showExerciseImages).toBe(false);
     expect(mergedFromRemote.coachModeEnabled).toBe(true);
+    expect(mergedFromRemote.gymProfileEquipment?.home?.lat_pulldown).toBe(true);
+    expect(mergedFromRemote.gymProfileEquipment?.home?.leg_press).toBe(false);
 
     // Legacy remote rows without preferences_json safely keep local values and runner split fallback
     const mergedLegacy = mergeExtendedSettings(undefined, local, 'runner', 'normal');
