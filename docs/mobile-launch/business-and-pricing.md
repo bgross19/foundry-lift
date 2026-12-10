@@ -33,12 +33,13 @@ With zero per-workout LLM inference calls and zero video CDN streaming costs, pe
 
 Instead of competing on bloated $15–$20/month SaaS subscriptions that anyone can feel resentful paying for, Foundry differentiates itself as a **software product you actually own** — paired with a transparent optional server pass only for users who want live cloud and third-party watch infrastructure.
 
-### Tier 1: Free 3-Day Trial (`TRIAL_DURATION_DAYS = 3`)
+### Tier 1: Free 7-Day Trial (`TRIAL_DURATION_DAYS = 7`)
 - Full offline access to all strength, mobility, and run features during evaluation with **no credit card required**.
 - Interactive Demo Mode (`?demo=1`) remains available anytime with pre-loaded hybrid sample data.
 
-### Tier 2: Foundry Lifetime App Unlock — **$19.99 One-Time** (`foundry_app_unlock_v2`)
+### Tier 2: Foundry Lifetime App Unlock — **$24.99 One-Time** (**$19.99 Founding Members**) (`foundry_app_unlock_v2` / `foundry_app_unlock_v2_founding`)
 - **Type:** Non-consumable IAP (Apple App Store / Google Play) + one-time Stripe web checkout, scoped to **Foundry v2**.
+- **Founding Member Discount Mechanism:** Toggle `FOUNDING_MEMBER_PROMO_ENABLED` in `src/lib/featureFlags.ts` (`true` -> `$19.99` via `foundry_app_unlock_v2_founding` store SKU or Stripe `$5`-off promo code `FOUNDING`; flip to `false` to return all checkout links and UI badges to standard `$24.99` via `foundry_app_unlock_v2`). Uses `getActiveAppUnlockOffer()` in `src/data/pricing.ts`.
 - **Includes permanently offline:**
   - All training splits (`PPL`, `Runner`, `Torso/Limbs`, `Upper/Lower`, `Full Body`, `Custom`), repeat-or-shuffle week generation, and customizable isolation set defaults.
   - Saved granular gym equipment profiles (`Home Gym`, `Commercial Gym`, `School Gym`, `Body Weight Workout`) across 4 collapsible categories and 12 specific machine toggles.
@@ -61,7 +62,7 @@ Instead of competing on bloated $15–$20/month SaaS subscriptions that anyone c
 ## 3. Break-Even & Realistic Indie Volume Projections
 
 - **Break-Even Point (~$100/mo fixed overhead):**
-  - ~**6 new $19.99 buyers / month** (net ~$17.00/buyer after 15% store fee), **OR**
+  - ~**5 new $24.99 buyers / month** (~$21.24 net after 15% store fee) or ~**6 new $19.99 Founding Member buyers / month**, **OR**
   - ~**80 active annual Sync Pass holders** ($14.99/yr), **OR** a realistic mix of **4 new buyers + 25 active Sync Pass holders**.
 - **Realistic Indie Year-1 Milestones (Non-Viral Organic / Niche Store Discovery):**
   - **Modest Year 1 (~150–400 paid buyers, ~35% Sync Pass attach rate):** ~$3,500 – $10,000+ gross (~$2,800 – $8,300 net at ~80%+ margin).
@@ -71,10 +72,11 @@ Instead of competing on bloated $15–$20/month SaaS subscriptions that anyone c
 
 ## 4. Technical Billing Architecture (Foundational Plumbing Ready)
 
-1. **Feature Flag Guard (`src/lib/featureFlags.ts`)**:
+1. **Feature Flag Guards (`src/lib/featureFlags.ts`)**:
    - `BILLING_ENFORCEMENT_ENABLED: boolean = false` keeps Early Access / Web / Beta builds completely unlocked until Apple IAP, Google Play Billing, and Stripe webhooks are configured and verified.
+   - `FOUNDING_MEMBER_PROMO_ENABLED: boolean = true` switches `getActiveAppUnlockOffer()` cleanly between `$19.99` Founding Members (`foundry_app_unlock_v2_founding` / `FOUNDING`) and standard `$24.99` (`foundry_app_unlock_v2`).
 2. **Canonical Pricing Constants & Pure Entitlement Resolver (`src/data/pricing.ts`, `src/lib/entitlements.ts`)**:
-   - Defines `MODEL_2_PRICING` (`$19.99` `foundry_app_unlock_v2`, `$14.99/yr` `foundry_sync_pass_annual`, `$1.99/mo` `foundry_sync_pass_monthly`, 7-day offline grace window).
+   - Defines `MODEL_2_PRICING` (`$24.99` `foundry_app_unlock_v2`, `$19.99` `foundry_app_unlock_v2_founding`, `$14.99/yr` `foundry_sync_pass_annual`, `$1.99/mo` `foundry_sync_pass_monthly`, 7-day trial, 7-day offline grace window).
    - `resolveEntitlementAccess()` guarantees a valid `appUnlocked` user retains `canUseApp === true` offline forever regardless of `syncPassStatus`, while granting a 7-day offline grace period (`SYNC_PASS_OFFLINE_GRACE_MS`) on Sync Pass renewals so dead-zone weight rooms never disrupt training.
 3. **`user_entitlements` Table in Supabase (`supabase/migrations/008_user_entitlements.sql`)**:
    - Columns: `user_id uuid primary key references auth.users(id) on delete cascade`, `app_unlocked boolean`, `app_unlock_version text`, `app_unlock_source` (`'apple' | 'google' | 'stripe' | 'promo'`), `app_unlocked_at timestamptz`, `sync_pass_status` (`'none' | 'active' | 'grace' | 'expired'`), `sync_pass_source`, `sync_pass_expires_at timestamptz`, `revenuecat_app_user_id text`, `stripe_customer_id text`, `created_at`, `updated_at`.

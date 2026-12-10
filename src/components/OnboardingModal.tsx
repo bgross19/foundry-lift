@@ -137,7 +137,7 @@ export function OnboardingModal({
       } else {
         setEmailConfirmPending(true);
         setAuthNotice(
-          'Account created! Check your email for the confirmation link — your 3-day trial window is unlocked while you confirm.'
+          'Account created! Check your email for the confirmation link — your 7-day trial window is unlocked while you confirm.'
         );
       }
     } catch (err) {
@@ -249,9 +249,9 @@ export function OnboardingModal({
               <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/70 p-3 flex items-start gap-2.5">
                 <Cloud className="h-4 w-4 text-[var(--blue)] mt-0.5 shrink-0" />
                 <div>
-                  <div className="font-bold">Start Free Right Now or Test for 3 Days</div>
+                  <div className="font-bold">Start Free Right Now or Test for 7 Days</div>
                   <div className="text-[11px] text-[var(--text-secondary)]">
-                    Answer 3 quick setup questions, then create a free account or try Foundry risk-free for 3 days.
+                    Answer 3 quick setup questions, then create a free account or try Foundry risk-free for 7 days.
                   </div>
                 </div>
               </div>
@@ -498,7 +498,7 @@ export function OnboardingModal({
               </h2>
               <p className="text-xs text-[var(--text-secondary)] mt-0.5">
                 {isSupabaseConfigured
-                  ? 'Create a free account now, or test everything free for 3 days before signing up.'
+                  ? 'Create a free account now, or test everything free for 7 days before signing up.'
                   : 'Running in local offline mode — start your first workout right away.'}
               </p>
             </div>
@@ -608,10 +608,10 @@ export function OnboardingModal({
                         }
                         className="w-full h-11 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:border-[var(--accent)] text-sm font-bold text-[var(--text-primary)] transition"
                       >
-                        Test Free for 3 Days
+                        Test Free for 7 Days
                       </button>
                       <p className="text-[11px] text-center text-[var(--text-muted)]">
-                        Try Foundry completely offline for 3 days. Sign up anytime to keep your workouts &amp; unlock unlimited access.
+                        Try Foundry completely offline for 7 days. Sign up anytime to keep your workouts &amp; unlock unlimited access.
                       </p>
                     </div>
                   </>

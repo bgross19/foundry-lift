@@ -62,4 +62,4 @@ Each module below is already implemented with automatic native Capacitor detecti
    - Run `npx cap open android`, generate a release keystore (back up safely outside git), build signed `.aab`, and upload to **Closed Testing**.
    - Invite 12+ testers to opt in for 14 continuous days, then apply for Production access.
 3. **Final Pre-Submit**: Complete `docs/mobile-launch/store-compliance-checklist.md`.
-4. **Operating Costs, Pricing & Monetization**: See `docs/mobile-launch/business-and-pricing.md` for Model 2 ("Buy Once, Optional Sync Pass": $19.99 one-time Foundry v2 unlock + optional $14.99/yr Cloud & Watch Sync Pass), indie cost math, and RevenueCat + Stripe entitlement architecture.
+4. **Operating Costs, Pricing & Monetization**: See `docs/mobile-launch/business-and-pricing.md` for Model 2 ("Buy Once, Optional Sync Pass": 7-day free trial, $24.99 one-time Foundry v2 unlock with $19.99 Founding Members discount + optional $14.99/yr Cloud & Watch Sync Pass), indie cost math, and RevenueCat + Stripe entitlement architecture.

@@ -10,6 +10,15 @@ export interface ReleaseNote {
  */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '2.26.1',
+    date: '2026-12-10',
+    title: '7-Day Free Trial & Founding Member Launch Pricing',
+    highlights: [
+      'Expanded the free new-athlete trial window from 3 days to a full 7 days across onboarding, countdown banners, legal Terms, and foundrylift.com.',
+      'Set the standard Foundry v2 one-time lifetime unlock to $24.99 and added a single-toggle Founding Members promo ($19.99 one-time via `FOUNDING_MEMBER_PROMO_ENABLED` and `getActiveAppUnlockOffer()`).',
+    ],
+  },
+  {
     version: '2.26.0',
     date: '2026-12-10',
     title: 'Model 2 Pricing: Buy Once, Optional Sync Pass',

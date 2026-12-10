@@ -5,7 +5,7 @@ import {
   TRIAL_DURATION_MS,
 } from '../trial';
 
-describe('3-day free trial status & formatting', () => {
+describe('7-day free trial status & formatting', () => {
   const startIso = '2026-12-01T12:00:00.000Z';
   const startMs = new Date(startIso).getTime();
 
@@ -51,7 +51,7 @@ describe('3-day free trial status & formatting', () => {
     ).toMatchObject({ mode: 'not_started', isLocked: false });
   });
 
-  it('tracks active 3-day countdown accurately and formats days vs hours', () => {
+  it('tracks active 7-day countdown accurately and formats days vs hours', () => {
     const justStarted = computeTrialStatus({
       userId: null,
       demoMode: false,
@@ -61,8 +61,8 @@ describe('3-day free trial status & formatting', () => {
     });
     expect(justStarted.mode).toBe('active');
     expect(justStarted.isLocked).toBe(false);
-    expect(justStarted.remainingDaysCeil).toBe(3);
-    expect(formatTrialCountdown(justStarted)).toBe('3 days left');
+    expect(justStarted.remainingDaysCeil).toBe(7);
+    expect(formatTrialCountdown(justStarted)).toBe('7 days left');
 
     const finalDay = computeTrialStatus({
       userId: null,
@@ -86,7 +86,7 @@ describe('3-day free trial status & formatting', () => {
     expect(formatTrialCountdown(finalMinutes)).toBe('< 1 hour left');
   });
 
-  it('locks precisely at or past the 72-hour boundary', () => {
+  it('locks precisely at or past the 168-hour boundary', () => {
     const expiredAtBoundary = computeTrialStatus({
       userId: null,
       demoMode: false,

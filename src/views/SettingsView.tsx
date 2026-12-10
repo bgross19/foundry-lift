@@ -25,7 +25,7 @@ import {
 } from 'lucide-react';
 import { LATEST_RELEASE } from '../data/releases';
 import { COPYRIGHT_NOTICE } from '../data/legal';
-import { MODEL_2_PRICING } from '../data/pricing';
+import { getActiveAppUnlockOffer, MODEL_2_PRICING } from '../data/pricing';
 import { getEffectiveRunUnit } from '../engine/runningZones';
 import {
   countEnabledEquipment,
@@ -2189,8 +2189,12 @@ export function SettingsView({
                   </span>
                 </div>
                 <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
-                  {MODEL_2_PRICING.appUnlockDisplay} one-time app unlock (own offline forever) &middot; Optional{' '}
-                  {MODEL_2_PRICING.syncPassAnnualDisplay} Cloud &amp; Watch Sync Pass &mdash; never required to use Foundry.
+                  {(() => {
+                    const unlockOffer = getActiveAppUnlockOffer();
+                    return unlockOffer.isFoundingMemberPromo
+                      ? `${unlockOffer.regularDisplay} one-time app unlock (Founding Members: ${unlockOffer.display}) · Optional ${MODEL_2_PRICING.syncPassAnnualDisplay} Cloud & Watch Sync Pass — never required to use Foundry.`
+                      : `${unlockOffer.display} one-time app unlock (own offline forever) · Optional ${MODEL_2_PRICING.syncPassAnnualDisplay} Cloud & Watch Sync Pass — never required to use Foundry.`;
+                  })()}
                 </p>
               </div>
             </div>
