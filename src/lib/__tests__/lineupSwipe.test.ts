@@ -1,8 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   computeSwipeOffset,
+  DESKTOP_LINEUP_MEDIA_QUERY,
   formatLineupSwipeHint,
   resolveLineupSwipeConfig,
+  shouldUseDesktopLineupButtons,
   SWIPE_MAX_PX,
 } from '../lineupSwipe';
 
@@ -82,5 +84,26 @@ describe('lineupSwipe helpers', () => {
     expect(formatLineupSwipeHint({ left: 'none', right: 'none' }, false)).toBe(
       'Enable swipe actions in Swipes to edit lifts'
     );
+  });
+
+  it('uses explicit Exchange and Delete buttons on desktop/fine-pointer web and touch swipes on mobile', () => {
+    const originalWindow = globalThis.window;
+    try {
+      const matchDesktop = vi.fn((q: string) => ({
+        matches: q === DESKTOP_LINEUP_MEDIA_QUERY,
+      }));
+      vi.stubGlobal('window', { matchMedia: matchDesktop });
+      expect(shouldUseDesktopLineupButtons()).toBe(true);
+
+      const matchMobile = vi.fn(() => ({ matches: false }));
+      vi.stubGlobal('window', { matchMedia: matchMobile });
+      expect(shouldUseDesktopLineupButtons()).toBe(false);
+    } finally {
+      if (originalWindow === undefined) {
+        vi.unstubAllGlobals();
+      } else {
+        vi.stubGlobal('window', originalWindow);
+      }
+    }
   });
 });

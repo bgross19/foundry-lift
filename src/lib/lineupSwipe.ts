@@ -1,4 +1,16 @@
 import type { LineupSwipeAction, UserSettings } from '../types/workout';
+import { isNativePlatform } from './nativePlatform';
+
+export const DESKTOP_LINEUP_MEDIA_QUERY =
+  '(min-width: 1024px), (hover: hover) and (pointer: fine)';
+
+export function shouldUseDesktopLineupButtons(): boolean {
+  if (isNativePlatform()) return false;
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return false;
+  }
+  return window.matchMedia(DESKTOP_LINEUP_MEDIA_QUERY).matches;
+}
 
 export const DEFAULT_SWIPE_LEFT_ACTION: LineupSwipeAction = 'swap';
 export const DEFAULT_SWIPE_RIGHT_ACTION: LineupSwipeAction = 'remove';
