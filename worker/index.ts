@@ -8,6 +8,8 @@ export interface Env {
 
 const MARKETING_HOSTS = new Set(['foundrylift.com', 'www.foundrylift.com']);
 const APP_ORIGIN = 'https://app.foundrylift.com';
+const SUPABASE_WEEKLY_DIGEST_URL =
+  'https://wsjwfusjjpxpmtplsasq.supabase.co/functions/v1/weekly-digest';
 
 export async function handleRequest(
   request: Request,
@@ -15,6 +17,30 @@ export async function handleRequest(
 ): Promise<Response> {
   const url = new URL(request.url);
   const host = url.hostname.toLowerCase();
+
+  if (url.pathname === '/unsubscribe') {
+    const token = url.searchParams.get('token')?.trim() ?? '';
+    if (!token) {
+      return Response.redirect(`${APP_ORIGIN}/`, 302);
+    }
+    const upstreamUrl = `${SUPABASE_WEEKLY_DIGEST_URL}?unsubscribe=${encodeURIComponent(token)}`;
+    const upstreamMethod = request.method === 'POST' ? 'POST' : 'GET';
+    const upstreamRes = await fetch(upstreamUrl, {
+      method: upstreamMethod,
+      headers: {
+        'Content-Type':
+          request.headers.get('content-type') ?? 'application/x-www-form-urlencoded',
+      },
+      body: upstreamMethod === 'POST' ? await request.text() : undefined,
+    });
+    const body = await upstreamRes.text();
+    const contentType =
+      upstreamRes.headers.get('content-type') ?? 'text/html; charset=utf-8';
+    return new Response(body, {
+      status: upstreamRes.status,
+      headers: { 'Content-Type': contentType },
+    });
+  }
 
   if (MARKETING_HOSTS.has(host)) {
     if (url.pathname === '/app' || url.pathname.startsWith('/app/')) {

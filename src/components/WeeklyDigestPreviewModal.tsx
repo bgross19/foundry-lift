@@ -137,7 +137,7 @@ export function WeeklyDigestPreviewModal({
             srcDoc={html}
             sandbox=""
             title="Weekly Progress Email Preview"
-            className="w-full h-[500px] rounded-xl border border-[var(--border-subtle)] bg-[#090d16]"
+            className="w-full h-[500px] rounded-xl border border-[var(--border-subtle)] bg-[#f8fafc]"
           />
         </div>
       </div>

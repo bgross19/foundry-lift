@@ -10,6 +10,15 @@ export interface ReleaseNote {
  */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '2.30.2',
+    date: '2026-12-10',
+    title: 'Improved Email Deliverability & One-Click Unsubscribe',
+    highlights: [
+      'Upgraded Weekly Progress Emails and Workout Reminder emails with plain-text fallbacks, Reply-To support@foundrylift.com, RFC 8058 one-click List-Unsubscribe headers, and high-deliverability light-card HTML styling.',
+      'Routed email unsubscribe links through https://app.foundrylift.com/unsubscribe so every link matches the sending domain alongside the new _dmarc.foundrylift.com record.',
+    ],
+  },
+  {
     version: '2.30.1',
     date: '2026-12-10',
     title: 'Desktop Web Lineup Exchange & Delete Buttons',

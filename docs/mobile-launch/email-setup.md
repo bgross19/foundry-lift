@@ -16,14 +16,18 @@ Run [`supabase/migrations/010_scheduled_reminders_and_weekly_digest.sql`](../../
 ## 2. Verify `foundrylift.com` in Resend
 1. Create a free Resend account at https://resend.com (3,000 emails/month free tier).
 2. Add sending domain `foundrylift.com` and add the SPF / DKIM TXT + MX DNS records inside **Cloudflare DNS → `foundrylift.com`**.
-3. Create an API key (`re_...`) with **Sending access** for `foundrylift.com`.
+3. Ensure a **DMARC** TXT record exists on `_dmarc.foundrylift.com`:
+   ```text
+   v=DMARC1; p=none; rua=mailto:support@foundrylift.com; adkim=r; aspf=r;
+   ```
+4. Create an API key (`re_...`) with **Sending access** for `foundrylift.com`.
 
 ---
 
 ## 3. Configure Supabase Edge Function Secrets & Deploy
 In **Supabase Dashboard → Edge Functions → Secrets** (or via CLI):
 - `RESEND_API_KEY`: your Resend API key (`re_...`)
-- `RESEND_FROM_EMAIL`: `Foundry <digest@foundrylift.com>`
+- `RESEND_FROM_EMAIL`: `Foundry <hello@foundrylift.com>`
 - `DIGEST_CRON_SECRET`: a strong random string (e.g. generated via `openssl rand -hex 32`)
 
 Deploy the Edge Function (`--no-verify-jwt` is needed so 1-click GET unsubscribe links and the `x-cron-secret` hourly cron trigger can invoke it):
@@ -60,4 +64,4 @@ This runs at `:05` past every UTC hour, matching each opted-in user's configured
 ## 5. Verify End-to-End
 1. Open Foundry **Settings → App Behavior & Theme → Weekly Progress Email (Opt-In)**.
 2. Toggle it on, choose your weekday/time/timezone, and click **Send Test Email**.
-3. Confirm you receive the `[Test] Foundry Weekly` email and that the footer **Unsubscribe in 1 click** link loads cleanly.
+3. Confirm you receive the **Foundry Weekly** email cleanly in your inbox and that clicking the footer **Unsubscribe** link (`https://app.foundrylift.com/unsubscribe?token=...`) loads cleanly.
