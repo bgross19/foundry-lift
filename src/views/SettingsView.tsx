@@ -38,6 +38,7 @@ import {
 import { acceptCoachInvite, revokeCoachLink } from '../lib/coachClient';
 import { GoogleSignInButton } from '../components/GoogleSignInButton';
 import { clearCachedExerciseImages } from '../lib/exerciseMedia';
+import { COACHING_FEATURES_ENABLED } from '../lib/featureFlags';
 import { downloadFile, workoutsToCsv } from '../lib/format';
 import { signInWithGoogle } from '../lib/googleAuth';
 import { LINEUP_SWIPE_OPTIONS, resolveLineupSwipeConfig } from '../lib/lineupSwipe';
@@ -1736,149 +1737,151 @@ export function SettingsView({
             {stravaErr && <p className="text-xs text-[var(--amber)]">{stravaErr}</p>}
           </SettingsCard>
 
-          <SettingsCard
-            title="Coaching & Team"
-            subtitle={
-              settings.coachModeEnabled
-                ? 'Coach workspace enabled'
-                : athleteCoachLinks.length > 0
-                ? `${athleteCoachLinks.length} connected coach`
-                : 'Coach rosters & athlete invite codes'
-            }
-            icon={<Users className="h-4 w-4 text-[var(--accent)]" />}
-            rightAction={
-              settings.coachModeEnabled && userEmail ? (
-                <button
-                  type="button"
-                  onClick={onOpenCoachWorkspace}
-                  className="px-2.5 py-1 rounded-lg bg-[var(--accent)] text-white text-[11px] font-bold"
-                >
-                  Coach →
-                </button>
-              ) : undefined
-            }
-            isOpen={isSectionOpen('coach')}
-            onToggle={() => toggleSection('coach')}
-          >
-            <label className="flex items-center justify-between gap-3 text-xs cursor-pointer">
-              <div>
-                <div className="font-medium">Enable Coach Workspace</div>
-                <div className="text-[11px] text-[var(--text-muted)]">
-                  Manage athlete rosters, squads, multi-week hybrid templates &amp; compliance
-                </div>
-              </div>
-              <input
-                type="checkbox"
-                checked={Boolean(settings.coachModeEnabled)}
-                onChange={(e) => onUpdateSettings({ coachModeEnabled: e.target.checked })}
-                className="h-4 w-4 shrink-0 accent-[var(--accent)]"
-              />
-            </label>
-
-            {userEmail && (
-              <div className="pt-2 border-t border-[var(--border-subtle)] space-y-2.5 text-xs">
-                {athleteCoachLinks.length > 0 && (
-                  <div className="space-y-1.5">
-                    <div className="text-[11px] font-semibold text-[var(--text-secondary)]">
-                      Connected Coaches
-                    </div>
-                    {athleteCoachLinks.map((link) => (
-                      <div
-                        key={link.id}
-                        className="rounded-xl bg-[var(--bg-surface)] px-3 py-2 flex items-center justify-between gap-2"
-                      >
-                        <div className="min-w-0">
-                          <div className="font-semibold truncate">
-                            {link.coachProfile?.displayName || 'Connected Coach'}
-                          </div>
-                          {link.coachProfile?.organization && (
-                            <div className="text-[11px] text-[var(--text-muted)] truncate">
-                              {link.coachProfile.organization}
-                            </div>
-                          )}
-                        </div>
-                        <button
-                          type="button"
-                          disabled={coachBusy}
-                          onClick={async () => {
-                            setCoachBusy(true);
-                            setCoachFeedback(null);
-                            try {
-                              await revokeCoachLink(link.id);
-                              await onRefreshCoachLinks();
-                              setCoachFeedback('Disconnected from coach.');
-                            } catch (err) {
-                              setCoachFeedback(
-                                err instanceof Error ? err.message : 'Disconnect failed'
-                              );
-                            } finally {
-                              setCoachBusy(false);
-                            }
-                          }}
-                          className="h-8 px-2.5 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[11px] text-[var(--text-secondary)]"
-                        >
-                          Disconnect
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                <form
-                  onSubmit={async (e) => {
-                    e.preventDefault();
-                    if (!inviteCodeInput.trim()) return;
-                    setCoachBusy(true);
-                    setCoachFeedback(null);
-                    try {
-                      await acceptCoachInvite(inviteCodeInput, athleteDisplayName);
-                      setInviteCodeInput('');
-                      setAthleteDisplayName('');
-                      await onRefreshCoachLinks();
-                      setCoachFeedback('Connected! Prescribed runs & lifts now appear in Plan.');
-                    } catch (err) {
-                      setCoachFeedback(
-                        err instanceof Error ? err.message : 'Invalid invite code'
-                      );
-                    } finally {
-                      setCoachBusy(false);
-                    }
-                  }}
-                  className="space-y-2"
-                >
-                  <div className="text-[11px] font-semibold text-[var(--text-secondary)]">
-                    Join a Coach via Invite Code
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                    <input
-                      type="text"
-                      value={inviteCodeInput}
-                      onChange={(e) => setInviteCodeInput(e.target.value.toUpperCase())}
-                      placeholder="Code (e.g. FND-4K9M)"
-                      className="h-9 px-3 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)] font-mono font-bold uppercase"
-                    />
-                    <input
-                      type="text"
-                      value={athleteDisplayName}
-                      onChange={(e) => setAthleteDisplayName(e.target.value)}
-                      placeholder="Your Name (optional)"
-                      className="h-9 px-3 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)]"
-                    />
-                  </div>
+          {COACHING_FEATURES_ENABLED && (
+            <SettingsCard
+              title="Coaching & Team"
+              subtitle={
+                settings.coachModeEnabled
+                  ? 'Coach workspace enabled'
+                  : athleteCoachLinks.length > 0
+                  ? `${athleteCoachLinks.length} connected coach`
+                  : 'Coach rosters & athlete invite codes'
+              }
+              icon={<Users className="h-4 w-4 text-[var(--accent)]" />}
+              rightAction={
+                settings.coachModeEnabled && userEmail ? (
                   <button
-                    type="submit"
-                    disabled={coachBusy || !inviteCodeInput.trim()}
-                    className="w-full h-9 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] font-bold disabled:opacity-45"
+                    type="button"
+                    onClick={onOpenCoachWorkspace}
+                    className="px-2.5 py-1 rounded-lg bg-[var(--accent)] text-white text-[11px] font-bold"
                   >
-                    {coachBusy ? 'Connecting...' : 'Join Coach'}
+                    Coach →
                   </button>
-                  {coachFeedback && (
-                    <p className="text-[11px] text-[var(--accent)]">{coachFeedback}</p>
+                ) : undefined
+              }
+              isOpen={isSectionOpen('coach')}
+              onToggle={() => toggleSection('coach')}
+            >
+              <label className="flex items-center justify-between gap-3 text-xs cursor-pointer">
+                <div>
+                  <div className="font-medium">Enable Coach Workspace</div>
+                  <div className="text-[11px] text-[var(--text-muted)]">
+                    Manage athlete rosters, squads, multi-week hybrid templates &amp; compliance
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={Boolean(settings.coachModeEnabled)}
+                  onChange={(e) => onUpdateSettings({ coachModeEnabled: e.target.checked })}
+                  className="h-4 w-4 shrink-0 accent-[var(--accent)]"
+                />
+              </label>
+
+              {userEmail && (
+                <div className="pt-2 border-t border-[var(--border-subtle)] space-y-2.5 text-xs">
+                  {athleteCoachLinks.length > 0 && (
+                    <div className="space-y-1.5">
+                      <div className="text-[11px] font-semibold text-[var(--text-secondary)]">
+                        Connected Coaches
+                      </div>
+                      {athleteCoachLinks.map((link) => (
+                        <div
+                          key={link.id}
+                          className="rounded-xl bg-[var(--bg-surface)] px-3 py-2 flex items-center justify-between gap-2"
+                        >
+                          <div className="min-w-0">
+                            <div className="font-semibold truncate">
+                              {link.coachProfile?.displayName || 'Connected Coach'}
+                            </div>
+                            {link.coachProfile?.organization && (
+                              <div className="text-[11px] text-[var(--text-muted)] truncate">
+                                {link.coachProfile.organization}
+                              </div>
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            disabled={coachBusy}
+                            onClick={async () => {
+                              setCoachBusy(true);
+                              setCoachFeedback(null);
+                              try {
+                                await revokeCoachLink(link.id);
+                                await onRefreshCoachLinks();
+                                setCoachFeedback('Disconnected from coach.');
+                              } catch (err) {
+                                setCoachFeedback(
+                                  err instanceof Error ? err.message : 'Disconnect failed'
+                                );
+                              } finally {
+                                setCoachBusy(false);
+                              }
+                            }}
+                            className="h-8 px-2.5 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[11px] text-[var(--text-secondary)]"
+                          >
+                            Disconnect
+                          </button>
+                        </div>
+                      ))}
+                    </div>
                   )}
-                </form>
-              </div>
-            )}
-          </SettingsCard>
+
+                  <form
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      if (!inviteCodeInput.trim()) return;
+                      setCoachBusy(true);
+                      setCoachFeedback(null);
+                      try {
+                        await acceptCoachInvite(inviteCodeInput, athleteDisplayName);
+                        setInviteCodeInput('');
+                        setAthleteDisplayName('');
+                        await onRefreshCoachLinks();
+                        setCoachFeedback('Connected! Prescribed runs & lifts now appear in Plan.');
+                      } catch (err) {
+                        setCoachFeedback(
+                          err instanceof Error ? err.message : 'Invalid invite code'
+                        );
+                      } finally {
+                        setCoachBusy(false);
+                      }
+                    }}
+                    className="space-y-2"
+                  >
+                    <div className="text-[11px] font-semibold text-[var(--text-secondary)]">
+                      Join a Coach via Invite Code
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                      <input
+                        type="text"
+                        value={inviteCodeInput}
+                        onChange={(e) => setInviteCodeInput(e.target.value.toUpperCase())}
+                        placeholder="Code (e.g. FND-4K9M)"
+                        className="h-9 px-3 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)] font-mono font-bold uppercase"
+                      />
+                      <input
+                        type="text"
+                        value={athleteDisplayName}
+                        onChange={(e) => setAthleteDisplayName(e.target.value)}
+                        placeholder="Your Name (optional)"
+                        className="h-9 px-3 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)]"
+                      />
+                    </div>
+                    <button
+                      type="submit"
+                      disabled={coachBusy || !inviteCodeInput.trim()}
+                      className="w-full h-9 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] font-bold disabled:opacity-45"
+                    >
+                      {coachBusy ? 'Connecting...' : 'Join Coach'}
+                    </button>
+                    {coachFeedback && (
+                      <p className="text-[11px] text-[var(--accent)]">{coachFeedback}</p>
+                    )}
+                  </form>
+                </div>
+              )}
+            </SettingsCard>
+          )}
 
           <SettingsCard
             title="Cloud Sync & Account"

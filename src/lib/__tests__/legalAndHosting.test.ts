@@ -5,6 +5,7 @@ import {
   SUPPORT_EMAIL,
 } from '../../data/legal';
 import { handleRequest } from '../../../worker/index';
+import { COACHING_FEATURES_ENABLED } from '../featureFlags';
 
 describe('legal notices & Cloudflare hosting config', () => {
   it('defines Bebop Solutions LLC legal constants cleanly', () => {
@@ -35,6 +36,9 @@ describe('legal notices & Cloudflare hosting config', () => {
     expect(landingHtml).toContain('https://app.foundrylift.com/');
     expect(landingHtml).toContain('App Store');
     expect(landingHtml).toContain('Google Play');
+    expect(landingHtml).not.toContain('Coach Workspace');
+    expect(landingHtml).not.toContain('Coaches &amp; Clubs');
+    expect(COACHING_FEATURES_ENABLED).toBe(false);
 
     const termsHtml = fs.readFileSync(
       new URL('../../../public/terms.html', import.meta.url),
