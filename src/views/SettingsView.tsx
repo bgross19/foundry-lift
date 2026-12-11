@@ -8,9 +8,11 @@ import {
   Cloud,
   CloudOff,
   Download,
+  Dumbbell,
   ExternalLink,
   Eye,
   Footprints,
+  LayoutGrid,
   LogOut,
   Mail,
   Moon,
@@ -25,6 +27,7 @@ import {
   Trash2,
   Users,
   Watch,
+  Wrench,
 } from 'lucide-react';
 import { LATEST_RELEASE } from '../data/releases';
 import { COPYRIGHT_NOTICE } from '../data/legal';
@@ -148,6 +151,19 @@ interface Props {
 
 type SettingsCategory = 'all' | 'preferences' | 'training' | 'integrations';
 
+type DesktopSettingsSectionId =
+  | 'display_dashboard'
+  | 'workout_experience'
+  | 'training_split'
+  | 'equipment'
+  | 'protocol'
+  | 'custom_exercises'
+  | 'runner'
+  | 'strava'
+  | 'coach'
+  | 'cloud'
+  | 'all';
+
 const CATEGORY_TABS: Array<{ id: SettingsCategory; label: string }> = [
   { id: 'all', label: 'All' },
   { id: 'preferences', label: 'Preferences' },
@@ -170,6 +186,7 @@ function SettingsCard({
   icon,
   badge,
   rightAction,
+  wrapperClassName,
   isOpen,
   onToggle,
   children,
@@ -179,38 +196,51 @@ function SettingsCard({
   icon?: ReactNode;
   badge?: ReactNode;
   rightAction?: ReactNode;
+  wrapperClassName?: string;
   isOpen: boolean;
   onToggle: () => void;
   children: ReactNode;
 }) {
   return (
-    <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 space-y-3">
-      <div className="flex items-center justify-between gap-2">
+    <section
+      className={`rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 lg:p-6 space-y-3 lg:space-y-5 ${
+        wrapperClassName ?? ''
+      }`}
+    >
+      <div className="flex items-center justify-between gap-3 lg:pb-4 lg:border-b lg:border-[var(--border-subtle)]">
         <button
           type="button"
           onClick={onToggle}
           aria-expanded={isOpen}
-          className="flex-1 min-w-0 flex items-center justify-between gap-2 text-left"
+          className="flex-1 min-w-0 flex items-center justify-between gap-2 text-left lg:cursor-default"
         >
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               {icon}
-              <h3 className="text-sm font-bold truncate">{title}</h3>
+              <h3 className="text-sm lg:text-lg font-bold truncate">{title}</h3>
               {badge}
             </div>
-            {subtitle && !isOpen && (
-              <p className="text-[11px] text-[var(--text-muted)] truncate mt-0.5">{subtitle}</p>
+            {subtitle && (
+              <p
+                className={`text-[11px] lg:text-xs text-[var(--text-muted)] truncate mt-0.5 ${
+                  isOpen ? 'hidden lg:block' : 'block'
+                }`}
+              >
+                {subtitle}
+              </p>
             )}
           </div>
           {isOpen ? (
-            <ChevronUp className="h-4 w-4 text-[var(--text-muted)] shrink-0" />
+            <ChevronUp className="h-4 w-4 text-[var(--text-muted)] shrink-0 lg:hidden" />
           ) : (
-            <ChevronDown className="h-4 w-4 text-[var(--text-muted)] shrink-0" />
+            <ChevronDown className="h-4 w-4 text-[var(--text-muted)] shrink-0 lg:hidden" />
           )}
         </button>
         {rightAction && <div className="shrink-0">{rightAction}</div>}
       </div>
-      {isOpen && <div className="space-y-3">{children}</div>}
+      <div className={isOpen ? 'space-y-3 lg:space-y-4' : 'hidden lg:block lg:space-y-4'}>
+        {children}
+      </div>
     </section>
   );
 }
@@ -266,6 +296,9 @@ export function SettingsView({
   const selectedStatIds = resolveProgressStatCards(settings.progressStatCards);
 
   const [activeCategory, setActiveCategory] = useState<SettingsCategory>('all');
+  const [desktopSection, setDesktopSection] = useState<DesktopSettingsSectionId>(
+    passwordRecoveryMode ? 'cloud' : 'display_dashboard'
+  );
   const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({
     equipment: true,
     protocol: true,
@@ -520,17 +553,127 @@ export function SettingsView({
   const showTraining = activeCategory === 'all' || activeCategory === 'training';
   const showIntegrations = activeCategory === 'all' || activeCategory === 'integrations';
 
+  useEffect(() => {
+    if (passwordRecoveryMode) {
+      setDesktopSection('cloud');
+    }
+  }, [passwordRecoveryMode]);
+
+  const getCardWrapperClass = (
+    mobileVisible: boolean,
+    id: Exclude<DesktopSettingsSectionId, 'all'>
+  ): string => {
+    const mobileClass = mobileVisible ? 'block' : 'hidden';
+    const desktopClass =
+      desktopSection === 'all' || desktopSection === id ? 'lg:block' : 'lg:hidden';
+    return `${mobileClass} ${desktopClass}`;
+  };
+
+  const desktopNavGroups: Array<{
+    group: string;
+    items: Array<{ id: Exclude<DesktopSettingsSectionId, 'all'>; label: string; icon: ReactNode }>;
+  }> = [
+    {
+      group: 'General',
+      items: [
+        {
+          id: 'display_dashboard',
+          label: 'Display & Dashboard',
+          icon: <SlidersHorizontal className="h-4 w-4 shrink-0" />,
+        },
+        {
+          id: 'workout_experience',
+          label: 'Workout & Emails',
+          icon: <Mail className="h-4 w-4 shrink-0" />,
+        },
+      ],
+    },
+    {
+      group: 'Training',
+      items: [
+        {
+          id: 'training_split',
+          label: 'Training Split',
+          icon: <Dumbbell className="h-4 w-4 shrink-0" />,
+        },
+        {
+          id: 'equipment',
+          label: 'Gym Equipment',
+          icon: <Wrench className="h-4 w-4 shrink-0" />,
+        },
+        {
+          id: 'protocol',
+          label: 'Protocol Targets',
+          icon: <Calculator className="h-4 w-4 shrink-0" />,
+        },
+        {
+          id: 'custom_exercises',
+          label: 'Custom Exercises',
+          icon: <Plus className="h-4 w-4 shrink-0" />,
+        },
+      ],
+    },
+    {
+      group: 'Integrations',
+      items: [
+        {
+          id: 'runner',
+          label: 'Runner & Watch Sync',
+          icon: <Watch className="h-4 w-4 shrink-0" />,
+        },
+        {
+          id: 'strava',
+          label: 'Strava',
+          icon: <Activity className="h-4 w-4 shrink-0" />,
+        },
+        ...(COACHING_FEATURES_ENABLED
+          ? [
+              {
+                id: 'coach' as const,
+                label: 'Coaching & Team',
+                icon: <Users className="h-4 w-4 shrink-0" />,
+              },
+            ]
+          : []),
+      ],
+    },
+    {
+      group: 'Account',
+      items: [
+        {
+          id: 'cloud',
+          label: 'Cloud Sync & Billing',
+          icon: <Cloud className="h-4 w-4 shrink-0" />,
+        },
+      ],
+    },
+  ];
+
   return (
-    <div className="space-y-4 pb-28">
-      <div>
-        <h2 className="text-xl font-bold">Settings &amp; Customization</h2>
-        <p className="text-xs text-[var(--text-secondary)]">
-          Everyday preferences up top, training protocol in the middle &amp; integrations below
-        </p>
+    <div className="space-y-5 pb-28">
+      <div className="lg:border-b lg:border-[var(--border-subtle)] lg:pb-4 flex flex-col sm:flex-row sm:items-end justify-between gap-2">
+        <div>
+          <h2 className="text-xl lg:text-2xl font-extrabold tracking-tight">
+            Settings &amp; Account
+          </h2>
+          <p className="text-xs lg:text-sm text-[var(--text-secondary)]">
+            Manage display, workouts, weekly email recaps, gear profiles, watch sync, and billing.
+          </p>
+        </div>
+        {desktopSection !== 'all' && (
+          <button
+            type="button"
+            onClick={() => setDesktopSection('all')}
+            className="hidden lg:inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] hover:border-[var(--accent)] text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition"
+          >
+            <LayoutGrid className="h-3.5 w-3.5" />
+            Show All Sections
+          </button>
+        )}
       </div>
 
-      {/* Category Filter Pills */}
-      <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+      {/* Mobile-Only Category Filter Pills */}
+      <div className="flex lg:hidden gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
         {CATEGORY_TABS.map((tab) => {
           const active = activeCategory === tab.id;
           return (
@@ -550,16 +693,73 @@ export function SettingsView({
         })}
       </div>
 
-      {/* ================= PREFERENCES & QOL (TOP) ================= */}
-      {showPrefs && (
-        <div className="space-y-3">
-          {activeCategory === 'all' && (
-            <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)] px-1">
-              Preferences &amp; Quality of Life
+      <div className="lg:grid lg:grid-cols-[240px_minmax(0,1fr)] lg:gap-8 lg:items-start">
+        {/* Desktop Website Sidebar Navigation */}
+        <aside
+          aria-label="Settings sections"
+          className="hidden lg:block lg:sticky lg:top-6 space-y-5"
+        >
+          {desktopNavGroups.map((grp) => (
+            <div key={grp.group} className="space-y-1">
+              <div className="px-3 text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)] mb-1.5">
+                {grp.group}
+              </div>
+              {grp.items.map((item) => {
+                const isActive = desktopSection === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setDesktopSection(item.id)}
+                    className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-left text-xs transition ${
+                      isActive
+                        ? 'bg-[var(--accent-soft)] text-[var(--accent)] font-bold'
+                        : 'text-[var(--text-secondary)] hover:bg-[var(--bg-card)] hover:text-[var(--text-primary)] font-semibold'
+                    }`}
+                  >
+                    {item.icon}
+                    <span className="truncate">{item.label}</span>
+                  </button>
+                );
+              })}
             </div>
-          )}
+          ))}
+
+          <div className="pt-3 border-t border-[var(--border-subtle)]">
+            <button
+              type="button"
+              onClick={() => setDesktopSection('all')}
+              className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-left text-xs transition ${
+                desktopSection === 'all'
+                  ? 'bg-[var(--accent-soft)] text-[var(--accent)] font-bold'
+                  : 'text-[var(--text-secondary)] hover:bg-[var(--bg-card)] hover:text-[var(--text-primary)] font-semibold'
+              }`}
+            >
+              <LayoutGrid className="h-4 w-4 shrink-0" />
+              <span>All Settings</span>
+            </button>
+          </div>
+        </aside>
+
+        <div className="space-y-4 min-w-0">
+      {/* ================= PREFERENCES & QOL (TOP) ================= */}
+      <div
+        className={`${showPrefs ? 'space-y-3' : 'hidden'} ${
+          desktopSection === 'all' ||
+          desktopSection === 'display_dashboard' ||
+          desktopSection === 'workout_experience'
+            ? 'lg:block lg:space-y-4'
+            : 'lg:hidden'
+        }`}
+      >
+        {activeCategory === 'all' && (
+          <div className="lg:hidden text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)] px-1">
+            Preferences &amp; Quality of Life
+          </div>
+        )}
 
           <SettingsCard
+            wrapperClassName={getCardWrapperClass(showPrefs, 'display_dashboard')}
             title="Display & Dashboard"
             subtitle={`${settings.theme === 'dark' ? 'Dark' : 'Light'} · ${settings.units.toUpperCase()} · Goal ${
               settings.weeklySessionGoal ?? 3
@@ -782,6 +982,7 @@ export function SettingsView({
           </SettingsCard>
 
           <SettingsCard
+            wrapperClassName={getCardWrapperClass(showPrefs, 'workout_experience')}
             title="Workout Experience & Swipes"
             subtitle="Auto-minimize lifts, rest timer, awake screen & swipe controls"
             isOpen={isSectionOpen('workout_experience')}
@@ -1180,18 +1381,27 @@ export function SettingsView({
             )}
           </SettingsCard>
         </div>
-      )}
 
       {/* ================= TRAINING PROTOCOL & GEAR ================= */}
-      {showTraining && (
-        <div className="space-y-3">
-          {activeCategory === 'all' && (
-            <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)] px-1 pt-1">
-              Training Split, Equipment &amp; Protocol
-            </div>
-          )}
+      <div
+        className={`${showTraining ? 'space-y-3' : 'hidden'} ${
+          desktopSection === 'all' ||
+          desktopSection === 'training_split' ||
+          desktopSection === 'equipment' ||
+          desktopSection === 'protocol' ||
+          desktopSection === 'custom_exercises'
+            ? 'lg:block lg:space-y-4'
+            : 'lg:hidden'
+        }`}
+      >
+        {activeCategory === 'all' && (
+          <div className="lg:hidden text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)] px-1 pt-1">
+            Training Split, Equipment &amp; Protocol
+          </div>
+        )}
 
           <SettingsCard
+            wrapperClassName={getCardWrapperClass(showTraining, 'training_split')}
             title="Training Split"
             subtitle={SPLITS[settings.activeSplit].name}
             isOpen={isSectionOpen('split')}
@@ -1233,6 +1443,7 @@ export function SettingsView({
           </SettingsCard>
 
           <SettingsCard
+            wrapperClassName={getCardWrapperClass(showTraining, 'equipment')}
             title="Gym Equipment"
             subtitle={`${
               settings.activeGymProfile === 'custom'
@@ -1394,6 +1605,7 @@ export function SettingsView({
           </SettingsCard>
 
           <SettingsCard
+            wrapperClassName={getCardWrapperClass(showTraining, 'protocol')}
             title="Training Protocol Targets"
             subtitle={`${settings.liftsPerWorkout} lifts · ${settings.setsPerLift}/${
               settings.isolationSetsPerLift ?? 2
@@ -1580,6 +1792,7 @@ export function SettingsView({
           </SettingsCard>
 
           <SettingsCard
+            wrapperClassName={getCardWrapperClass(showTraining, 'custom_exercises')}
             title="Custom Exercises"
             subtitle={`${customExercises.length} custom lift${
               customExercises.length === 1 ? '' : 's'
@@ -1638,18 +1851,27 @@ export function SettingsView({
             )}
           </SettingsCard>
         </div>
-      )}
 
       {/* ================= INTEGRATIONS & CLOUD (BOTTOM) ================= */}
-      {showIntegrations && (
-        <div className="space-y-3">
-          {activeCategory === 'all' && (
-            <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)] px-1 pt-1">
-              Integrations, Runner &amp; Account
-            </div>
-          )}
+      <div
+        className={`${showIntegrations ? 'space-y-3' : 'hidden'} ${
+          desktopSection === 'all' ||
+          desktopSection === 'runner' ||
+          desktopSection === 'strava' ||
+          desktopSection === 'coach' ||
+          desktopSection === 'cloud'
+            ? 'lg:block lg:space-y-4'
+            : 'lg:hidden'
+        }`}
+      >
+        {activeCategory === 'all' && (
+          <div className="lg:hidden text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)] px-1 pt-1">
+            Integrations, Runner &amp; Account
+          </div>
+        )}
 
           <SettingsCard
+            wrapperClassName={getCardWrapperClass(showIntegrations, 'runner')}
             title="Runner Features & Watch Sync"
             subtitle={
               settings.runnerFeaturesEnabled
@@ -1942,6 +2164,7 @@ export function SettingsView({
           </SettingsCard>
 
           <SettingsCard
+            wrapperClassName={getCardWrapperClass(showIntegrations, 'strava')}
             title="Strava Integration"
             subtitle={
               stravaStatus.connected
@@ -2087,6 +2310,7 @@ export function SettingsView({
 
           {COACHING_FEATURES_ENABLED && (
             <SettingsCard
+              wrapperClassName={getCardWrapperClass(showIntegrations, 'coach')}
               title="Coaching & Team"
               subtitle={
                 settings.coachModeEnabled
@@ -2232,6 +2456,7 @@ export function SettingsView({
           )}
 
           <SettingsCard
+            wrapperClassName={getCardWrapperClass(showIntegrations, 'cloud')}
             title="Cloud Sync & Account"
             subtitle={userEmail ?? 'Local device backup & account management'}
             icon={
@@ -2569,7 +2794,8 @@ export function SettingsView({
             </div>
           </SettingsCard>
         </div>
-      )}
+        </div>
+      </div>
 
       {showEstimator && (
         <div

@@ -2,6 +2,7 @@ import { buildExerciseMap } from '../data/exercises';
 import { MUSCLE_LABELS } from '../data/splits';
 import { calculateMuscleFreshness } from '../engine/freshness';
 import { formatWeightDisplay } from '../engine/progression';
+import { computeCumulativeVolume, getVolumeEquivalency } from '../lib/volumeEquivalency';
 import type { PlannedWorkout } from '../types/running';
 import type {
   ExerciseDef,
@@ -133,6 +134,8 @@ export interface WeeklyDigestData {
   tonnageThisWeek: number;
   tonnagePrevWeek: number;
   tonnageDeltaPct: number | null;
+  cumulativeVolume: number;
+  volumeEquivalencyHeadline: string;
   workingSetsThisWeek: number;
   runsThisWeek: number;
   runDistanceThisWeek: number;
@@ -215,6 +218,9 @@ export function computeWeeklyDigestData(params: {
     const t = new Date(w.completedAt).getTime();
     return t >= twoWeeksAgoMs && t < oneWeekAgoMs;
   });
+
+  const cumulativeVolume = computeCumulativeVolume(workouts);
+  const volumeEquiv = getVolumeEquivalency(cumulativeVolume, units);
 
   const tonnageThisWeek = Math.round(
     thisWeekWorkouts.reduce((sum, w) => sum + (w.totalVolume || 0), 0)
@@ -406,6 +412,8 @@ export function computeWeeklyDigestData(params: {
     tonnageThisWeek,
     tonnagePrevWeek,
     tonnageDeltaPct,
+    cumulativeVolume,
+    volumeEquivalencyHeadline: volumeEquiv.headline,
     workingSetsThisWeek,
     runsThisWeek,
     runDistanceThisWeek: toRunDist(runMetersThis),
@@ -561,6 +569,16 @@ export function renderWeeklyDigestHtml(
                   </td>
                 </tr>
               </table>
+
+              ${
+                data.cumulativeVolume > 0
+                  ? `<div style="margin:0 0 18px;padding:14px 16px;border-radius:12px;background:#f8fafc;border:1px solid #e2e8f0;">
+                      <div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:#ea580c;margin-bottom:4px;">Lifetime Tonnage Fun Fact</div>
+                      <div style="font-size:14px;font-weight:700;color:#0f172a;">${escapeHtml(data.volumeEquivalencyHeadline)}</div>
+                      <div style="font-size:11px;color:#64748b;margin-top:3px;">${Math.round(data.cumulativeVolume).toLocaleString()} ${escapeHtml(data.units)} lifted across all logged Foundry sessions.</div>
+                    </div>`
+                  : ''
+              }
 
               ${prRowsHtml}
               ${workoutsHtml}

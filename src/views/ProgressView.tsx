@@ -7,6 +7,7 @@ import {
   Dumbbell,
   Flame,
   HelpCircle,
+  RefreshCw,
   Search,
   SlidersHorizontal,
   TrendingUp,
@@ -38,6 +39,7 @@ import {
   PROGRESS_STAT_ORDER,
   resolveProgressStatCards,
 } from '../lib/progressStats';
+import { computeCumulativeVolume, getVolumeEquivalency } from '../lib/volumeEquivalency';
 import type { PlannedWorkout } from '../types/running';
 import type {
   ExerciseDef,
@@ -201,6 +203,7 @@ export function ProgressView({
   const [selectedMuscle, setSelectedMuscle] = useState<MuscleGroup | null>(null);
   const [showEffortInfo, setShowEffortInfo] = useState(false);
   const [showStatPicker, setShowStatPicker] = useState(false);
+  const [equivOffset, setEquivOffset] = useState(0);
 
   const exerciseMap = useMemo(
     () => buildExerciseMap(customExercises),
@@ -210,6 +213,15 @@ export function ProgressView({
   const completed = useMemo(
     () => workouts.filter((w) => Boolean(w.completedAt)),
     [workouts]
+  );
+
+  const cumulativeVolume = useMemo(
+    () => computeCumulativeVolume(completed),
+    [completed]
+  );
+  const volumeEquiv = useMemo(
+    () => getVolumeEquivalency(cumulativeVolume, units, equivOffset),
+    [cumulativeVolume, units, equivOffset]
   );
 
   const effectivePlannedWorkouts = useMemo(
@@ -555,6 +567,54 @@ export function ProgressView({
           </div>
         </div>
       )}
+
+      {/* Lifetime Cumulative Tonnage Fun Equivalency */}
+      <section className="rounded-2xl border border-[var(--border-subtle)] bg-gradient-to-br from-[var(--bg-card)] via-[var(--bg-card)] to-[var(--accent-soft)]/35 p-4 lg:p-5">
+        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+          <div className="flex items-start sm:items-center gap-3.5 min-w-0">
+            <div
+              aria-hidden="true"
+              className="h-12 w-12 lg:h-14 lg:w-14 rounded-2xl bg-[var(--accent-soft)] border border-[var(--accent)]/25 flex items-center justify-center text-2xl lg:text-3xl shrink-0"
+            >
+              {volumeEquiv.emoji}
+            </div>
+            <div className="min-w-0 space-y-1">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--accent)]">
+                Lifetime Weight Moved · {formatVolume(cumulativeVolume, units)}
+              </div>
+              <div className="text-base lg:text-lg font-extrabold leading-snug text-[var(--text-primary)]">
+                {volumeEquiv.headline}
+              </div>
+              {cumulativeVolume > 0 && (
+                <div className="flex items-center gap-2.5 text-[11px] text-[var(--text-muted)] pt-0.5">
+                  <div className="w-36 sm:w-48 h-1.5 rounded-full bg-[var(--bg-surface)] overflow-hidden">
+                    <div
+                      className="h-full bg-[var(--accent)] rounded-full transition-all"
+                      style={{ width: `${volumeEquiv.progressToNextPct}%` }}
+                    />
+                  </div>
+                  <span className="tabular-nums">
+                    {volumeEquiv.totalLbs.toLocaleString()} lbs total across {completed.length}{' '}
+                    session{completed.length === 1 ? '' : 's'}
+                  </span>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {cumulativeVolume > 0 && (
+            <button
+              type="button"
+              onClick={() => setEquivOffset((prev) => prev + 1)}
+              className="self-start lg:self-center h-9 px-3 rounded-xl bg-[var(--bg-card)] hover:border-[var(--accent)] border border-[var(--border-subtle)] text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] inline-flex items-center gap-1.5 shrink-0 transition"
+              title="Cycle through fun weight comparisons"
+            >
+              <RefreshCw className="h-3.5 w-3.5 text-[var(--accent)]" />
+              Another comparison
+            </button>
+          )}
+        </div>
+      </section>
 
       {/* Consistency Heatmap + Muscle Heat Map Side-by-Side on Desktop */}
       <div className="space-y-5 lg:space-y-0 lg:grid lg:grid-cols-2 lg:gap-5 lg:items-start">

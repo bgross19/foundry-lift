@@ -102,6 +102,10 @@ describe('weeklyDigest', () => {
     expect(data.tonnageThisWeek).toBe(10000);
     expect(data.tonnagePrevWeek).toBe(8000);
     expect(data.tonnageDeltaPct).toBe(25);
+    expect(data.cumulativeVolume).toBe(18000);
+    expect(data.volumeEquivalencyHeadline).toBe(
+      "So far, you've lifted about 6 Volkswagens, nice!"
+    );
     expect(data.prsThisWeek.length).toBe(1);
     expect(data.prsThisWeek[0].bestSetLabel).toContain('225 lbs');
     expect(data.upcomingScheduled.length).toBe(1);
@@ -128,6 +132,8 @@ describe('weeklyDigest', () => {
 
     expect(html).not.toContain('<script>alert(1)</script>');
     expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
+    expect(html).toContain('Lifetime Tonnage Fun Fact');
+    expect(html).toContain("So far, you&#39;ve lifted about");
     expect(html).toContain('https://app.foundrylift.com/?unsub=abc');
     expect(escapeHtml(`"a"&'b'`)).toBe('&quot;a&quot;&amp;&#39;b&#39;');
   });

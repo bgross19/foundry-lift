@@ -10,6 +10,16 @@ export interface ReleaseNote {
  */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '2.32.0',
+    date: '2026-12-11',
+    title: 'Standardized Brand Icon, Website Settings, History Filters & Tonnage Fun Facts',
+    highlights: [
+      'Standardized the signature white-on-red diagonal barbell icon across browser favicons, PWA home screen icons (`192px`, `512px`, `180px`), and all marketing/support pages, plus added a full Pricing & FAQ accordion section to foundrylift.com.',
+      'Upgraded Desktop Studio views: Browse Plans now opens a 2-column web catalog with a side-by-side Race Plan Configurator, Settings uses a classic desktop sidebar layout instead of mobile accordions, and Workout History adds Lifts/Runs/Mobility/PRs toggles with a bold "Selected" inspector highlight.',
+      'Added a cumulative weight-moved equivalency milestone banner in Progress (e.g. "So far, you\'ve lifted about 22 Volkswagens, nice!") with comparison cycling and included it inside Weekly Progress Emails.',
+    ],
+  },
+  {
     version: '2.31.1',
     date: '2026-12-10',
     title: 'High-Contrast Schedule Button',
