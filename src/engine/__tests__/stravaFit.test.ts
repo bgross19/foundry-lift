@@ -4,7 +4,15 @@ import { describe, expect, it } from 'vitest';
 import { EXERCISES, EXERCISE_MAP } from '../../data/exercises';
 import type { ExerciseDef, Workout } from '../../types/workout';
 import { encodeWorkoutToFitBase64, encodeWorkoutToFitBytes } from '../stravaFit';
-import { FOUNDRY_TO_FIT_EXERCISE, resolveFitExercise } from '../stravaFitMapping';
+import {
+  CLASSIC_FIT_SUBTYPE_MAX,
+  FIT_EXERCISE_CATEGORY,
+  FOUNDRY_TO_FIT_EXERCISE,
+  KEYWORD_RULES,
+  PATTERN_FALLBACKS,
+  resolveFitExercise,
+} from '../stravaFitMapping';
+import type { FitExerciseMapping } from '../stravaFitMapping';
 
 function toEpochMs(dt: Types.DateTime | undefined): number {
   if (dt instanceof Date) return dt.getTime();
@@ -22,15 +30,28 @@ function decodeBase64ToBytes(b64: string): Uint8Array {
 }
 
 describe('Strava FIT strength encoding', () => {
-  it('maps every single built-in Foundry exercise to a valid Garmin FIT category and subtype', () => {
+  it('maps every built-in exercise, fallback, and keyword rule to classic FIT 20.x categories and subtypes', () => {
     const categories = Profile.types.exerciseCategory as Record<string, string>;
 
-    for (const ex of EXERCISES) {
-      const mapping = FOUNDRY_TO_FIT_EXERCISE[ex.id];
-      expect(mapping, `Missing FOUNDRY_TO_FIT_EXERCISE entry for ${ex.id}`).toBeDefined();
+    const assertClassicFitMapping = (label: string, mapping: FitExerciseMapping) => {
+      expect(
+        mapping.category,
+        `Non-classic FIT category ${mapping.category} for ${label}`
+      ).toBeLessThanOrEqual(31);
+      expect(mapping.category).not.toBe(FIT_EXERCISE_CATEGORY.unknown);
+
+      const maxClassicSubtype = CLASSIC_FIT_SUBTYPE_MAX[mapping.category];
+      expect(
+        maxClassicSubtype,
+        `Missing CLASSIC_FIT_SUBTYPE_MAX entry for category ${mapping.category} (${label})`
+      ).toBeDefined();
+      expect(
+        mapping.categorySubtype,
+        `Post-2021 subtype ${mapping.categorySubtype} > classic max ${maxClassicSubtype} for ${label}`
+      ).toBeLessThanOrEqual(maxClassicSubtype);
 
       const categoryName = categories[String(mapping.category)];
-      expect(categoryName, `Invalid FIT category ID ${mapping.category} for ${ex.id}`).toBeDefined();
+      expect(categoryName, `Invalid FIT category ID ${mapping.category} for ${label}`).toBeDefined();
 
       const subtypeTable = (Profile.types as Record<string, Record<string, string>>)[
         `${categoryName}ExerciseName`
@@ -38,12 +59,26 @@ describe('Strava FIT strength encoding', () => {
       expect(subtypeTable, `Missing subtype table for ${categoryName}`).toBeDefined();
       expect(
         subtypeTable[String(mapping.categorySubtype)],
-        `Invalid subtype ${mapping.categorySubtype} in ${categoryName}ExerciseName for ${ex.id}`
+        `Invalid subtype ${mapping.categorySubtype} in ${categoryName}ExerciseName for ${label}`
       ).toBeDefined();
+    };
+
+    for (const ex of EXERCISES) {
+      const mapping = FOUNDRY_TO_FIT_EXERCISE[ex.id];
+      expect(mapping, `Missing FOUNDRY_TO_FIT_EXERCISE entry for ${ex.id}`).toBeDefined();
+      assertClassicFitMapping(`exercise:${ex.id}`, mapping);
+    }
+
+    for (const [pattern, mapping] of Object.entries(PATTERN_FALLBACKS)) {
+      assertClassicFitMapping(`pattern:${pattern}`, mapping);
+    }
+
+    for (const rule of KEYWORD_RULES) {
+      assertClassicFitMapping(`keyword:${rule.test.source}`, rule.mapping);
     }
   });
 
-  it('resolves custom exercises via keyword heuristics and movementPattern fallbacks', () => {
+  it('resolves custom exercises via keyword heuristics, fallback IDs, and movementPattern fallbacks', () => {
     const customSquat: ExerciseDef = {
       id: 'custom_1',
       name: 'Safety Bar Box Squat',
@@ -59,6 +94,43 @@ describe('Strava FIT strength encoding', () => {
     const sqMap = resolveFitExercise(customSquat);
     expect(sqMap.category).toBe(28); // squat
 
+    const customBackExt: ExerciseDef = {
+      id: 'custom_back_extension_mxaj1pq0',
+      name: 'Back Extension',
+      category: 'isolation',
+      movementPattern: 'squat',
+      primaryMuscles: ['quads', 'back'],
+      secondaryMuscles: [],
+      requiredEquipment: ['machine'],
+      loadType: 'bodyweight_plus',
+      runnerFriendly: true,
+      formCue: 'Hinge cleanly',
+    };
+    const backExtMap = resolveFitExercise(customBackExt);
+    expect(backExtMap.category).toBe(13); // hyperextension
+    expect(backExtMap.categorySubtype).toBe(28); // weightedStaticBackExtension
+
+    const customStepUp: ExerciseDef = {
+      id: 'custom_step_up_mx7ulhve',
+      name: 'Step up',
+      category: 'compound',
+      movementPattern: 'squat',
+      primaryMuscles: ['quads'],
+      secondaryMuscles: [],
+      requiredEquipment: ['dumbbell'],
+      loadType: 'dumbbell',
+      runnerFriendly: true,
+      formCue: 'Drive through heel',
+    };
+    const stepUpMap = resolveFitExercise(customStepUp);
+    expect(stepUpMap.category).toBe(28); // squat
+    expect(stepUpMap.categorySubtype).toBe(66); // stepUp
+
+    // Even if custom definition was deleted, normalized exerciseId resolves meaningfully
+    const deletedCustomMap = resolveFitExercise(undefined, 'custom_back_extension_mxaj1pq0');
+    expect(deletedCustomMap.category).toBe(13); // hyperextension
+    expect(deletedCustomMap.categorySubtype).toBe(28);
+
     const customFallback: ExerciseDef = {
       id: 'custom_2',
       name: 'Mystery Posterior Maker',
@@ -73,7 +145,7 @@ describe('Strava FIT strength encoding', () => {
     };
     const hingeMap = resolveFitExercise(customFallback);
     expect(hingeMap.category).toBe(8); // deadlift
-    expect(hingeMap.categorySubtype).toBe(23); // romanianDeadlift
+    expect(hingeMap.categorySubtype).toBe(1); // barbellStraightLegDeadlift
   });
 
   it('returns null when workout has zero completed working sets', () => {
