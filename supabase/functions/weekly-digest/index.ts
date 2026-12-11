@@ -49,6 +49,42 @@ function formatExerciseLabel(id: string): string {
     .join(" ");
 }
 
+const VOLUME_EQUIVALENCY_TIERS = [
+  { id: "bowling_ball", singular: "bowling ball", plural: "bowling balls", weightLbs: 16 },
+  { id: "golden_retriever", singular: "golden retriever", plural: "golden retrievers", weightLbs: 65 },
+  { id: "grizzly_bear", singular: "grizzly bear", plural: "grizzly bears", weightLbs: 600 },
+  { id: "volkswagen", singular: "Volkswagen", plural: "Volkswagens", weightLbs: 3000 },
+  { id: "african_elephant", singular: "African elephant", plural: "African elephants", weightLbs: 12000 },
+  { id: "school_bus", singular: "school bus", plural: "school buses", weightLbs: 25000 },
+  { id: "blue_whale", singular: "blue whale", plural: "blue whales", weightLbs: 300000 },
+  { id: "statue_of_liberty", singular: "Statue of Liberty", plural: "Statues of Liberty", weightLbs: 450000 },
+];
+
+function computeVolumeEquivalencyHeadline(totalVolume: number, units: string): string | null {
+  const safeVol = Math.max(0, Number(totalVolume) || 0);
+  const totalLbs = units === "kg" ? safeVol * 2.2046226 : safeVol;
+  if (totalLbs <= 0) return null;
+
+  let tierIdx = 7;
+  if (totalLbs < 500) tierIdx = 0;
+  else if (totalLbs < 3000) tierIdx = 1;
+  else if (totalLbs < 15000) tierIdx = 2;
+  else if (totalLbs < 150000) tierIdx = 3;
+  else if (totalLbs < 600000) tierIdx = 4;
+  else if (totalLbs < 2500000) tierIdx = 5;
+  else if (totalLbs < 10000000) tierIdx = 6;
+
+  const tier = VOLUME_EQUIVALENCY_TIERS[tierIdx];
+  const exactCount = totalLbs / tier.weightLbs;
+  const roundedDisplay = exactCount >= 10 ? Math.round(exactCount) : Math.round(exactCount * 10) / 10;
+  const countLabel =
+    roundedDisplay >= 10
+      ? roundedDisplay.toLocaleString()
+      : String(roundedDisplay).replace(/\.0$/, "");
+  const noun = roundedDisplay === 1 ? tier.singular : tier.plural;
+  return `So far, you've lifted about ${countLabel} ${noun}, nice!`;
+}
+
 function getLocalClock(now: Date, tz: string): {
   dateStr: string;
   dayOfWeek: number;
@@ -161,7 +197,7 @@ async function buildUserDigestPayload(
     .toISOString()
     .slice(0, 10);
 
-  const [settingsRes, workoutsRes, plannedRes] = await Promise.all([
+  const [settingsRes, workoutsRes, plannedRes, lifetimeWorkoutsRes] = await Promise.all([
     admin
       .from("user_settings")
       .select("units, preferences_json")
@@ -181,9 +217,21 @@ async function buildUserDigestPayload(
       .gte("scheduled_date", todayStr)
       .lte("scheduled_date", plus7Str)
       .order("scheduled_date", { ascending: true }),
+    admin
+      .from("workouts")
+      .select("total_volume")
+      .eq("user_id", userId)
+      .not("completed_at", "is", null),
   ]);
 
   const units = String(settingsRes.data?.units ?? "lbs");
+  const cumulativeVolume = Math.round(
+    (lifetimeWorkoutsRes.data ?? []).reduce(
+      (sum, row) => sum + (Number(row.total_volume ?? 0) || 0),
+      0
+    )
+  );
+  const volumeEquivalencyHeadline = computeVolumeEquivalencyHeadline(cumulativeVolume, units);
   const prefJson =
     (settingsRes.data?.preferences_json as Record<string, unknown> | null) ?? {};
   const weeklyGoal =
@@ -380,6 +428,15 @@ async function buildUserDigestPayload(
                   </td>
                 </tr>
               </table>
+              ${
+                volumeEquivalencyHeadline
+                  ? `<div style="margin:0 0 18px;padding:14px 16px;border-radius:12px;background:#f8fafc;border:1px solid #e2e8f0;">
+                      <div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:#ea580c;margin-bottom:4px;">Lifetime Tonnage Fun Fact</div>
+                      <div style="font-size:14px;font-weight:700;color:#0f172a;">${escapeHtml(volumeEquivalencyHeadline)}</div>
+                      <div style="font-size:11px;color:#64748b;margin-top:3px;">${cumulativeVolume.toLocaleString()} ${escapeHtml(units)} lifted across all logged Foundry sessions.</div>
+                    </div>`
+                  : ""
+              }
               ${recentHtml}
               ${upcomingHtml}
               <div style="text-align:center;margin:26px 0 8px;">
@@ -409,6 +466,11 @@ async function buildUserDigestPayload(
     `Sessions: ${thisWeek.length}/${weeklyGoal}`,
     `Tonnage: ${tonnageThis.toLocaleString()} ${units} (${deltaLabel})`,
     `Working Sets: ${workingSetsCount}`,
+    ...(volumeEquivalencyHeadline
+      ? [
+          `Lifetime Tonnage Fun Fact: ${volumeEquivalencyHeadline} (${cumulativeVolume.toLocaleString()} ${units} total)`,
+        ]
+      : []),
   ];
 
   if (opts.includeLifts && recentSlices.length > 0) {

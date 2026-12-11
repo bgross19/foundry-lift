@@ -46,7 +46,16 @@ describe('legal notices & Cloudflare hosting config', () => {
     expect(landingHtml).toContain('7-day');
     expect(landingHtml).toContain('$14.99');
     expect(landingHtml).toContain('Buy the app once');
+    expect(landingHtml).toContain('id="faq"');
+    expect(landingHtml).toContain('Buy Once, Optional Sync Pass');
     expect(landingHtml).not.toContain('3-day');
+
+    const faviconSvg = fs.readFileSync(
+      new URL('../../../public/favicon.svg', import.meta.url),
+      'utf8'
+    );
+    expect(faviconSvg).toContain('#E94A27');
+    expect(faviconSvg).toContain('#FFFFFF');
     expect(landingHtml).not.toContain('Coach Workspace');
     expect(landingHtml).not.toContain('Coaches &amp; Clubs');
     expect(COACHING_FEATURES_ENABLED).toBe(false);

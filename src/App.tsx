@@ -44,6 +44,7 @@ import {
 import { buildRepeatWorkout } from './engine/generator';
 import { toLocalDateString } from './engine/hybridPlan';
 import { getActivePlanProgress } from './engine/runPlans';
+import { getEffectiveRunUnit } from './engine/runningZones';
 import { deleteCurrentAccount } from './lib/accountClient';
 import {
   DEFAULT_STRIPE_BILLING_CONFIG,
@@ -1873,6 +1874,9 @@ export function App() {
                 units={settings.units}
                 customExercises={customExercises}
                 stravaConnected={stravaStatus.connected}
+                stravaRuns={effectiveStravaRuns}
+                plannedWorkouts={plannedWorkouts}
+                runDistanceUnit={getEffectiveRunUnit(settings)}
                 hasActiveDraft={Boolean(activeDraft)}
                 onPostToStrava={handlePostToStrava}
                 onRepeatWorkout={handleRepeatWorkout}

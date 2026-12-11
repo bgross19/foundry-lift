@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Activity,
   Award,
   Calendar,
   Check,
@@ -7,19 +8,24 @@ import {
   ChevronUp,
   Clock,
   Download,
+  Dumbbell,
   ExternalLink,
   Flame,
+  HeartPulse,
+  Mountain,
   Pencil,
   Plus,
   RotateCcw,
   Search,
   Share2,
+  Sparkles,
   Trash2,
   X,
 } from 'lucide-react';
 import { buildExerciseMap } from '../data/exercises';
 import { formatGymProfileLabel } from '../data/splits';
 import { getDumbbellMode } from '../engine/progression';
+import { formatDistanceMeters, formatPace } from '../engine/runningZones';
 import {
   computeWorkoutVolume,
   downloadBinaryFile,
@@ -28,12 +34,15 @@ import {
   formatVolume,
 } from '../lib/format';
 import {
-  extractHistoryMonths,
-  filterHistoryWorkouts,
+  buildUnifiedHistoryItems,
+  extractUnifiedHistoryMonths,
+  filterHistoryFeed,
   formatMonthKeyLabel,
-  getWorkoutMonthKey,
+  type HistoryActivityKind,
+  type HistoryFeedItem,
 } from '../lib/historyFilter';
-import type { ExerciseDef, Units, Workout } from '../types/workout';
+import type { PlannedWorkout, RunDistanceUnit } from '../types/running';
+import type { ExerciseDef, StravaRunSummary, Units, Workout } from '../types/workout';
 import { GymProfileIcon } from '../components/GymProfileIcon';
 
 interface Props {
@@ -41,6 +50,9 @@ interface Props {
   units: Units;
   customExercises: ExerciseDef[];
   stravaConnected: boolean;
+  stravaRuns?: StravaRunSummary[];
+  plannedWorkouts?: PlannedWorkout[];
+  runDistanceUnit?: RunDistanceUnit;
   hasActiveDraft: boolean;
   onPostToStrava: (workout: Workout) => Promise<void>;
   onRepeatWorkout: (source: Workout) => void;
@@ -53,6 +65,9 @@ export function HistoryView({
   units,
   customExercises,
   stravaConnected,
+  stravaRuns = [],
+  plannedWorkouts = [],
+  runDistanceUnit = units === 'kg' ? 'km' : 'mi',
   hasActiveDraft,
   onPostToStrava,
   onRepeatWorkout,
@@ -68,6 +83,8 @@ export function HistoryView({
   const [stravaError, setStravaError] = useState<string | null>(null);
   const [fitDownloadStatus, setFitDownloadStatus] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
+  const [selectedTypes, setSelectedTypes] = useState<HistoryActivityKind[]>([]);
+  const [prsOnly, setPrsOnly] = useState(false);
   const [selectedMonth, setSelectedMonth] = useState<string>('all');
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
@@ -80,26 +97,53 @@ export function HistoryView({
     [customExercises]
   );
 
-  const totalCompletedCount = useMemo(
-    () => workouts.filter((w) => Boolean(w.completedAt)).length,
-    [workouts]
+  const unifiedItems = useMemo(
+    () =>
+      buildUnifiedHistoryItems({
+        workouts,
+        exerciseMap,
+        stravaRuns,
+        plannedWorkouts,
+      }),
+    [workouts, exerciseMap, stravaRuns, plannedWorkouts]
   );
 
-  const monthOptions = useMemo(() => extractHistoryMonths(workouts), [workouts]);
+  const typeCounts = useMemo(() => {
+    let lift = 0;
+    let run = 0;
+    let mobility = 0;
+    let prs = 0;
+    for (const item of unifiedItems) {
+      if (item.kind === 'lift') lift++;
+      else if (item.kind === 'run') run++;
+      else mobility++;
+      if (item.kind !== 'run' && item.prCount > 0) prs++;
+    }
+    return { total: unifiedItems.length, lift, run, mobility, prs };
+  }, [unifiedItems]);
 
-  const filteredWorkouts = useMemo(
+  const monthOptions = useMemo(() => extractUnifiedHistoryMonths(unifiedItems), [unifiedItems]);
+
+  const filteredItems = useMemo(
     () =>
-      filterHistoryWorkouts(workouts, exerciseMap, {
+      filterHistoryFeed(unifiedItems, exerciseMap, {
         query: searchQuery,
         monthKey: selectedMonth,
         fromDate,
         toDate,
+        activityTypes: selectedTypes,
+        prsOnly,
       }),
-    [workouts, exerciseMap, searchQuery, selectedMonth, fromDate, toDate]
+    [unifiedItems, exerciseMap, searchQuery, selectedMonth, fromDate, toDate, selectedTypes, prsOnly]
   );
 
   const hasActiveFilter = Boolean(
-    searchQuery.trim() || selectedMonth !== 'all' || fromDate || toDate
+    searchQuery.trim() ||
+      selectedMonth !== 'all' ||
+      fromDate ||
+      toDate ||
+      selectedTypes.length > 0 ||
+      prsOnly
   );
 
   const clearFilters = () => {
@@ -107,21 +151,31 @@ export function HistoryView({
     setSelectedMonth('all');
     setFromDate('');
     setToDate('');
+    setSelectedTypes([]);
+    setPrsOnly(false);
+  };
+
+  const toggleActivityType = (kind: HistoryActivityKind) => {
+    setSelectedTypes((prev) =>
+      prev.includes(kind) ? prev.filter((k) => k !== kind) : [...prev, kind]
+    );
   };
 
   const grouped = useMemo(() => {
-    const map = new Map<string, { label: string; items: Workout[] }>();
-    for (const w of filteredWorkouts) {
-      const monthKey = getWorkoutMonthKey(w);
-      const existing = map.get(monthKey);
+    const map = new Map<string, { label: string; items: HistoryFeedItem[] }>();
+    for (const item of filteredItems) {
+      const existing = map.get(item.monthKey);
       if (existing) {
-        existing.items.push(w);
+        existing.items.push(item);
       } else {
-        map.set(monthKey, { label: formatMonthKeyLabel(monthKey), items: [w] });
+        map.set(item.monthKey, { label: formatMonthKeyLabel(item.monthKey), items: [item] });
       }
     }
     return Array.from(map.entries());
-  }, [filteredWorkouts]);
+  }, [filteredItems]);
+
+  const previewItem =
+    filteredItems.find((item) => item.id === desktopPreviewId) ?? filteredItems[0] ?? null;
 
   const activeDetail = workouts.find((w) => w.id === selectedId) ?? null;
 
@@ -208,16 +262,17 @@ export function HistoryView({
   const filteredSummary = useMemo(() => {
     let totalVolume = 0;
     let totalPrs = 0;
-    for (const w of filteredWorkouts) {
-      totalVolume += w.totalVolume || 0;
-      for (const ex of w.exercises) {
-        for (const s of ex.sets) {
-          if (s.isPr && !s.isWarmup) totalPrs++;
-        }
+    let totalRunMeters = 0;
+    for (const item of filteredItems) {
+      if (item.kind === 'run') {
+        totalRunMeters += item.distanceMeters || 0;
+      } else {
+        totalVolume += item.workout.totalVolume || 0;
+        totalPrs += item.prCount;
       }
     }
-    return { totalVolume, totalPrs };
-  }, [filteredWorkouts]);
+    return { totalVolume, totalPrs, totalRunMeters };
+  }, [filteredItems]);
 
   return (
     <div className="space-y-5 pb-28">
@@ -226,16 +281,16 @@ export function HistoryView({
           <h2 className="text-xl font-bold">Workout History</h2>
           <p className="text-xs text-[var(--text-secondary)]">
             {hasActiveFilter
-              ? `${filteredWorkouts.length} of ${totalCompletedCount} sessions match · tap any to inspect`
-              : `${totalCompletedCount} logged sessions · tap any to inspect or edit`}
+              ? `${filteredItems.length} of ${typeCounts.total} sessions match · select any to inspect`
+              : `${typeCounts.total} logged sessions · lifts, runs & mobility`}
           </p>
         </div>
       </div>
 
-      <div className="lg:grid lg:grid-cols-[380px_minmax(0,1fr)] lg:gap-5 lg:items-start space-y-5 lg:space-y-0">
+      <div className="lg:grid lg:grid-cols-[400px_minmax(0,1fr)] lg:gap-6 lg:items-start space-y-5 lg:space-y-0">
       <div className="space-y-4">
-      {totalCompletedCount > 0 && (
-        <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3 space-y-2">
+      {typeCounts.total > 0 && (
+        <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3 space-y-2.5">
           <div className="flex items-center gap-2">
             <div className="relative flex-1 min-w-0">
               <Search className="h-3.5 w-3.5 text-[var(--text-muted)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -243,7 +298,7 @@ export function HistoryView({
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search workouts, lifts, muscles, notes..."
+                placeholder="Search workouts, lifts, runs, muscles..."
                 className="w-full h-9 pl-8 pr-8 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)] text-xs focus:outline-none focus:border-[var(--accent)]"
               />
               {searchQuery && (
@@ -271,6 +326,74 @@ export function HistoryView({
             </button>
           </div>
 
+          {/* Activity Type Filter Toggles */}
+          <div
+            className="flex flex-wrap items-center gap-1.5"
+            role="group"
+            aria-label="Filter history by activity type"
+          >
+            <button
+              type="button"
+              onClick={() => setSelectedTypes([])}
+              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition ${
+                selectedTypes.length === 0
+                  ? 'bg-[var(--accent)] border-[var(--accent)] text-white'
+                  : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              All ({typeCounts.total})
+            </button>
+            <button
+              type="button"
+              onClick={() => toggleActivityType('lift')}
+              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border inline-flex items-center gap-1 transition ${
+                selectedTypes.includes('lift')
+                  ? 'bg-[var(--accent)] border-[var(--accent)] text-white'
+                  : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              <Dumbbell className="h-3 w-3" />
+              Lifts ({typeCounts.lift})
+            </button>
+            <button
+              type="button"
+              onClick={() => toggleActivityType('run')}
+              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border inline-flex items-center gap-1 transition ${
+                selectedTypes.includes('run')
+                  ? 'bg-[var(--blue)] border-[var(--blue)] text-white'
+                  : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              <Activity className="h-3 w-3" />
+              Runs ({typeCounts.run})
+            </button>
+            <button
+              type="button"
+              onClick={() => toggleActivityType('mobility')}
+              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border inline-flex items-center gap-1 transition ${
+                selectedTypes.includes('mobility')
+                  ? 'bg-[var(--amber)] border-[var(--amber)] text-white'
+                  : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              <Sparkles className="h-3 w-3" />
+              Mobility ({typeCounts.mobility})
+            </button>
+            <button
+              type="button"
+              onClick={() => setPrsOnly((prev) => !prev)}
+              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border inline-flex items-center gap-1 transition ${
+                prsOnly
+                  ? 'bg-[var(--amber-soft)] border-[var(--amber)] text-[var(--amber)]'
+                  : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              }`}
+              title="Only show sessions containing personal records"
+            >
+              <Award className="h-3 w-3" />
+              PRs ({typeCounts.prs})
+            </button>
+          </div>
+
           <div className="flex items-center gap-2">
             <select
               value={selectedMonth}
@@ -278,7 +401,7 @@ export function HistoryView({
               aria-label="Filter by month"
               className="flex-1 h-8 px-2.5 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)] text-xs font-semibold"
             >
-              <option value="all">All Months ({totalCompletedCount})</option>
+              <option value="all">All Months ({typeCounts.total})</option>
               {monthOptions.map((m) => (
                 <option key={m.key} value={m.key}>
                   {m.label} ({m.count})
@@ -321,16 +444,26 @@ export function HistoryView({
         </div>
       )}
 
-      {filteredWorkouts.length > 0 && (
+      {filteredItems.length > 0 && (
         <div className="rounded-xl bg-[var(--bg-surface)]/70 border border-[var(--border-subtle)] px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs tabular-nums">
           <span className="font-semibold text-[var(--text-primary)]">
-            {filteredWorkouts.length} session{filteredWorkouts.length === 1 ? '' : 's'}
+            {filteredItems.length} session{filteredItems.length === 1 ? '' : 's'}
           </span>
-          <span className="text-[var(--text-secondary)]">
-            {formatVolume(filteredSummary.totalVolume, units)} ·{' '}
-            <span className="text-[var(--amber)] font-semibold">
-              {filteredSummary.totalPrs} PR{filteredSummary.totalPrs === 1 ? '' : 's'}
-            </span>
+          <span className="text-[var(--text-secondary)] flex flex-wrap items-center gap-1.5">
+            {filteredSummary.totalVolume > 0 && (
+              <span>{formatVolume(filteredSummary.totalVolume, units)}</span>
+            )}
+            {filteredSummary.totalRunMeters > 0 && (
+              <span>
+                {filteredSummary.totalVolume > 0 ? '· ' : ''}
+                {formatDistanceMeters(filteredSummary.totalRunMeters, runDistanceUnit)} run
+              </span>
+            )}
+            {filteredSummary.totalPrs > 0 && (
+              <span className="text-[var(--amber)] font-semibold">
+                · {filteredSummary.totalPrs} PR{filteredSummary.totalPrs === 1 ? '' : 's'}
+              </span>
+            )}
           </span>
         </div>
       )}
@@ -339,14 +472,14 @@ export function HistoryView({
         <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-8 text-center space-y-2">
           <Calendar className="h-8 w-8 text-[var(--text-muted)] mx-auto" />
           <div className="font-semibold text-sm">
-            {totalCompletedCount === 0 ? 'No workouts logged yet' : 'No matching workouts'}
+            {typeCounts.total === 0 ? 'No workouts logged yet' : 'No matching sessions'}
           </div>
           <p className="text-xs text-[var(--text-secondary)]">
-            {totalCompletedCount === 0
-              ? 'Finish your first session on the Train tab and it will appear here and sync to the cloud.'
-              : 'Try clearing your search or widening the month / date range filter.'}
+            {typeCounts.total === 0
+              ? 'Finish your first lift, run, or mobility session and it will appear here and sync to the cloud.'
+              : 'Try clearing your search or switching activity type / date filters.'}
           </p>
-          {totalCompletedCount > 0 && hasActiveFilter && (
+          {typeCounts.total > 0 && hasActiveFilter && (
             <button
               type="button"
               onClick={clearFilters}
@@ -387,231 +520,453 @@ export function HistoryView({
                 </span>
               </button>
               {!isCollapsed &&
-                group.items.map((w) => {
-              const prCount = w.exercises.reduce(
-                (acc, e) => acc + e.sets.filter((s) => s.isPr && !s.isWarmup).length,
-                0
-              );
-              const workingCount = w.exercises.reduce(
-                (acc, e) => acc + e.sets.filter((s) => !s.isWarmup && s.completed).length,
-                0
-              );
+                group.items.map((item) => {
+                  const isSelectedOnDesktop = previewItem?.id === item.id;
 
-              const isCardDeleting = cardConfirmDeleteId === w.id;
+                  if (item.kind === 'run') {
+                    const paceLabel =
+                      item.distanceMeters > 50 && item.durationSec > 0
+                        ? formatPace(
+                            item.durationSec / (item.distanceMeters / 1000),
+                            runDistanceUnit
+                          )
+                        : null;
 
-              return (
-                <div
-                  key={w.id}
-                  role="button"
-                  tabIndex={0}
-                  onClick={() => {
-                    setDesktopPreviewId(w.id);
-                    if (typeof window === 'undefined' || window.innerWidth < 1024) {
-                      openDetail(w);
-                    }
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      setDesktopPreviewId(w.id);
-                      if (typeof window === 'undefined' || window.innerWidth < 1024) {
-                        openDetail(w);
-                      }
-                    }
-                  }}
-                  className={`w-full text-left rounded-2xl border bg-[var(--bg-card)] p-4 hover:border-[var(--accent)]/50 transition cursor-pointer ${
-                    desktopPreviewId === w.id
-                      ? 'lg:border-[var(--accent)] border-[var(--border-subtle)]'
-                      : 'border-[var(--border-subtle)]'
-                  }`}
-                >
-                  <div className="flex items-start justify-between gap-2 mb-2">
-                    <div>
-                      <div className="text-xs text-[var(--text-secondary)] flex items-center gap-1.5 flex-wrap">
-                        <span>{formatDateShort(w.completedAt ?? w.startedAt)}</span>
-                        <span>·</span>
-                        <span className="inline-flex items-center gap-1">
-                          <GymProfileIcon profile={w.gymProfile} className="h-3 w-3 shrink-0" />
-                          {formatGymProfileLabel(w.gymProfile)}
-                        </span>
-                      </div>
-                      <div className="text-base font-bold mt-0.5">{w.title}</div>
-                    </div>
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      {w.stravaActivityId && (
-                        <span className="px-2 py-0.5 rounded-full bg-[#FC4C02]/15 text-[#FC4C02] text-[10px] font-bold">
-                          Strava
-                        </span>
-                      )}
-                      {prCount > 0 && (
-                        <span className="px-2 py-0.5 rounded-full bg-[var(--amber-soft)] text-[var(--amber)] text-[11px] font-bold flex items-center gap-1">
-                          <Award className="h-3 w-3" />
-                          {prCount} PR{prCount > 1 ? 's' : ''}
-                        </span>
-                      )}
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setCardConfirmDeleteId(isCardDeleting ? null : w.id);
+                    return (
+                      <div
+                        key={item.id}
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => setDesktopPreviewId(item.id)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            setDesktopPreviewId(item.id);
+                          }
                         }}
-                        className="h-8 w-8 rounded-lg bg-[var(--bg-surface)] text-[var(--text-muted)] hover:text-red-400 flex items-center justify-center"
-                        aria-label="Delete workout"
-                        title="Delete workout"
+                        className={`w-full text-left rounded-2xl bg-[var(--bg-card)] p-4 hover:border-[var(--accent)]/60 transition cursor-pointer border ${
+                          isSelectedOnDesktop
+                            ? 'lg:border-2 lg:border-[var(--accent)] lg:ring-2 lg:ring-[var(--accent)]/25 lg:bg-[var(--accent-soft)]/25 lg:shadow-md border-[var(--border-subtle)]'
+                            : 'border-[var(--border-subtle)]'
+                        }`}
                       >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  </div>
+                        <div className="flex items-start justify-between gap-2 mb-2">
+                          <div>
+                            <div className="text-xs text-[var(--text-secondary)] flex items-center gap-1.5 flex-wrap">
+                              <span>
+                                {formatDateShort(new Date(item.timestampMs).toISOString())}
+                              </span>
+                              <span>·</span>
+                              <span className="inline-flex items-center gap-1 text-[var(--blue)] font-semibold">
+                                <Activity className="h-3 w-3 shrink-0" />
+                                {item.sportType}
+                              </span>
+                            </div>
+                            <div className="text-base font-bold mt-0.5">{item.title}</div>
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {isSelectedOnDesktop && (
+                              <span className="hidden lg:inline-flex items-center px-2 py-0.5 rounded-full bg-[var(--accent)] text-white text-[10px] font-bold uppercase tracking-wide">
+                                Selected
+                              </span>
+                            )}
+                            {item.stravaActivityId && (
+                              <span className="px-2 py-0.5 rounded-full bg-[#FC4C02]/15 text-[#FC4C02] text-[10px] font-bold">
+                                Strava
+                              </span>
+                            )}
+                          </div>
+                        </div>
 
-                  {isCardDeleting && (
+                        <div className="flex flex-wrap items-center gap-3 text-xs text-[var(--text-secondary)] tabular-nums">
+                          {item.distanceMeters > 0 && (
+                            <span className="inline-flex items-center gap-1 font-semibold text-[var(--text-primary)]">
+                              {formatDistanceMeters(item.distanceMeters, runDistanceUnit)}
+                            </span>
+                          )}
+                          {item.durationSec > 0 && (
+                            <span className="inline-flex items-center gap-1">
+                              <Clock className="h-3.5 w-3.5 text-[var(--blue)]" />
+                              {formatDuration(item.durationSec)}
+                            </span>
+                          )}
+                          {paceLabel && <span>{paceLabel} avg</span>}
+                          {item.averageHeartrate && (
+                            <span className="inline-flex items-center gap-1">
+                              <HeartPulse className="h-3.5 w-3.5 text-[var(--accent)]" />
+                              {Math.round(item.averageHeartrate)} bpm
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  }
+
+                  const w = item.workout;
+                  const prCount = item.prCount;
+                  const workingCount = w.exercises.reduce(
+                    (acc, e) => acc + e.sets.filter((s) => !s.isWarmup && s.completed).length,
+                    0
+                  );
+                  const isCardDeleting = cardConfirmDeleteId === w.id;
+
+                  return (
                     <div
-                      onClick={(e) => e.stopPropagation()}
-                      className="mb-2.5 rounded-xl bg-red-500/10 border border-red-500/30 p-2.5 flex items-center justify-between text-xs"
+                      key={w.id}
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => {
+                        setDesktopPreviewId(w.id);
+                        if (typeof window === 'undefined' || window.innerWidth < 1024) {
+                          openDetail(w);
+                        }
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          setDesktopPreviewId(w.id);
+                          if (typeof window === 'undefined' || window.innerWidth < 1024) {
+                            openDetail(w);
+                          }
+                        }
+                      }}
+                      className={`w-full text-left rounded-2xl bg-[var(--bg-card)] p-4 hover:border-[var(--accent)]/60 transition cursor-pointer border ${
+                        isSelectedOnDesktop
+                          ? 'lg:border-2 lg:border-[var(--accent)] lg:ring-2 lg:ring-[var(--accent)]/25 lg:bg-[var(--accent-soft)]/25 lg:shadow-md border-[var(--border-subtle)]'
+                          : 'border-[var(--border-subtle)]'
+                      }`}
                     >
-                      <span className="text-red-300 font-medium">Delete this workout?</span>
-                      <div className="flex gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => setCardConfirmDeleteId(null)}
-                          className="px-2.5 py-1 rounded-lg bg-[var(--bg-surface)]"
+                      <div className="flex items-start justify-between gap-2 mb-2">
+                        <div>
+                          <div className="text-xs text-[var(--text-secondary)] flex items-center gap-1.5 flex-wrap">
+                            <span>{formatDateShort(w.completedAt ?? w.startedAt)}</span>
+                            <span>·</span>
+                            {item.kind === 'mobility' ? (
+                              <span className="inline-flex items-center gap-1 text-[var(--amber)] font-semibold">
+                                <Sparkles className="h-3 w-3 shrink-0" />
+                                Mobility
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1">
+                                <GymProfileIcon profile={w.gymProfile} className="h-3 w-3 shrink-0" />
+                                {formatGymProfileLabel(w.gymProfile)}
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-base font-bold mt-0.5">{w.title}</div>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {isSelectedOnDesktop && (
+                            <span className="hidden lg:inline-flex items-center px-2 py-0.5 rounded-full bg-[var(--accent)] text-white text-[10px] font-bold uppercase tracking-wide">
+                              Selected
+                            </span>
+                          )}
+                          {w.stravaActivityId && (
+                            <span className="px-2 py-0.5 rounded-full bg-[#FC4C02]/15 text-[#FC4C02] text-[10px] font-bold">
+                              Strava
+                            </span>
+                          )}
+                          {prCount > 0 && (
+                            <span className="px-2 py-0.5 rounded-full bg-[var(--amber-soft)] text-[var(--amber)] text-[11px] font-bold flex items-center gap-1">
+                              <Award className="h-3 w-3" />
+                              {prCount} PR{prCount > 1 ? 's' : ''}
+                            </span>
+                          )}
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setCardConfirmDeleteId(isCardDeleting ? null : w.id);
+                            }}
+                            className="h-8 w-8 rounded-lg bg-[var(--bg-surface)] text-[var(--text-muted)] hover:text-red-400 flex items-center justify-center"
+                            aria-label="Delete workout"
+                            title="Delete workout"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </div>
+
+                      {isCardDeleting && (
+                        <div
+                          onClick={(e) => e.stopPropagation()}
+                          className="mb-2.5 rounded-xl bg-red-500/10 border border-red-500/30 p-2.5 flex items-center justify-between text-xs"
                         >
-                          Cancel
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            onDeleteWorkout(w.id);
-                            setCardConfirmDeleteId(null);
-                          }}
-                          className="px-2.5 py-1 rounded-lg bg-red-500 text-white font-semibold"
-                        >
-                          Delete
-                        </button>
+                          <span className="text-red-300 font-medium">Delete this workout?</span>
+                          <div className="flex gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setCardConfirmDeleteId(null)}
+                              className="px-2.5 py-1 rounded-lg bg-[var(--bg-surface)]"
+                            >
+                              Cancel
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onDeleteWorkout(w.id);
+                                setCardConfirmDeleteId(null);
+                              }}
+                              className="px-2.5 py-1 rounded-lg bg-red-500 text-white font-semibold"
+                            >
+                              Delete
+                            </button>
+                          </div>
+                        </div>
+                      )}
+
+                      <div className="flex flex-wrap items-center gap-3 text-xs text-[var(--text-secondary)] tabular-nums mb-2">
+                        <span className="inline-flex items-center gap-1">
+                          <Clock className="h-3.5 w-3.5 text-[var(--accent)]" />
+                          {formatDuration(w.durationSec)}
+                        </span>
+                        {item.kind === 'lift' && (
+                          <span className="inline-flex items-center gap-1">
+                            <Flame className="h-3.5 w-3.5 text-[var(--emerald)]" />
+                            {formatVolume(w.totalVolume, units)}
+                          </span>
+                        )}
+                        <span>
+                          {w.exercises.length} {item.kind === 'mobility' ? 'drills' : 'lifts'} ·{' '}
+                          {workingCount} sets
+                        </span>
+                      </div>
+
+                      <div className="text-xs text-[var(--text-muted)] truncate">
+                        {w.exercises
+                          .map((e) => exerciseMap[e.exerciseId]?.name ?? e.exerciseId)
+                          .join(' · ')}
                       </div>
                     </div>
-                  )}
-
-                  <div className="flex flex-wrap items-center gap-3 text-xs text-[var(--text-secondary)] tabular-nums mb-2">
-                    <span className="inline-flex items-center gap-1">
-                      <Clock className="h-3.5 w-3.5 text-[var(--accent)]" />
-                      {formatDuration(w.durationSec)}
-                    </span>
-                    <span className="inline-flex items-center gap-1">
-                      <Flame className="h-3.5 w-3.5 text-[var(--emerald)]" />
-                      {formatVolume(w.totalVolume, units)}
-                    </span>
-                    <span>
-                      {w.exercises.length} lifts · {workingCount} sets
-                    </span>
-                  </div>
-
-                  <div className="text-xs text-[var(--text-muted)] truncate">
-                    {w.exercises
-                      .map((e) => exerciseMap[e.exerciseId]?.name ?? e.exerciseId)
-                      .join(' · ')}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+                  );
+                })}
+            </div>
           );
         })
       )}
       </div>
 
-      {/* Desktop Right-Hand Session Inspector */}
+      {/* Desktop Right-Hand Selected Session Inspector */}
       <div className="hidden lg:block lg:sticky lg:top-6">
         {(() => {
-          const previewWorkout =
-            filteredWorkouts.find((w) => w.id === desktopPreviewId) ??
-            filteredWorkouts[0] ??
-            null;
-          if (!previewWorkout) {
+          if (!previewItem) {
             return (
               <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-8 text-center text-xs text-[var(--text-muted)]">
-                Select any logged workout on the left to inspect sets, PRs, notes, and exports.
+                Select any logged workout, run, or mobility session on the left to inspect its full
+                details.
               </div>
             );
           }
-          return (
-            <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-5 space-y-4">
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <div className="text-xs text-[var(--text-secondary)]">
-                    {formatDateShort(previewWorkout.completedAt ?? previewWorkout.startedAt)} ·{' '}
-                    {formatGymProfileLabel(previewWorkout.gymProfile)}
-                  </div>
-                  <h3 className="text-lg font-extrabold mt-0.5">{previewWorkout.title}</h3>
-                  <div className="flex items-center gap-3 text-xs text-[var(--text-secondary)] mt-1 tabular-nums">
-                    <span>{formatDuration(previewWorkout.durationSec)}</span>
-                    <span>&middot;</span>
-                    <span>{formatVolume(previewWorkout.totalVolume, units)}</span>
-                    <span>&middot;</span>
-                    <span>{previewWorkout.exercises.length} exercises</span>
-                  </div>
-                </div>
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => handleDownloadFit(previewWorkout)}
-                    className="h-9 px-3 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs font-semibold flex items-center gap-1.5"
-                  >
-                    <Download className="h-3.5 w-3.5 text-[var(--emerald)]" />
-                    .FIT
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => openDetail(previewWorkout)}
-                    className="h-9 px-3 rounded-xl bg-[var(--accent)] text-white text-xs font-bold flex items-center gap-1.5"
-                  >
-                    <Pencil className="h-3.5 w-3.5" />
-                    Edit Sets
-                  </button>
-                </div>
-              </div>
 
-              {previewWorkout.notes && (
-                <div className="rounded-xl bg-[var(--bg-surface)] px-3 py-2 text-xs text-[var(--text-secondary)]">
-                  {previewWorkout.notes}
-                </div>
-              )}
+          const selectedHeading =
+            previewItem.kind === 'run'
+              ? 'Selected Run'
+              : previewItem.kind === 'mobility'
+              ? 'Selected Mobility Session'
+              : 'Selected Workout';
 
-              <div className="space-y-2 max-h-[60vh] overflow-y-auto pr-1">
-                {previewWorkout.exercises.map((exRow) => {
-                  const def = exerciseMap[exRow.exerciseId];
-                  const workingSets = exRow.sets.filter((s) => !s.isWarmup && s.completed);
-                  return (
-                    <div
-                      key={exRow.id}
-                      className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/55 p-3 space-y-1.5"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-bold text-xs">{def?.name ?? exRow.exerciseId}</span>
-                        {exRow.effortRating && (
-                          <span className="px-2 py-0.5 rounded-full bg-[var(--bg-card)] text-[10px] font-semibold text-[var(--text-secondary)] uppercase">
-                            {exRow.effortRating.replace('_', ' ')}
-                          </span>
-                        )}
+          if (previewItem.kind === 'run') {
+            const runDateLabel = formatDateShort(new Date(previewItem.timestampMs).toISOString());
+            const paceLabel =
+              previewItem.distanceMeters > 50 && previewItem.durationSec > 0
+                ? formatPace(
+                    previewItem.durationSec / (previewItem.distanceMeters / 1000),
+                    runDistanceUnit
+                  )
+                : '—';
+
+            return (
+              <div className="rounded-2xl border-2 border-[var(--accent)] bg-[var(--bg-card)] shadow-lg overflow-hidden">
+                <div className="px-5 py-2.5 bg-[var(--accent-soft)] border-b border-[var(--accent)]/25 flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-2 text-[11px] font-extrabold uppercase tracking-wider text-[var(--accent)]">
+                    <span className="h-2 w-2 rounded-full bg-[var(--accent)]" />
+                    {selectedHeading}
+                  </span>
+                  <span className="text-[11px] font-semibold text-[var(--text-secondary)]">
+                    {runDateLabel}
+                  </span>
+                </div>
+
+                <div className="p-5 space-y-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <div className="text-xs text-[var(--blue)] font-semibold">
+                        {previewItem.sportType}
                       </div>
-                      <div className="flex flex-wrap gap-1.5 text-[11px] tabular-nums">
-                        {workingSets.map((s, sIdx) => (
-                          <span
-                            key={s.id}
-                            className={`px-2 py-0.5 rounded-md border ${
-                              s.isPr
-                                ? 'bg-[var(--amber-soft)] border-[var(--amber)]/40 text-[var(--amber)] font-bold'
-                                : 'bg-[var(--bg-card)] border-[var(--border-subtle)] text-[var(--text-primary)]'
-                            }`}
-                          >
-                            #{sIdx + 1}: {s.weight}
-                            {units} &times; {s.reps}
-                            {s.isPr ? ' PR' : ''}
-                          </span>
-                        ))}
+                      <h3 className="text-lg font-extrabold mt-0.5">{previewItem.title}</h3>
+                    </div>
+                    {previewItem.stravaActivityId && (
+                      <a
+                        href={`https://www.strava.com/activities/${previewItem.stravaActivityId}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="h-9 px-3 rounded-xl bg-[#FC4C02]/15 border border-[#FC4C02]/30 text-[#FC4C02] text-xs font-bold flex items-center gap-1.5 shrink-0"
+                      >
+                        View on Strava
+                        <ExternalLink className="h-3.5 w-3.5" />
+                      </a>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 tabular-nums">
+                    <div className="rounded-xl bg-[var(--bg-surface)]/70 border border-[var(--border-subtle)] p-3">
+                      <div className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
+                        Distance
+                      </div>
+                      <div className="text-base font-extrabold mt-0.5">
+                        {previewItem.distanceMeters > 0
+                          ? formatDistanceMeters(previewItem.distanceMeters, runDistanceUnit)
+                          : '—'}
                       </div>
                     </div>
-                  );
-                })}
+                    <div className="rounded-xl bg-[var(--bg-surface)]/70 border border-[var(--border-subtle)] p-3">
+                      <div className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
+                        Duration
+                      </div>
+                      <div className="text-base font-extrabold mt-0.5">
+                        {previewItem.durationSec > 0 ? formatDuration(previewItem.durationSec) : '—'}
+                      </div>
+                    </div>
+                    <div className="rounded-xl bg-[var(--bg-surface)]/70 border border-[var(--border-subtle)] p-3">
+                      <div className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
+                        Avg Pace
+                      </div>
+                      <div className="text-base font-extrabold mt-0.5">{paceLabel}</div>
+                    </div>
+                    <div className="rounded-xl bg-[var(--bg-surface)]/70 border border-[var(--border-subtle)] p-3">
+                      <div className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
+                        {previewItem.averageHeartrate ? 'Avg HR' : 'Elevation'}
+                      </div>
+                      <div className="text-base font-extrabold mt-0.5 flex items-center gap-1">
+                        {previewItem.averageHeartrate ? (
+                          `${Math.round(previewItem.averageHeartrate)} bpm`
+                        ) : (
+                          <>
+                            <Mountain className="h-3.5 w-3.5 text-[var(--text-muted)]" />
+                            {Math.round(previewItem.elevationGainMeters)} m
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  {previewItem.notes && (
+                    <div className="rounded-xl bg-[var(--bg-surface)] px-3.5 py-2.5 text-xs text-[var(--text-secondary)]">
+                      {previewItem.notes}
+                    </div>
+                  )}
+                </div>
+              </div>
+            );
+          }
+
+          const previewWorkout = previewItem.workout;
+          const dateLabel = formatDateShort(
+            previewWorkout.completedAt ?? previewWorkout.startedAt
+          );
+
+          return (
+            <div className="rounded-2xl border-2 border-[var(--accent)] bg-[var(--bg-card)] shadow-lg overflow-hidden">
+              <div className="px-5 py-2.5 bg-[var(--accent-soft)] border-b border-[var(--accent)]/25 flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-2 text-[11px] font-extrabold uppercase tracking-wider text-[var(--accent)]">
+                  <span className="h-2 w-2 rounded-full bg-[var(--accent)]" />
+                  {selectedHeading}
+                </span>
+                <span className="text-[11px] font-semibold text-[var(--text-secondary)]">
+                  {dateLabel}
+                </span>
+              </div>
+
+              <div className="p-5 space-y-4">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <div className="text-xs text-[var(--text-secondary)]">
+                      {previewItem.kind === 'mobility'
+                        ? 'Mobility & Recovery Routine'
+                        : formatGymProfileLabel(previewWorkout.gymProfile)}
+                    </div>
+                    <h3 className="text-lg font-extrabold mt-0.5">{previewWorkout.title}</h3>
+                    <div className="flex items-center gap-3 text-xs text-[var(--text-secondary)] mt-1 tabular-nums">
+                      <span>{formatDuration(previewWorkout.durationSec)}</span>
+                      {previewItem.kind === 'lift' && (
+                        <>
+                          <span>&middot;</span>
+                          <span>{formatVolume(previewWorkout.totalVolume, units)}</span>
+                        </>
+                      )}
+                      <span>&middot;</span>
+                      <span>
+                        {previewWorkout.exercises.length}{' '}
+                        {previewItem.kind === 'mobility' ? 'drills' : 'exercises'}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
+                    <button
+                      type="button"
+                      onClick={() => handleDownloadFit(previewWorkout)}
+                      className="h-9 px-3 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs font-semibold flex items-center gap-1.5"
+                    >
+                      <Download className="h-3.5 w-3.5 text-[var(--emerald)]" />
+                      .FIT
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openDetail(previewWorkout)}
+                      className="h-9 px-3 rounded-xl bg-[var(--accent)] text-white text-xs font-bold flex items-center gap-1.5"
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                      Edit Sets
+                    </button>
+                  </div>
+                </div>
+
+                {previewWorkout.notes && (
+                  <div className="rounded-xl bg-[var(--bg-surface)] px-3 py-2 text-xs text-[var(--text-secondary)]">
+                    {previewWorkout.notes}
+                  </div>
+                )}
+
+                <div className="space-y-2 max-h-[58vh] overflow-y-auto pr-1">
+                  {previewWorkout.exercises.map((exRow) => {
+                    const def = exerciseMap[exRow.exerciseId];
+                    const workingSets = exRow.sets.filter((s) => !s.isWarmup && s.completed);
+                    const isMobilityEx = def?.movementPattern === 'mobility';
+                    return (
+                      <div
+                        key={exRow.id}
+                        className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/55 p-3 space-y-1.5"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-bold text-xs">{def?.name ?? exRow.exerciseId}</span>
+                          {exRow.effortRating && (
+                            <span className="px-2 py-0.5 rounded-full bg-[var(--bg-card)] text-[10px] font-semibold text-[var(--text-secondary)] uppercase">
+                              {exRow.effortRating.replace('_', ' ')}
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex flex-wrap gap-1.5 text-[11px] tabular-nums">
+                          {workingSets.map((s, sIdx) => (
+                            <span
+                              key={s.id}
+                              className={`px-2 py-0.5 rounded-md border ${
+                                s.isPr
+                                  ? 'bg-[var(--amber-soft)] border-[var(--amber)]/40 text-[var(--amber)] font-bold'
+                                  : 'bg-[var(--bg-card)] border-[var(--border-subtle)] text-[var(--text-primary)]'
+                              }`}
+                            >
+                              #{sIdx + 1}:{' '}
+                              {isMobilityEx
+                                ? `${s.reps}s hold`
+                                : `${s.weight}${units} × ${s.reps}`}
+                              {s.isPr ? ' PR' : ''}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
             </div>
           );
