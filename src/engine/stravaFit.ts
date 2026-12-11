@@ -61,7 +61,7 @@ function buildScheduledSets(
   for (const ex of sortedExercises) {
     const def = exerciseMap[ex.exerciseId];
     const exerciseName = (def?.name ?? ex.exerciseId).slice(0, 63);
-    const mapping = resolveFitExercise(def);
+    const mapping = resolveFitExercise(def, ex.exerciseId);
     const titleKey = `${mapping.category}:${mapping.categorySubtype}:${exerciseName}`;
 
     const workingSets = ex.sets

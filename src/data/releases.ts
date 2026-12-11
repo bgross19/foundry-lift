@@ -10,6 +10,15 @@ export interface ReleaseNote {
  */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '2.32.1',
+    date: '2026-12-11',
+    title: 'Strava Classic FIT Direct Exercise Matching',
+    highlights: [
+      'Remapped 49 post-2021 FIT SDK exercise categories and subtypes (including rows, pull-ups, chin-ups, RDLs, lateral raises, band pushdowns, leg extensions, and mobility drills) to classic FIT 20.x IDs so Strava matches every lift directly instead of showing "Not Found".',
+      'Expanded custom exercise FIT keyword matching for movements like Back Extension, Good Morning, Chest Press, Hip Abduction/Adduction, Crunches, and Olympic lifts, including fallback resolution from stored exercise IDs.',
+    ],
+  },
+  {
     version: '2.32.0',
     date: '2026-12-11',
     title: 'Standardized Brand Icon, Website Settings, History Filters & Tonnage Fun Facts',
