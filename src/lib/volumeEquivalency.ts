@@ -6,6 +6,7 @@ export interface VolumeEquivalencyTier {
   plural: string;
   weightLbs: number;
   emoji: string;
+  signOff: string;
 }
 
 export interface VolumeEquivalency {
@@ -19,14 +20,14 @@ export interface VolumeEquivalency {
 }
 
 export const VOLUME_EQUIVALENCY_TIERS: VolumeEquivalencyTier[] = [
-  { id: 'bowling_ball', singular: 'bowling ball', plural: 'bowling balls', weightLbs: 16, emoji: '🎳' },
-  { id: 'golden_retriever', singular: 'golden retriever', plural: 'golden retrievers', weightLbs: 65, emoji: '🐕' },
-  { id: 'grizzly_bear', singular: 'grizzly bear', plural: 'grizzly bears', weightLbs: 600, emoji: '🐻' },
-  { id: 'volkswagen', singular: 'Volkswagen', plural: 'Volkswagens', weightLbs: 3000, emoji: '🚗' },
-  { id: 'african_elephant', singular: 'African elephant', plural: 'African elephants', weightLbs: 12000, emoji: '🐘' },
-  { id: 'school_bus', singular: 'school bus', plural: 'school buses', weightLbs: 25000, emoji: '🚌' },
-  { id: 'blue_whale', singular: 'blue whale', plural: 'blue whales', weightLbs: 300000, emoji: '🐋' },
-  { id: 'statue_of_liberty', singular: 'Statue of Liberty', plural: 'Statues of Liberty', weightLbs: 450000, emoji: '🗽' },
+  { id: 'bowling_ball', singular: 'bowling ball', plural: 'bowling balls', weightLbs: 16, emoji: '🎳', signOff: 'solid start!' },
+  { id: 'golden_retriever', singular: 'golden retriever', plural: 'golden retrievers', weightLbs: 65, emoji: '🐕', signOff: 'not bad at all!' },
+  { id: 'grizzly_bear', singular: 'grizzly bear', plural: 'grizzly bears', weightLbs: 600, emoji: '🐻', signOff: 'seriously strong!' },
+  { id: 'volkswagen', singular: 'Volkswagen', plural: 'Volkswagens', weightLbs: 3000, emoji: '🚗', signOff: 'crushing it!' },
+  { id: 'african_elephant', singular: 'African elephant', plural: 'African elephants', weightLbs: 12000, emoji: '🐘', signOff: 'impressive work!' },
+  { id: 'school_bus', singular: 'school bus', plural: 'school buses', weightLbs: 25000, emoji: '🚌', signOff: 'absolute powerhouse!' },
+  { id: 'blue_whale', singular: 'blue whale', plural: 'blue whales', weightLbs: 300000, emoji: '🐋', signOff: 'unreal strength!' },
+  { id: 'statue_of_liberty', singular: 'Statue of Liberty', plural: 'Statues of Liberty', weightLbs: 450000, emoji: '🗽', signOff: 'legendary!' },
 ];
 
 export function computeCumulativeVolume(workouts: Workout[]): number {
@@ -83,7 +84,7 @@ export function getVolumeEquivalency(
       ? roundedDisplay.toLocaleString()
       : String(roundedDisplay).replace(/\.0$/, '');
   const noun = roundedDisplay === 1 ? tier.singular : tier.plural;
-  const headline = `So far, you've lifted about ${countLabel} ${noun}, nice!`;
+  const headline = `So far, you've lifted about ${countLabel} ${noun} — ${tier.signOff}`;
 
   const fractional = exactCount - Math.floor(exactCount);
   const progressToNextPct = Math.max(2, Math.min(100, Math.round(fractional * 100) || 100));
