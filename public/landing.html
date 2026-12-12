@@ -1546,6 +1546,30 @@
         document.addEventListener('keydown', function (e) {
           if (e.key === 'Escape') closeModal();
         });
+
+        try {
+          var searchParams = new URLSearchParams(window.location.search);
+          var rawRef = (searchParams.get('ref') || '').trim().toUpperCase();
+          if (/^[A-Z0-9_-]{4,24}$/.test(rawRef)) {
+            var appLinks = document.querySelectorAll('a[href^="https://app.foundrylift.com"]');
+            appLinks.forEach(function (link) {
+              try {
+                var u = new URL(link.getAttribute('href'));
+                u.searchParams.set('ref', rawRef);
+                link.setAttribute('href', u.toString());
+              } catch (err) {}
+            });
+            var ctaRow = document.querySelector('.hero-cta-row');
+            if (ctaRow && ctaRow.parentNode) {
+              var inviteBanner = document.createElement('div');
+              inviteBanner.style.cssText =
+                'display:inline-flex;align-items:center;gap:8px;margin:0 0 14px;padding:7px 12px;border-radius:12px;background:var(--emerald-soft);color:var(--emerald);font-size:0.84rem;font-weight:700;';
+              inviteBanner.textContent =
+                'Friend Invite Active — Start your 7-day trial & get 3 months of Cloud & Watch Sync Pass FREE when you unlock Foundry.';
+              ctaRow.parentNode.insertBefore(inviteBanner, ctaRow);
+            }
+          }
+        } catch (err) {}
       })();
     </script>
   </body>

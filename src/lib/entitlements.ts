@@ -16,6 +16,11 @@ export interface UserEntitlements {
   syncPassExpiresAt: string | null;
   tempohqDiscountEligible: boolean;
   tempohqAdjustmentClaimedAt: string | null;
+  referralCode: string | null;
+  referredByUserId: string | null;
+  referralCreditEarnedCents: number;
+  referralCreditPendingCents: number;
+  referralRewardedCount: number;
   cachedAt: string | null;
 }
 
@@ -41,6 +46,11 @@ export const DEFAULT_ENTITLEMENTS: UserEntitlements = {
   syncPassExpiresAt: null,
   tempohqDiscountEligible: false,
   tempohqAdjustmentClaimedAt: null,
+  referralCode: null,
+  referredByUserId: null,
+  referralCreditEarnedCents: 0,
+  referralCreditPendingCents: 0,
+  referralRewardedCount: 0,
   cachedAt: null,
 };
 
@@ -170,7 +180,7 @@ export async function fetchUserEntitlements(userId: string): Promise<UserEntitle
     const primary = await sb
       .from('user_entitlements')
       .select(
-        'app_unlocked,app_unlock_version,app_unlock_source,app_unlocked_at,sync_pass_status,sync_pass_source,sync_pass_expires_at,tempohq_discount_eligible,tempohq_adjustment_claimed_at'
+        'app_unlocked,app_unlock_version,app_unlock_source,app_unlocked_at,sync_pass_status,sync_pass_source,sync_pass_expires_at,tempohq_discount_eligible,tempohq_adjustment_claimed_at,referral_code,referred_by_user_id,referral_credit_earned_cents,referral_credit_pending_cents,referral_rewarded_count'
       )
       .eq('user_id', userId)
       .maybeSingle();
@@ -201,6 +211,11 @@ export async function fetchUserEntitlements(userId: string): Promise<UserEntitle
       sync_pass_expires_at?: string | null;
       tempohq_discount_eligible?: boolean;
       tempohq_adjustment_claimed_at?: string | null;
+      referral_code?: string | null;
+      referred_by_user_id?: string | null;
+      referral_credit_earned_cents?: number | null;
+      referral_credit_pending_cents?: number | null;
+      referral_rewarded_count?: number | null;
     } | null;
 
     const resolved: UserEntitlements = {
@@ -213,6 +228,11 @@ export async function fetchUserEntitlements(userId: string): Promise<UserEntitle
       syncPassExpiresAt: row?.sync_pass_expires_at ?? null,
       tempohqDiscountEligible: Boolean(row?.tempohq_discount_eligible),
       tempohqAdjustmentClaimedAt: row?.tempohq_adjustment_claimed_at ?? null,
+      referralCode: row?.referral_code ?? null,
+      referredByUserId: row?.referred_by_user_id ?? null,
+      referralCreditEarnedCents: Number(row?.referral_credit_earned_cents ?? 0),
+      referralCreditPendingCents: Number(row?.referral_credit_pending_cents ?? 0),
+      referralRewardedCount: Number(row?.referral_rewarded_count ?? 0),
       cachedAt: new Date().toISOString(),
     };
 

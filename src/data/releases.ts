@@ -10,6 +10,15 @@ export interface ReleaseNote {
  */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '2.35.0',
+    date: '2026-12-12',
+    title: 'Refer a Friend — 3 Months Sync Pass & Stacked 50% Annual Credits',
+    highlights: [
+      'Added a personal Refer-a-Friend invite link in Plans & Billing and Settings: when a friend joins through your link and unlocks Foundry, they automatically receive 3 months of Cloud & Watch Sync Pass free (90 days on bundle checkout).',
+      'Added automatic $7.50 Stripe Customer Credit rewards (50% off Annual Sync Pass) for every referred friend who purchases Foundry — stacking across future years up to 10 rewarded friends (5 full years free).',
+    ],
+  },
+  {
     version: '2.34.0',
     date: '2026-12-12',
     title: 'Optional 1st-Month-Free Sync Pass Bundle & Renewal Reminder',
