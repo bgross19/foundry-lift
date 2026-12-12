@@ -7,6 +7,8 @@ const corsHeaders = {
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 
+const ADJUSTMENT_WINDOW_SEC = 30 * 24 * 60 * 60;
+
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
@@ -35,6 +37,89 @@ function isAllowedRedirectUrl(raw: string): boolean {
   }
 }
 
+interface ChargeCandidate {
+  chargeId: string;
+  amountNetCents: number;
+  target50Cents: number;
+  refundCents: number;
+}
+
+function resolveTarget50CentsForCharge(
+  amountNetCents: number,
+  priceIds: {
+    appUnlock: string;
+    syncAnnual: string;
+    syncMonthly: string;
+  }
+): number | null {
+  // Known Foundry Lift full / Founding prices in cents:
+  // App Unlock: 2499 regular / 1999 founding -> 50% of regular = 1250
+  // Annual Sync Pass: 1499 -> 50% = 750
+  // Monthly Sync Pass: 199 -> 50% = 100
+  if (amountNetCents === 2499 || amountNetCents === 1999) return 1250;
+  if (amountNetCents === 1499) return 750;
+  if (amountNetCents === 199) return 100;
+  void priceIds;
+  return null;
+}
+
+async function inspectStripeAdjustmentEligibility(params: {
+  stripeSecretKey: string;
+  stripeCustomerId: string;
+  tempohqCouponId: string;
+  priceIds: { appUnlock: string; syncAnnual: string; syncMonthly: string };
+}): Promise<{
+  chargeCandidates: ChargeCandidate[];
+  subIdsToDiscount: string[];
+}> {
+  const { stripeSecretKey, stripeCustomerId, tempohqCouponId, priceIds } = params;
+  const cutoffSec = Math.floor(Date.now() / 1000) - ADJUSTMENT_WINDOW_SEC;
+
+  const [chargesRes, subsRes] = await Promise.all([
+    fetch(
+      `https://api.stripe.com/v1/charges?customer=${encodeURIComponent(stripeCustomerId)}&limit=15`,
+      { headers: { Authorization: `Bearer ${stripeSecretKey}` } }
+    ),
+    fetch(
+      `https://api.stripe.com/v1/subscriptions?customer=${encodeURIComponent(stripeCustomerId)}&status=active&limit=5`,
+      { headers: { Authorization: `Bearer ${stripeSecretKey}` } }
+    ),
+  ]);
+
+  const chargesJson = chargesRes.ok ? await chargesRes.json() : { data: [] };
+  const subsJson = subsRes.ok ? await subsRes.json() : { data: [] };
+
+  const chargeCandidates: ChargeCandidate[] = [];
+  for (const ch of Array.isArray(chargesJson?.data) ? chargesJson.data : []) {
+    if (!ch?.paid || ch?.status !== "succeeded") continue;
+    if (Number(ch.created ?? 0) < cutoffSec) continue;
+    const captured = Number(ch.amount_captured ?? ch.amount ?? 0);
+    const refunded = Number(ch.amount_refunded ?? 0);
+    const net = captured - refunded;
+    if (net <= 0) continue;
+
+    const target50 = resolveTarget50CentsForCharge(net, priceIds);
+    if (target50 == null || net <= target50) continue;
+
+    chargeCandidates.push({
+      chargeId: String(ch.id),
+      amountNetCents: net,
+      target50Cents: target50,
+      refundCents: net - target50,
+    });
+  }
+
+  const subIdsToDiscount: string[] = [];
+  for (const sub of Array.isArray(subsJson?.data) ? subsJson.data : []) {
+    const existingCoupon = sub?.discount?.coupon?.id;
+    if (existingCoupon !== tempohqCouponId && sub?.id) {
+      subIdsToDiscount.push(String(sub.id));
+    }
+  }
+
+  return { chargeCandidates, subIdsToDiscount };
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
@@ -48,6 +133,7 @@ Deno.serve(async (req: Request) => {
 
     const token = authHeader.replace("Bearer ", "").trim();
     const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
+    const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
     const apiKey =
       req.headers.get("apikey") ?? Deno.env.get("SUPABASE_ANON_KEY") ?? "";
 
@@ -64,9 +150,13 @@ Deno.serve(async (req: Request) => {
       return jsonResponse({ error: "Unauthorized" }, 401);
     }
 
+    const admin = serviceKey ? createClient(supabaseUrl, serviceKey) : supabase;
+
     const stripeSecretKey = Deno.env.get("STRIPE_SECRET_KEY") ?? "";
     const priceAppUnlock = Deno.env.get("STRIPE_PRICE_APP_UNLOCK") ?? "";
     const foundingCouponId = Deno.env.get("STRIPE_FOUNDING_COUPON_ID") ?? "";
+    const tempohqCouponId =
+      Deno.env.get("STRIPE_TEMPOHQ_COUPON_ID") ?? "TEMPOHQ_50_FOREVER";
     const priceSyncAnnual = Deno.env.get("STRIPE_PRICE_SYNC_PASS_ANNUAL") ?? "";
     const priceSyncMonthly = Deno.env.get("STRIPE_PRICE_SYNC_PASS_MONTHLY") ?? "";
 
@@ -79,6 +169,7 @@ Deno.serve(async (req: Request) => {
       return jsonResponse({
         configured,
         foundingCouponConfigured: Boolean(foundingCouponId),
+        tempohqCouponConfigured: Boolean(tempohqCouponId),
         hasAnnualSyncPrice: Boolean(priceSyncAnnual),
         hasMonthlySyncPrice: Boolean(priceSyncMonthly),
       });
@@ -94,15 +185,177 @@ Deno.serve(async (req: Request) => {
       );
     }
 
-    const { data: existingEnt } = await supabase
-      .from("user_entitlements")
-      .select("stripe_customer_id")
-      .eq("user_id", user.id)
-      .maybeSingle();
+    const [{ data: existingEnt }, { data: activeTempoLink }] = await Promise.all([
+      admin
+        .from("user_entitlements")
+        .select(
+          "stripe_customer_id, tempohq_discount_eligible, tempohq_adjustment_claimed_at"
+        )
+        .eq("user_id", user.id)
+        .maybeSingle(),
+      admin
+        .from("tempohq_links")
+        .select("user_id")
+        .eq("user_id", user.id)
+        .maybeSingle(),
+    ]);
 
     const stripeCustomerId = existingEnt?.stripe_customer_id
       ? String(existingEnt.stripe_customer_id)
       : null;
+    const isTempoHqDiscountEligible = Boolean(
+      existingEnt?.tempohq_discount_eligible || activeTempoLink
+    );
+
+    if (action === "check_tempohq_adjustment") {
+      const alreadyClaimed = Boolean(existingEnt?.tempohq_adjustment_claimed_at);
+      if (alreadyClaimed || !activeTempoLink || !stripeCustomerId || !tempohqCouponId) {
+        return jsonResponse({
+          eligible: false,
+          estimatedRefundCents: 0,
+          eligibleChargesCount: 0,
+          willDiscountActiveSubscription: false,
+          alreadyClaimed,
+        });
+      }
+
+      const { chargeCandidates, subIdsToDiscount } =
+        await inspectStripeAdjustmentEligibility({
+          stripeSecretKey,
+          stripeCustomerId,
+          tempohqCouponId,
+          priceIds: {
+            appUnlock: priceAppUnlock,
+            syncAnnual: priceSyncAnnual,
+            syncMonthly: priceSyncMonthly,
+          },
+        });
+
+      const estimatedRefundCents = chargeCandidates.reduce(
+        (sum, c) => sum + c.refundCents,
+        0
+      );
+
+      return jsonResponse({
+        eligible: chargeCandidates.length > 0 || subIdsToDiscount.length > 0,
+        estimatedRefundCents,
+        eligibleChargesCount: chargeCandidates.length,
+        willDiscountActiveSubscription: subIdsToDiscount.length > 0,
+        alreadyClaimed: false,
+      });
+    }
+
+    if (action === "claim_tempohq_adjustment") {
+      if (!activeTempoLink) {
+        return jsonResponse(
+          { error: "Connect your TempoHQ account first to claim the 50% adjustment." },
+          403
+        );
+      }
+      if (existingEnt?.tempohq_adjustment_claimed_at) {
+        return jsonResponse(
+          { error: "Your one-time TempoHQ 50% adjustment has already been claimed." },
+          409
+        );
+      }
+      if (!stripeCustomerId || !tempohqCouponId) {
+        return jsonResponse(
+          { error: "No prior Stripe purchase found on this account." },
+          400
+        );
+      }
+
+      const { chargeCandidates, subIdsToDiscount } =
+        await inspectStripeAdjustmentEligibility({
+          stripeSecretKey,
+          stripeCustomerId,
+          tempohqCouponId,
+          priceIds: {
+            appUnlock: priceAppUnlock,
+            syncAnnual: priceSyncAnnual,
+            syncMonthly: priceSyncMonthly,
+          },
+        });
+
+      if (chargeCandidates.length === 0 && subIdsToDiscount.length === 0) {
+        return jsonResponse(
+          {
+            error:
+              "No undiscounted Stripe charges from the last 30 days or full-price active Sync Pass found.",
+          },
+          400
+        );
+      }
+
+      let subscriptionDiscounted = false;
+      for (const subId of subIdsToDiscount) {
+        const subForm = new URLSearchParams({
+          "discounts[0][coupon]": tempohqCouponId,
+        });
+        const subUpdRes = await fetch(`https://api.stripe.com/v1/subscriptions/${subId}`, {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${stripeSecretKey}`,
+            "Content-Type": "application/x-www-form-urlencoded",
+          },
+          body: subForm.toString(),
+        });
+        if (subUpdRes.ok) subscriptionDiscounted = true;
+      }
+
+      let refundedCents = 0;
+      const refundIds: string[] = [];
+      for (const cand of chargeCandidates) {
+        const refForm = new URLSearchParams({
+          charge: cand.chargeId,
+          amount: String(cand.refundCents),
+          reason: "requested_by_customer",
+          "metadata[reason]": "tempohq_50_price_adjustment",
+          "metadata[supabase_user_id]": user.id,
+        });
+        const refRes = await fetch("https://api.stripe.com/v1/refunds", {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${stripeSecretKey}`,
+            "Content-Type": "application/x-www-form-urlencoded",
+            "Idempotency-Key": `tempohq-adj-${user.id}-${cand.chargeId}`,
+          },
+          body: refForm.toString(),
+        });
+        const refJson = await refRes.json().catch(() => ({}));
+        if (!refRes.ok || !refJson?.id) {
+          return jsonResponse(
+            {
+              error:
+                refJson?.error?.message ??
+                `Stripe partial refund failed (${refRes.status})`,
+            },
+            400
+          );
+        }
+        refundIds.push(String(refJson.id));
+        refundedCents += cand.refundCents;
+      }
+
+      const nowIso = new Date().toISOString();
+      await admin
+        .from("user_entitlements")
+        .update({
+          tempohq_discount_eligible: true,
+          tempohq_adjustment_claimed_at: nowIso,
+          tempohq_adjustment_refund_id: refundIds[0] ?? null,
+          tempohq_adjustment_amount_cents: refundedCents,
+          updated_at: nowIso,
+        })
+        .eq("user_id", user.id);
+
+      return jsonResponse({
+        claimed: true,
+        refundedCents,
+        refundIds,
+        subscriptionDiscounted,
+      });
+    }
 
     if (action === "create_portal") {
       if (!stripeCustomerId) {
@@ -185,6 +438,15 @@ Deno.serve(async (req: Request) => {
         "line_items[0][quantity]": "1",
         "metadata[supabase_user_id]": user.id,
         "metadata[product]": product,
+        "branding_settings[display_name]": "Foundry Lift",
+        "branding_settings[background_color]": "#F4F6FA",
+        "branding_settings[button_color]": "#E94A27",
+        "branding_settings[font_family]": "inter",
+        "branding_settings[border_style]": "rounded",
+        "branding_settings[icon][type]": "url",
+        "branding_settings[icon][url]": "https://foundrylift.com/icon-192.png",
+        "custom_text[submit][message]":
+          "Foundry Lift is operated by Bebop Solutions LLC. Manage or cancel anytime in Settings → Billing.",
       });
 
       if (stripeCustomerId) {
@@ -200,7 +462,10 @@ Deno.serve(async (req: Request) => {
         form.set("subscription_data[metadata][product]", product);
       }
 
-      if (product === "app_unlock" && applyFoundingPromo && foundingCouponId) {
+      // 50% TempoHQ Runner discount overrides Founding Member promo (never stacks)
+      if (isTempoHqDiscountEligible && tempohqCouponId) {
+        form.set("discounts[0][coupon]", tempohqCouponId);
+      } else if (product === "app_unlock" && applyFoundingPromo && foundingCouponId) {
         form.set("discounts[0][coupon]", foundingCouponId);
       } else {
         form.set("allow_promotion_codes", "true");

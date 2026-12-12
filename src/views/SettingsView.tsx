@@ -80,7 +80,12 @@ import { getSupabaseClient } from '../lib/supabase';
 import { isSupabaseConfigured } from '../lib/supabaseConfig';
 import type { SyncStatus } from '../lib/sync';
 import type { CoachAthleteLink } from '../types/coach';
-import type { GarminStatus, IntervalsStatus, PlannedWorkout } from '../types/running';
+import type {
+  GarminStatus,
+  IntervalsStatus,
+  PlannedWorkout,
+  TempoHqLinkStatus,
+} from '../types/running';
 import type {
   EquipmentKey,
   ExerciseDef,
@@ -117,6 +122,7 @@ interface Props {
   stravaRuns?: StravaRunSummary[];
   intervalsStatus: IntervalsStatus;
   garminStatus: GarminStatus;
+  tempoHqStatus?: TempoHqLinkStatus;
   athleteCoachLinks: CoachAthleteLink[];
   passwordRecoveryMode: boolean;
   onDismissPasswordRecovery: () => void;
@@ -139,6 +145,8 @@ interface Props {
   onDisconnectIntervals: () => Promise<void>;
   onConnectGarmin: () => Promise<void>;
   onDisconnectGarmin: () => Promise<void>;
+  onSyncTempoHq?: () => Promise<void>;
+  onDisconnectTempoHq?: (removeFuturePlanned: boolean) => Promise<void>;
   onToggleLockScreenNotifications: () => Promise<void>;
   onOpenWhatsNew: () => void;
   onOpenInstallPhone?: () => void;
@@ -260,6 +268,7 @@ export function SettingsView({
   stravaRuns = [],
   intervalsStatus,
   garminStatus,
+  tempoHqStatus,
   athleteCoachLinks,
   passwordRecoveryMode,
   onDismissPasswordRecovery,
@@ -282,6 +291,8 @@ export function SettingsView({
   onDisconnectIntervals,
   onConnectGarmin,
   onDisconnectGarmin,
+  onSyncTempoHq,
+  onDisconnectTempoHq,
   onToggleLockScreenNotifications,
   onOpenWhatsNew,
   onOpenInstallPhone,
@@ -336,6 +347,8 @@ export function SettingsView({
   const [intervalsFeedback, setIntervalsFeedback] = useState<string | null>(null);
   const [garminBusy, setGarminBusy] = useState(false);
   const [garminFeedback, setGarminFeedback] = useState<string | null>(null);
+  const [tempoHqBusy, setTempoHqBusy] = useState(false);
+  const [tempoHqFeedback, setTempoHqFeedback] = useState<string | null>(null);
   const [showDigestPreview, setShowDigestPreview] = useState(false);
   const [digestSending, setDigestSending] = useState(false);
   const [digestFeedback, setDigestFeedback] = useState<{ ok: boolean; text: string } | null>(null);
@@ -2158,6 +2171,108 @@ export function SettingsView({
                 )}
                 {intervalsFeedback && (
                   <p className="text-[11px] text-[var(--accent)]">{intervalsFeedback}</p>
+                )}
+              </div>
+            )}
+
+            {userEmail && tempoHqStatus && (
+              <div className="pt-3 border-t border-[var(--border-subtle)] space-y-2.5 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 font-bold">
+                    <Footprints className="h-3.5 w-3.5 text-[var(--blue)]" />
+                    <span>TempoHQ Calendar Sync</span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    {tempoHqStatus.discountEligible && (
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[var(--emerald-soft)] text-[var(--emerald)]">
+                        50% Off Active
+                      </span>
+                    )}
+                    <span
+                      className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${
+                        tempoHqStatus.connected
+                          ? 'bg-[var(--emerald-soft)] text-[var(--emerald)]'
+                          : 'bg-[var(--bg-surface)] text-[var(--text-secondary)]'
+                      }`}
+                    >
+                      {tempoHqStatus.connected ? 'Connected' : 'Not Linked'}
+                    </span>
+                  </div>
+                </div>
+
+                {tempoHqStatus.connected ? (
+                  <div className="rounded-xl bg-[var(--bg-surface)] p-2.5 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="font-semibold truncate">
+                          {tempoHqStatus.teamName || 'TempoHQ'}
+                          {tempoHqStatus.athleteName ? ` · ${tempoHqStatus.athleteName}` : ''}
+                        </div>
+                        <div className="text-[11px] text-[var(--text-muted)] truncate">
+                          {tempoHqStatus.lastSyncedAt
+                            ? `Synced ${new Date(tempoHqStatus.lastSyncedAt).toLocaleString()} (${tempoHqStatus.lastSyncCount} runs)`
+                            : 'Auto-syncs next 4 weeks of runs on launch'}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {onSyncTempoHq && (
+                          <button
+                            type="button"
+                            disabled={tempoHqBusy}
+                            onClick={async () => {
+                              setTempoHqBusy(true);
+                              setTempoHqFeedback(null);
+                              try {
+                                await onSyncTempoHq();
+                                setTempoHqFeedback('Synced latest runs from TempoHQ.');
+                              } catch (err) {
+                                setTempoHqFeedback(
+                                  err instanceof Error ? err.message : 'TempoHQ sync failed'
+                                );
+                              } finally {
+                                setTempoHqBusy(false);
+                              }
+                            }}
+                            className="h-8 px-2.5 rounded-lg bg-[var(--blue)] text-white text-[11px] font-bold disabled:opacity-50"
+                          >
+                            {tempoHqBusy ? 'Syncing...' : 'Sync Now'}
+                          </button>
+                        )}
+                        {onDisconnectTempoHq && (
+                          <button
+                            type="button"
+                            disabled={tempoHqBusy}
+                            onClick={async () => {
+                              setTempoHqBusy(true);
+                              setTempoHqFeedback(null);
+                              try {
+                                await onDisconnectTempoHq(true);
+                                setTempoHqFeedback('Disconnected TempoHQ link.');
+                              } catch (err) {
+                                setTempoHqFeedback(
+                                  err instanceof Error ? err.message : 'Disconnect failed'
+                                );
+                              } finally {
+                                setTempoHqBusy(false);
+                              }
+                            }}
+                            className="h-8 px-2.5 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[11px] text-[var(--text-secondary)]"
+                          >
+                            Disconnect
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
+                    Open <strong>TempoHQ → Settings</strong> and click{' '}
+                    <strong>Connect to Foundry (50% Off)</strong> to automatically import your
+                    team&apos;s workouts and unlock 50% off Foundry forever.
+                  </p>
+                )}
+                {tempoHqFeedback && (
+                  <p className="text-[11px] text-[var(--accent)]">{tempoHqFeedback}</p>
                 )}
               </div>
             )}

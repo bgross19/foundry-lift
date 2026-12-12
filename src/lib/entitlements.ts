@@ -14,6 +14,8 @@ export interface UserEntitlements {
   syncPassStatus: SyncPassStatus;
   syncPassSource: EntitlementSource | null;
   syncPassExpiresAt: string | null;
+  tempohqDiscountEligible: boolean;
+  tempohqAdjustmentClaimedAt: string | null;
   cachedAt: string | null;
 }
 
@@ -37,6 +39,8 @@ export const DEFAULT_ENTITLEMENTS: UserEntitlements = {
   syncPassStatus: 'none',
   syncPassSource: null,
   syncPassExpiresAt: null,
+  tempohqDiscountEligible: false,
+  tempohqAdjustmentClaimedAt: null,
   cachedAt: null,
 };
 
@@ -162,16 +166,29 @@ export async function fetchUserEntitlements(userId: string): Promise<UserEntitle
   }
 
   try {
-    const { data, error } = await sb
+    let data: Record<string, unknown> | null = null;
+    const primary = await sb
       .from('user_entitlements')
       .select(
-        'app_unlocked,app_unlock_version,app_unlock_source,app_unlocked_at,sync_pass_status,sync_pass_source,sync_pass_expires_at'
+        'app_unlocked,app_unlock_version,app_unlock_source,app_unlocked_at,sync_pass_status,sync_pass_source,sync_pass_expires_at,tempohq_discount_eligible,tempohq_adjustment_claimed_at'
       )
       .eq('user_id', userId)
       .maybeSingle();
 
-    if (error) {
-      return cached ?? DEFAULT_ENTITLEMENTS;
+    if (primary.error) {
+      const fallback = await sb
+        .from('user_entitlements')
+        .select(
+          'app_unlocked,app_unlock_version,app_unlock_source,app_unlocked_at,sync_pass_status,sync_pass_source,sync_pass_expires_at'
+        )
+        .eq('user_id', userId)
+        .maybeSingle();
+      if (fallback.error) {
+        return cached ?? DEFAULT_ENTITLEMENTS;
+      }
+      data = (fallback.data as Record<string, unknown> | null) ?? null;
+    } else {
+      data = (primary.data as Record<string, unknown> | null) ?? null;
     }
 
     const row = data as {
@@ -182,6 +199,8 @@ export async function fetchUserEntitlements(userId: string): Promise<UserEntitle
       sync_pass_status?: SyncPassStatus;
       sync_pass_source?: EntitlementSource | null;
       sync_pass_expires_at?: string | null;
+      tempohq_discount_eligible?: boolean;
+      tempohq_adjustment_claimed_at?: string | null;
     } | null;
 
     const resolved: UserEntitlements = {
@@ -192,6 +211,8 @@ export async function fetchUserEntitlements(userId: string): Promise<UserEntitle
       syncPassStatus: row?.sync_pass_status ?? 'none',
       syncPassSource: row?.sync_pass_source ?? null,
       syncPassExpiresAt: row?.sync_pass_expires_at ?? null,
+      tempohqDiscountEligible: Boolean(row?.tempohq_discount_eligible),
+      tempohqAdjustmentClaimedAt: row?.tempohq_adjustment_claimed_at ?? null,
       cachedAt: new Date().toISOString(),
     };
 

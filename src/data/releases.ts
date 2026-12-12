@@ -10,6 +10,16 @@ export interface ReleaseNote {
  */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '2.33.0',
+    date: '2026-12-11',
+    title: 'TempoHQ One-Click Calendar Sync & 50% Runner Discount',
+    highlights: [
+      'Added one-click TempoHQ Calendar Sync: connect directly from TempoHQ to import your next 4 weeks of coach-planned runs with baked VDOT pace targets onto your Foundry calendar and keep upcoming workouts synced automatically.',
+      'Unlocked automatic 50% off for verified TempoHQ runners across both Lifetime App Unlock ($12.50 one-time) and Sync Pass ($7.50/yr or $1.00/mo forever).',
+      'Added a self-serve 1-click "Claim 50% TempoHQ Adjustment" button in Plans & Billing for runners who purchased full price within the last 30 days before linking TempoHQ.',
+    ],
+  },
+  {
     version: '2.32.2',
     date: '2026-12-11',
     title: 'Varied Cumulative Tonnage Celebrations',

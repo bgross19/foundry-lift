@@ -450,6 +450,8 @@ async function applyOpToCloud(userId: string, op: SyncOp): Promise<void> {
       reminder_time: pw.reminderTime ?? null,
       reminder_timezone: pw.reminderTimezone ?? null,
       reminder_sent_at: pw.reminderSentAt ?? null,
+      ...(pw.source ? { source: pw.source } : {}),
+      ...(pw.externalSourceId != null ? { external_source_id: pw.externalSourceId } : {}),
     };
 
     const { error } = await sb.from('planned_workouts').upsert(extendedRow);
@@ -460,7 +462,9 @@ async function applyOpToCloud(userId: string, op: SyncOp): Promise<void> {
         code === '42703' ||
         code === 'PGRST204' ||
         msg.includes('workout_snapshot') ||
-        msg.includes('reminder_enabled')
+        msg.includes('reminder_enabled') ||
+        msg.includes('external_source_id') ||
+        msg.includes('source')
       ) {
         const { error: fallbackErr } = await sb.from('planned_workouts').upsert(baseRow);
         if (fallbackErr) throw fallbackErr;
@@ -865,6 +869,17 @@ export async function pullAndMergeCloud(userId: string): Promise<{
       title: row.title,
       notes: row.notes ?? '',
       status: row.status as PlannedWorkoutStatus,
+      source:
+        row.source === 'tempohq' ||
+        row.source === 'plan' ||
+        row.source === 'coach' ||
+        row.source === 'manual'
+          ? row.source
+          : localMatch?.source,
+      externalSourceId:
+        row.external_source_id != null
+          ? String(row.external_source_id)
+          : localMatch?.externalSourceId ?? null,
       runCategory: (row.run_category as RunCategory | null) ?? undefined,
       priority: (row.priority as RunPriority | null) ?? undefined,
       estimatedDistanceMeters:

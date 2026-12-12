@@ -3,13 +3,30 @@ import { getSupabaseClient } from './supabase';
 export interface StripeBillingConfig {
   configured: boolean;
   foundingCouponConfigured: boolean;
+  tempohqCouponConfigured: boolean;
   hasAnnualSyncPrice: boolean;
   hasMonthlySyncPrice: boolean;
+}
+
+export interface TempoHqAdjustmentEligibility {
+  eligible: boolean;
+  estimatedRefundCents: number;
+  eligibleChargesCount: number;
+  willDiscountActiveSubscription: boolean;
+  alreadyClaimed: boolean;
+}
+
+export interface TempoHqAdjustmentClaimResult {
+  claimed: boolean;
+  refundedCents: number;
+  refundIds: string[];
+  subscriptionDiscounted: boolean;
 }
 
 export const DEFAULT_STRIPE_BILLING_CONFIG: StripeBillingConfig = {
   configured: false,
   foundingCouponConfigured: false,
+  tempohqCouponConfigured: false,
   hasAnnualSyncPrice: false,
   hasMonthlySyncPrice: false,
 };
@@ -48,6 +65,7 @@ export async function fetchStripeBillingConfig(): Promise<StripeBillingConfig> {
     return {
       configured: Boolean(res.configured),
       foundingCouponConfigured: Boolean(res.foundingCouponConfigured),
+      tempohqCouponConfigured: Boolean(res.tempohqCouponConfigured),
       hasAnnualSyncPrice: Boolean(res.hasAnnualSyncPrice),
       hasMonthlySyncPrice: Boolean(res.hasMonthlySyncPrice),
     };
@@ -75,4 +93,16 @@ export async function createStripePortalUrl(returnUrl: string): Promise<string> 
     returnUrl,
   });
   return res.url;
+}
+
+export async function checkTempoHqAdjustment(): Promise<TempoHqAdjustmentEligibility> {
+  return invokeStripeCheckout<TempoHqAdjustmentEligibility>({
+    action: 'check_tempohq_adjustment',
+  });
+}
+
+export async function claimTempoHqAdjustment(): Promise<TempoHqAdjustmentClaimResult> {
+  return invokeStripeCheckout<TempoHqAdjustmentClaimResult>({
+    action: 'claim_tempohq_adjustment',
+  });
 }

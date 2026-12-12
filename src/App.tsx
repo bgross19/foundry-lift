@@ -96,6 +96,16 @@ import {
   requestNotificationPermission,
   showScheduledReminderBrowserNotification,
 } from './lib/notifications';
+import {
+  clearPendingTempoHqToken,
+  DEFAULT_TEMPOHQ_STATUS,
+  disconnectTempoHq,
+  exchangeTempoHqConnectToken,
+  fetchTempoHqStatus,
+  loadPendingTempoHqToken,
+  savePendingTempoHqToken,
+  syncTempoHqWorkouts,
+} from './lib/tempohqClient';
 import { initPwaUpdater, type PwaUpdaterControls } from './lib/pwaUpdate';
 import {
   clearLocalUserData,
@@ -158,6 +168,7 @@ import type {
   PlannedWorkout,
   RunDistanceUnit,
   RunningPaceProfile,
+  TempoHqLinkStatus,
 } from './types/running';
 import type {
   EquipmentKey,
@@ -225,6 +236,13 @@ export function App() {
   const [garminStatus, setGarminStatus] = useState<GarminStatus>(() =>
     loadGarminStatus()
   );
+  const [tempoHqStatus, setTempoHqStatus] = useState<TempoHqLinkStatus>(
+    DEFAULT_TEMPOHQ_STATUS
+  );
+  const [hasPendingTempoHqToken, setHasPendingTempoHqToken] = useState<boolean>(() =>
+    Boolean(loadPendingTempoHqToken())
+  );
+  const tempoHqAutoSyncedRef = useRef<string | null>(null);
   const [stravaMessage, setStravaMessage] = useState<string | null>(null);
 
   const [activeDraft, setActiveDraft] = useState<Workout | null>(() => loadActiveDraft());
@@ -402,6 +420,27 @@ export function App() {
     if (cached) setEntitlements(cached);
     void fetchUserEntitlements(userId).then(setEntitlements);
     void fetchStripeBillingConfig().then(setBillingConfig);
+  }, [userId]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const connectToken = params.get('tempohq_connect');
+    if (connectToken && connectToken.trim()) {
+      savePendingTempoHqToken(connectToken.trim());
+      setHasPendingTempoHqToken(true);
+      params.delete('tempohq_connect');
+      const cleanSearch = params.toString();
+      window.history.replaceState(
+        {},
+        '',
+        `${window.location.pathname}${cleanSearch ? `?${cleanSearch}` : ''}${window.location.hash}`
+      );
+      if (!userId) {
+        setShowOnboarding(false);
+        setShowTrialAuthModal(true);
+      }
+    }
   }, [userId]);
 
   useEffect(() => {
@@ -1181,6 +1220,113 @@ export function App() {
     });
   };
 
+  const handleSyncTempoHq = useCallback(async () => {
+    if (!userId) return;
+    try {
+      const res = await syncTempoHqWorkouts();
+      const nextStatus = await fetchTempoHqStatus();
+      setTempoHqStatus(nextStatus);
+      await runSync(userId, true);
+      setStravaMessage(
+        `Synced ${res.upsertedCount} TempoHQ run${res.upsertedCount === 1 ? '' : 's'} to your calendar.`
+      );
+    } catch (err) {
+      const reqSyncPass =
+        err instanceof Error &&
+        (err as Error & { requiresSyncPass?: boolean }).requiresSyncPass;
+      if (reqSyncPass) {
+        setShowBillingModal(true);
+      }
+      throw err;
+    }
+  }, [userId, runSync]);
+
+  const handleDisconnectTempoHq = useCallback(
+    async (removeFuturePlanned: boolean) => {
+      if (!userId) return;
+      await disconnectTempoHq(removeFuturePlanned);
+      setTempoHqStatus({ ...DEFAULT_TEMPOHQ_STATUS });
+      await runSync(userId, true);
+      setStravaMessage('Disconnected TempoHQ calendar sync.');
+    },
+    [userId, runSync]
+  );
+
+  useEffect(() => {
+    if (!userId || demoMode) {
+      setTempoHqStatus(DEFAULT_TEMPOHQ_STATUS);
+      return;
+    }
+    let cancelled = false;
+    const pendingToken = loadPendingTempoHqToken();
+
+    const runTempoHqSetup = async () => {
+      if (pendingToken) {
+        clearPendingTempoHqToken();
+        setHasPendingTempoHqToken(false);
+        try {
+          const res = await exchangeTempoHqConnectToken(pendingToken);
+          if (cancelled) return;
+          if (!loadSettings().runnerFeaturesEnabled) {
+            handleUpdateSettings({ runnerFeaturesEnabled: true });
+          }
+          const [nextEnt, nextSt] = await Promise.all([
+            fetchUserEntitlements(userId),
+            fetchTempoHqStatus(),
+          ]);
+          if (cancelled) return;
+          setEntitlements(nextEnt);
+          setTempoHqStatus(nextSt);
+          await runSync(userId, true);
+          setTab('plan');
+          setStravaMessage(
+            res.syncResult
+              ? `Connected to ${res.teamName} — 50% discount unlocked & ${res.syncResult.upsertedCount} runs synced!`
+              : `Connected to ${res.teamName} — 50% TempoHQ discount unlocked!`
+          );
+          if (res.requiresSyncPass) {
+            setShowBillingModal(true);
+          }
+          return;
+        } catch (err) {
+          if (!cancelled) {
+            setStravaMessage(
+              err instanceof Error ? err.message : 'Unable to link TempoHQ account.'
+            );
+          }
+        }
+      }
+
+      const st = await fetchTempoHqStatus();
+      if (cancelled) return;
+      setTempoHqStatus(st);
+
+      if (
+        st.connected &&
+        entitlementAccess.canUseCloudSync &&
+        tempoHqAutoSyncedRef.current !== userId
+      ) {
+        tempoHqAutoSyncedRef.current = userId;
+        try {
+          const syncRes = await syncTempoHqWorkouts();
+          if (cancelled) return;
+          const refreshedSt = await fetchTempoHqStatus();
+          if (!cancelled) setTempoHqStatus(refreshedSt);
+          if (syncRes.upsertedCount > 0 || syncRes.removedCount > 0) {
+            await runSync(userId, true);
+          }
+        } catch {
+          // Non-fatal background sync error
+        }
+      }
+    };
+
+    void runTempoHqSetup();
+    return () => {
+      cancelled = true;
+    };
+  }, [userId, demoMode, entitlementAccess.canUseCloudSync, handleUpdateSettings, runSync, setTab]);
+
   const handleExportJsonBackup = () => {
     const backup = {
       exportedAt: new Date().toISOString(),
@@ -1664,6 +1810,27 @@ export function App() {
         </div>
       </header>
 
+      {hasPendingTempoHqToken && !userId && (
+        <div className="max-w-xl lg:max-w-6xl w-full mx-auto px-4 pt-3">
+          <div className="rounded-xl bg-[var(--emerald-soft)] border border-[var(--emerald)]/40 px-3 py-2 text-xs font-medium flex items-center justify-between gap-2">
+            <span className="flex items-center gap-1.5 text-[var(--text-primary)] truncate">
+              <Sparkles className="h-3.5 w-3.5 text-[var(--emerald)] shrink-0" />
+              <span className="truncate">
+                <strong>TempoHQ Connect Ready</strong> — Sign in or create a free account to sync
+                your runs &amp; unlock 50% off Foundry!
+              </span>
+            </span>
+            <button
+              type="button"
+              onClick={() => setShowTrialAuthModal(true)}
+              className="px-2.5 py-1 rounded-lg bg-[var(--emerald)] text-white font-bold text-[11px] shrink-0 active:scale-95"
+            >
+              Sign In
+            </button>
+          </div>
+        </div>
+      )}
+
       {demoMode && (
         <div className="max-w-xl lg:max-w-6xl w-full mx-auto px-4 pt-3">
           <div className="rounded-xl bg-[var(--accent-soft)] border border-[var(--accent)]/40 px-3 py-2 text-xs font-medium flex items-center justify-between gap-2">
@@ -1839,6 +2006,8 @@ export function App() {
                 activeCoaches={COACHING_FEATURES_ENABLED ? athleteCoachLinks : []}
                 intervalsConnected={intervalsStatus.connected}
                 garminConnected={garminStatus.connected}
+                tempoHqConnected={tempoHqStatus.connected}
+                onSyncTempoHq={handleSyncTempoHq}
                 onSavePlannedWorkout={handleSavePlannedWorkout}
                 onDeletePlannedWorkout={handleDeletePlannedWorkout}
                 onBatchUpdatePlannedWorkouts={handleBatchUpdatePlannedWorkouts}
@@ -1913,6 +2082,7 @@ export function App() {
                 stravaRuns={effectiveStravaRuns}
                 intervalsStatus={intervalsStatus}
                 garminStatus={garminStatus}
+                tempoHqStatus={tempoHqStatus}
                 athleteCoachLinks={athleteCoachLinks}
                 passwordRecoveryMode={passwordRecoveryMode}
                 onDismissPasswordRecovery={() => setPasswordRecoveryMode(false)}
@@ -1935,6 +2105,8 @@ export function App() {
                 onDisconnectIntervals={handleDisconnectIntervals}
                 onConnectGarmin={handleConnectGarmin}
                 onDisconnectGarmin={handleDisconnectGarmin}
+                onSyncTempoHq={handleSyncTempoHq}
+                onDisconnectTempoHq={handleDisconnectTempoHq}
                 onToggleLockScreenNotifications={handleToggleLockScreenNotifications}
                 onOpenWhatsNew={() => setShowWhatsNew(true)}
                 onOpenInstallPhone={() => setShowInstallPhoneModal(true)}
@@ -2053,6 +2225,13 @@ export function App() {
           entitlements={entitlements}
           access={entitlementAccess}
           billingConfig={billingConfig}
+          tempoHqConnected={tempoHqStatus.connected}
+          onRefreshEntitlements={async () => {
+            if (userId) {
+              const next = await fetchUserEntitlements(userId);
+              setEntitlements(next);
+            }
+          }}
           onOpenAccountSettings={() => setTab('settings')}
           onClose={() => setShowBillingModal(false)}
         />
