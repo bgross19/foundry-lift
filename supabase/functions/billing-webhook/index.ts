@@ -271,6 +271,148 @@ function buildReferralRewardEmail(params: {
   return { subject, html, text };
 }
 
+function buildGiftRecipientEmail(params: {
+  giftCode: string;
+  senderName: string;
+  recipientName: string;
+  personalNote: string;
+}): { subject: string; html: string; text: string } {
+  const senderLabel = params.senderName.trim() || "A friend";
+  const greetingName = params.recipientName.trim();
+  const redeemUrl = `https://app.foundrylift.com/?gift=${encodeURIComponent(params.giftCode)}`;
+  const subject = `${senderLabel} sent you a Lifetime Foundry Lift gift!`;
+
+  const noteBlock = params.personalNote.trim()
+    ? `<div style="background-color:#F8FAFC;border-left:3px solid #E94A27;padding:12px 14px;border-radius:8px;margin:14px 0;font-style:italic;color:#374151;">&ldquo;${escapeHtml(params.personalNote.trim())}&rdquo;<div style="font-style:normal;font-size:12px;font-weight:700;color:#6B7280;margin-top:6px;">&mdash; ${escapeHtml(senderLabel)}</div></div>`
+    : "";
+
+  const html = `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>${escapeHtml(subject)}</title>
+  </head>
+  <body style="margin:0;padding:0;background-color:#F4F6FA;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Inter,Helvetica,Arial,sans-serif;color:#111827;">
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#F4F6FA;padding:24px 12px;">
+      <tr>
+        <td align="center">
+          <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:560px;background-color:#FFFFFF;border-radius:16px;border:1px solid #E5E7EB;overflow:hidden;">
+            <tr>
+              <td style="padding:24px 28px 16px 28px;border-bottom:1px solid #F1F5F9;">
+                <div style="font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#E94A27;">Foundry Lift · Gift Account</div>
+                <h1 style="margin:8px 0 0 0;font-size:21px;line-height:1.3;font-weight:800;color:#111827;">You&rsquo;ve been gifted Foundry Forever!</h1>
+              </td>
+            </tr>
+            <tr>
+              <td style="padding:20px 28px;font-size:14px;line-height:1.6;color:#374151;">
+                <p style="margin:0 0 12px 0;">${greetingName ? `Hi ${escapeHtml(greetingName)}, ` : ""}${escapeHtml(senderLabel)} bought you a <strong>Lifetime Foundry App Unlock</strong> &mdash; adaptive progressive overload lifting, readiness-driven mobility, and hybrid running tools with zero subscription required.</p>
+                ${noteBlock}
+                <div style="background-color:#FFF7ED;border:1px solid #FED7AA;border-radius:12px;padding:16px 18px;margin:18px 0;text-align:center;">
+                  <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:#C2410C;">Your Gift Code</div>
+                  <div style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:20px;font-weight:800;color:#111827;margin:6px 0 14px 0;">${escapeHtml(params.giftCode)}</div>
+                  <a href="${redeemUrl}" style="display:inline-block;background-color:#E94A27;color:#FFFFFF;text-decoration:none;font-weight:700;font-size:14px;padding:12px 22px;border-radius:10px;">Claim Your Foundry Gift &rarr;</a>
+                </div>
+                <p style="margin:0;font-size:12px;color:#6B7280;">Sign in or create a free Foundry account with the link above and your Lifetime Unlock activates automatically.</p>
+              </td>
+            </tr>
+            <tr>
+              <td style="padding:14px 28px;background-color:#F8FAFC;border-top:1px solid #F1F5F9;font-size:11px;line-height:1.5;color:#6B7280;">
+                Foundry Lift is operated by Bebop Solutions LLC. Questions? Reply to <a href="mailto:support@foundrylift.com" style="color:#6B7280;">support@foundrylift.com</a>.
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>`;
+
+  const text = [
+    `${senderLabel} sent you a Lifetime Foundry Lift gift!`,
+    "",
+    params.personalNote.trim() ? `"${params.personalNote.trim()}" — ${senderLabel}\n` : "",
+    `Gift Code: ${params.giftCode}`,
+    `Claim Your Foundry Gift: ${redeemUrl}`,
+    "",
+    "Sign in or create a free Foundry account using the link above to unlock the full offline strength, mobility, and running app forever.",
+    "",
+    "Foundry Lift · Bebop Solutions LLC · support@foundrylift.com",
+  ]
+    .filter(Boolean)
+    .join("\n");
+
+  return { subject, html, text };
+}
+
+function buildGiftPurchaserReceiptEmail(params: {
+  giftCode: string;
+  recipientName: string;
+  recipientEmail: string;
+}): { subject: string; html: string; text: string } {
+  const redeemUrl = `https://app.foundrylift.com/?gift=${encodeURIComponent(params.giftCode)}`;
+  const targetLabel = params.recipientName.trim() || params.recipientEmail.trim() || "your recipient";
+  const subject = `Your Foundry Lift gift is ready (${params.giftCode})`;
+
+  const deliveryNote = params.recipientEmail.trim()
+    ? `We emailed this gift card directly to <strong>${escapeHtml(params.recipientEmail.trim())}</strong>. You can also share the link or code below anytime.`
+    : `Share the link or code below with <strong>${escapeHtml(targetLabel)}</strong> so they can claim their Lifetime App Unlock in one click.`;
+
+  const html = `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>${escapeHtml(subject)}</title>
+  </head>
+  <body style="margin:0;padding:0;background-color:#F4F6FA;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Inter,Helvetica,Arial,sans-serif;color:#111827;">
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#F4F6FA;padding:24px 12px;">
+      <tr>
+        <td align="center">
+          <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:560px;background-color:#FFFFFF;border-radius:16px;border:1px solid #E5E7EB;overflow:hidden;">
+            <tr>
+              <td style="padding:24px 28px 16px 28px;border-bottom:1px solid #F1F5F9;">
+                <div style="font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#10B981;">Foundry Lift · Gift Receipt</div>
+                <h1 style="margin:8px 0 0 0;font-size:21px;line-height:1.3;font-weight:800;color:#111827;">Thanks for gifting Foundry!</h1>
+              </td>
+            </tr>
+            <tr>
+              <td style="padding:20px 28px;font-size:14px;line-height:1.6;color:#374151;">
+                <p style="margin:0 0 12px 0;">${deliveryNote}</p>
+                <div style="background-color:#F8FAFC;border:1px solid #E5E7EB;border-radius:12px;padding:16px 18px;margin:16px 0;">
+                  <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:#6B7280;">Gift Code</div>
+                  <div style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:18px;font-weight:800;color:#111827;margin:4px 0 10px 0;">${escapeHtml(params.giftCode)}</div>
+                  <div style="font-size:12px;word-break:break-all;color:#2563EB;"><a href="${redeemUrl}" style="color:#2563EB;">${escapeHtml(redeemUrl)}</a></div>
+                </div>
+              </td>
+            </tr>
+            <tr>
+              <td style="padding:14px 28px;background-color:#F8FAFC;border-top:1px solid #F1F5F9;font-size:11px;line-height:1.5;color:#6B7280;">
+                Foundry Lift is operated by Bebop Solutions LLC. Manage or view your purchased gifts anytime in Plans &amp; Billing.
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>`;
+
+  const text = [
+    `Your Foundry Lift gift is ready (${params.giftCode})`,
+    "",
+    params.recipientEmail.trim()
+      ? `We emailed this gift directly to ${params.recipientEmail.trim()}.`
+      : `Share this link with ${targetLabel} to unlock Foundry forever:`,
+    `Gift Code: ${params.giftCode}`,
+    `Claim Link: ${redeemUrl}`,
+    "",
+    "Foundry Lift · Bebop Solutions LLC · support@foundrylift.com",
+  ].join("\n");
+
+  return { subject, html, text };
+}
+
 function mapStripeSubStatus(
   status: string
 ): "active" | "grace" | "expired" {
@@ -325,6 +467,112 @@ Deno.serve(async (req: Request) => {
 
       const stripeSecretKey = Deno.env.get("STRIPE_SECRET_KEY") ?? "";
       const resendApiKey = Deno.env.get("RESEND_API_KEY") ?? "";
+
+      if (product === "gift_app_unlock") {
+        const paymentStatus = String(obj.payment_status ?? "");
+        if (paymentStatus !== "paid" && paymentStatus !== "no_payment_required") {
+          return jsonResponse({ received: true, ignored: "unpaid" });
+        }
+        const giftId = String(metadata.gift_id ?? "").trim();
+        if (!giftId) {
+          return jsonResponse({ received: true, ignored: "missing_gift_id" });
+        }
+        if (customerId) {
+          await admin
+            .from("user_entitlements")
+            .update({ stripe_customer_id: customerId, updated_at: nowIso })
+            .eq("user_id", userId)
+            .is("stripe_customer_id", null);
+        }
+
+        const { data: paidGift, error: giftErr } = await admin
+          .from("gift_purchases")
+          .update({
+            status: "paid",
+            stripe_checkout_session_id: obj.id ? String(obj.id) : null,
+            amount_cents: Number(obj.amount_total ?? 0),
+            updated_at: nowIso,
+          })
+          .eq("id", giftId)
+          .eq("status", "pending_payment")
+          .select(
+            "id, gift_code, purchaser_email, sender_name, recipient_name, recipient_email, personal_note"
+          )
+          .maybeSingle();
+
+        if (giftErr) {
+          return jsonResponse({ error: giftErr.message }, 500);
+        }
+
+        if (paidGift?.gift_code && resendApiKey) {
+          const fromEmail =
+            Deno.env.get("RESEND_FROM_EMAIL") ?? "Foundry <hello@foundrylift.com>";
+          const recipientEmail = String(paidGift.recipient_email ?? "").trim();
+          const purchaserEmail = String(paidGift.purchaser_email ?? "").trim();
+
+          if (recipientEmail) {
+            try {
+              const recipEmailPayload = buildGiftRecipientEmail({
+                giftCode: String(paidGift.gift_code),
+                senderName: String(paidGift.sender_name ?? ""),
+                recipientName: String(paidGift.recipient_name ?? ""),
+                personalNote: String(paidGift.personal_note ?? ""),
+              });
+              await fetch("https://api.resend.com/emails", {
+                method: "POST",
+                headers: {
+                  Authorization: `Bearer ${resendApiKey}`,
+                  "Content-Type": "application/json",
+                },
+                body: JSON.stringify({
+                  from: fromEmail,
+                  to: [recipientEmail],
+                  reply_to: "support@foundrylift.com",
+                  subject: recipEmailPayload.subject,
+                  html: recipEmailPayload.html,
+                  text: recipEmailPayload.text,
+                }),
+              });
+            } catch {
+              // Best-effort recipient email
+            }
+          }
+
+          if (purchaserEmail) {
+            try {
+              const receiptPayload = buildGiftPurchaserReceiptEmail({
+                giftCode: String(paidGift.gift_code),
+                recipientName: String(paidGift.recipient_name ?? ""),
+                recipientEmail,
+              });
+              await fetch("https://api.resend.com/emails", {
+                method: "POST",
+                headers: {
+                  Authorization: `Bearer ${resendApiKey}`,
+                  "Content-Type": "application/json",
+                },
+                body: JSON.stringify({
+                  from: fromEmail,
+                  to: [purchaserEmail],
+                  reply_to: "support@foundrylift.com",
+                  subject: receiptPayload.subject,
+                  html: receiptPayload.html,
+                  text: receiptPayload.text,
+                }),
+              });
+            } catch {
+              // Best-effort purchaser email
+            }
+          }
+        }
+
+        return jsonResponse({
+          received: true,
+          event: event.type,
+          product,
+          giftTransitioned: Boolean(paidGift?.id),
+        });
+      }
 
       if (product === "app_unlock" || product === "app_unlock_with_sync_trial") {
         const paymentStatus = String(obj.payment_status ?? "");
