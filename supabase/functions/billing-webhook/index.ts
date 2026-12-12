@@ -60,6 +60,10 @@ async function verifyStripeSignature(
   return signatures.some((sig) => constantTimeEqual(sig, expectedHex));
 }
 
+const REFERRAL_REWARD_CENTS = 750;
+const REFERRAL_MAX_REWARDED = 10;
+const REFERRAL_MAX_CREDIT_CENTS = 7500;
+
 function escapeHtml(input: string): string {
   return input
     .replace(/&/g, "&amp;")
@@ -84,17 +88,26 @@ function formatRenewalDate(trialEndSec: number): string {
 function buildTrialWillEndEmail(params: {
   renewalDateLabel: string;
   isTempoHqDiscount: boolean;
+  trialDays?: number;
 }): { subject: string; html: string; text: string } {
   const monthlyRate = params.isTempoHqDiscount ? "$1.00/mo" : "$1.99/mo";
   const annualRate = params.isTempoHqDiscount ? "$7.50/yr" : "$14.99/yr";
   const yearlyMonthlyCost = params.isTempoHqDiscount ? "$12.00/yr" : "$23.88/yr";
   const annualSavings = params.isTempoHqDiscount ? "$4.50/yr" : "$8.89/yr";
 
+  const isExtendedTrial = Number(params.trialDays ?? 30) >= 90;
+  const trialLengthLabel = isExtendedTrial ? "3-month" : "30-day";
+  const headingLabel = isExtendedTrial
+    ? "Your 3 free months end in 3 days"
+    : "Your 1st month free ends in 3 days";
+
   const switchAnnualUrl = "https://app.foundrylift.com/?billing=switch-annual";
   const manageUrl = "https://app.foundrylift.com/?billing=manage";
   const directPortalUrl = "https://billing.stripe.com/p/login/6oU14gdAq6tn7Sp3EidMI00";
 
-  const subject = "Heads up: your free Foundry Sync Pass month ends in 3 days";
+  const subject = isExtendedTrial
+    ? "Heads up: your free Foundry Sync Pass trial ends in 3 days"
+    : "Heads up: your free Foundry Sync Pass month ends in 3 days";
 
   const safeDate = escapeHtml(params.renewalDateLabel);
   const safeMonthly = escapeHtml(monthlyRate);
@@ -117,13 +130,13 @@ function buildTrialWillEndEmail(params: {
             <tr>
               <td style="padding:24px 28px 16px 28px;border-bottom:1px solid #F1F5F9;">
                 <div style="font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#E94A27;">Foundry Lift · Billing Reminder</div>
-                <h1 style="margin:8px 0 0 0;font-size:21px;line-height:1.3;font-weight:800;color:#111827;">Your 1st month free ends in 3 days</h1>
+                <h1 style="margin:8px 0 0 0;font-size:21px;line-height:1.3;font-weight:800;color:#111827;">${escapeHtml(headingLabel)}</h1>
               </td>
             </tr>
             <tr>
               <td style="padding:20px 28px;font-size:14px;line-height:1.6;color:#374151;">
                 <p style="margin:0 0 14px 0;">
-                  Quick heads-up: your complimentary 30-day <strong>Cloud &amp; Watch Sync Pass</strong> trial wraps up on <strong>${safeDate}</strong>. Unless you cancel or switch plans, your first <strong>${safeMonthly}</strong> charge will process on that date.
+                  Quick heads-up: your complimentary ${escapeHtml(trialLengthLabel)} <strong>Cloud &amp; Watch Sync Pass</strong> trial wraps up on <strong>${safeDate}</strong>. Unless you cancel or switch plans, your first <strong>${safeMonthly}</strong> charge will process on that date.
                 </p>
                 <div style="background-color:#FFF7ED;border:1px solid #FED7AA;border-radius:12px;padding:16px 18px;margin:18px 0;">
                   <div style="font-size:12px;font-weight:800;text-transform:uppercase;letter-spacing:0.05em;color:#C2410C;">Switch &amp; Save 37%</div>
@@ -158,9 +171,9 @@ function buildTrialWillEndEmail(params: {
 </html>`;
 
   const text = [
-    "Foundry Lift — Free Sync Pass Month Ends in 3 Days",
+    `Foundry Lift — Free Sync Pass ${isExtendedTrial ? "Trial" : "Month"} Ends in 3 Days`,
     "",
-    `Quick heads-up: your complimentary 30-day Cloud & Watch Sync Pass trial wraps up on ${params.renewalDateLabel}.`,
+    `Quick heads-up: your complimentary ${trialLengthLabel} Cloud & Watch Sync Pass trial wraps up on ${params.renewalDateLabel}.`,
     `Unless you cancel or switch plans, your first ${monthlyRate} charge will process on that date.`,
     "",
     `Want to save 37%? Switch to the Annual Sync Pass for ${annualRate} (instead of ${yearlyMonthlyCost} monthly — saving ${annualSavings}, over 4 months free). You still keep your remaining 3 free trial days.`,
@@ -169,6 +182,88 @@ function buildTrialWillEndEmail(params: {
     `Zero lock-in: if you cancel before ${params.renewalDateLabel}, you'll pay $0 and you still own the complete Foundry offline app forever.`,
     `Manage in Foundry: ${manageUrl}`,
     `Direct Stripe Billing Portal: ${directPortalUrl}`,
+    "",
+    "Foundry Lift · Bebop Solutions LLC · support@foundrylift.com",
+  ].join("\n");
+
+  return { subject, html, text };
+}
+
+function buildReferralRewardEmail(params: {
+  creditEarnedTotalCents: number;
+  rewardedCount: number;
+  maxRewardedCount: number;
+  appliedDirectlyToStripe: boolean;
+}): { subject: string; html: string; text: string } {
+  const totalDisplay = `$${(params.creditEarnedTotalCents / 100).toFixed(2)}`;
+  const manageUrl = "https://app.foundrylift.com/?billing=manage";
+  const subject = "You earned $7.50 in Foundry Sync Pass credit!";
+
+  const statusNote = params.appliedDirectlyToStripe
+    ? "This $7.50 credit has been added directly to your Stripe billing balance and applies automatically to your next Sync Pass invoice."
+    : "We've banked this $7.50 credit on your Foundry account — it will automatically deduct from your first Sync Pass invoice whenever you activate Sync Pass.";
+
+  const capNote =
+    params.rewardedCount >= params.maxRewardedCount
+      ? `You've hit the maximum cap of ${params.maxRewardedCount} rewarded referrals ($75.00 / 5 years of Annual Sync Pass credit)!`
+      : `You've earned ${params.rewardedCount} of ${params.maxRewardedCount} referral rewards (${totalDisplay} total credit — stacking automatically across future years up to 5 years).`;
+
+  const html = `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>${escapeHtml(subject)}</title>
+  </head>
+  <body style="margin:0;padding:0;background-color:#F4F6FA;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Inter,Helvetica,Arial,sans-serif;color:#111827;">
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#F4F6FA;padding:24px 12px;">
+      <tr>
+        <td align="center">
+          <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:560px;background-color:#FFFFFF;border-radius:16px;border:1px solid #E5E7EB;overflow:hidden;">
+            <tr>
+              <td style="padding:24px 28px 16px 28px;border-bottom:1px solid #F1F5F9;">
+                <div style="font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#10B981;">Foundry Lift · Referral Reward</div>
+                <h1 style="margin:8px 0 0 0;font-size:21px;line-height:1.3;font-weight:800;color:#111827;">You just earned $7.50 in Sync Pass credit!</h1>
+              </td>
+            </tr>
+            <tr>
+              <td style="padding:20px 28px;font-size:14px;line-height:1.6;color:#374151;">
+                <p style="margin:0 0 14px 0;">
+                  Great news — a friend you invited just unlocked Foundry! That puts <strong>$7.50</strong> (50% off an Annual Sync Pass) toward your Cloud &amp; Watch Sync Pass.
+                </p>
+                <div style="background-color:#ECFDF5;border:1px solid #A7F3D0;border-radius:12px;padding:16px 18px;margin:18px 0;">
+                  <div style="font-size:12px;font-weight:800;text-transform:uppercase;letter-spacing:0.05em;color:#047857;">Your Referral Progress</div>
+                  <div style="font-size:16px;font-weight:800;color:#111827;margin-top:4px;">${params.rewardedCount}/${params.maxRewardedCount} referrals &middot; ${escapeHtml(totalDisplay)} total credit</div>
+                  <p style="margin:6px 0 14px 0;font-size:13px;color:#374151;">
+                    ${escapeHtml(statusNote)} ${escapeHtml(capNote)}
+                  </p>
+                  <a href="${manageUrl}" style="display:inline-block;background-color:#E94A27;color:#FFFFFF;text-decoration:none;font-weight:700;font-size:14px;padding:11px 20px;border-radius:10px;">
+                    View Referral &amp; Billing Status
+                  </a>
+                </div>
+              </td>
+            </tr>
+            <tr>
+              <td style="padding:14px 28px;background-color:#F8FAFC;border-top:1px solid #F1F5F9;font-size:11px;line-height:1.5;color:#6B7280;">
+                Foundry Lift is operated by Bebop Solutions LLC. Questions? Reply to <a href="mailto:support@foundrylift.com" style="color:#6B7280;">support@foundrylift.com</a>.
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>`;
+
+  const text = [
+    "Foundry Lift — You earned $7.50 in Sync Pass credit!",
+    "",
+    "Great news — a friend you invited just unlocked Foundry! That puts $7.50 (50% off an Annual Sync Pass) toward your Cloud & Watch Sync Pass.",
+    "",
+    statusNote,
+    capNote,
+    "",
+    `View your referral & billing status: ${manageUrl}`,
     "",
     "Foundry Lift · Bebop Solutions LLC · support@foundrylift.com",
   ].join("\n");
@@ -228,6 +323,9 @@ Deno.serve(async (req: Request) => {
         return jsonResponse({ received: true, ignored: "missing_user_id" });
       }
 
+      const stripeSecretKey = Deno.env.get("STRIPE_SECRET_KEY") ?? "";
+      const resendApiKey = Deno.env.get("RESEND_API_KEY") ?? "";
+
       if (product === "app_unlock" || product === "app_unlock_with_sync_trial") {
         const paymentStatus = String(obj.payment_status ?? "");
         if (paymentStatus !== "paid" && paymentStatus !== "no_payment_required") {
@@ -250,6 +348,154 @@ Deno.serve(async (req: Request) => {
         if (dbErr) {
           return jsonResponse({ error: dbErr.message }, 500);
         }
+
+        // Reward referrer ($7.50 Stripe credit per paid unlock, capped at 10 referrals / 5 years)
+        const { data: pendingRef } = await admin
+          .from("referrals")
+          .select("id, referrer_user_id")
+          .eq("referred_user_id", userId)
+          .eq("status", "signed_up")
+          .maybeSingle();
+
+        if (pendingRef?.id && pendingRef?.referrer_user_id) {
+          const referrerUserId = String(pendingRef.referrer_user_id);
+          const { data: refEnt } = await admin
+            .from("user_entitlements")
+            .select(
+              "stripe_customer_id, referral_rewarded_count, referral_credit_earned_cents, referral_credit_pending_cents"
+            )
+            .eq("user_id", referrerUserId)
+            .maybeSingle();
+
+          const currentCount = Number(refEnt?.referral_rewarded_count ?? 0);
+          if (currentCount >= REFERRAL_MAX_REWARDED) {
+            await admin
+              .from("referrals")
+              .update({
+                status: "capped",
+                reward_cents: 0,
+                rewarded_at: nowIso,
+              })
+              .eq("id", pendingRef.id)
+              .eq("status", "signed_up");
+          } else {
+            const { data: claimedRow } = await admin
+              .from("referrals")
+              .update({
+                status: "rewarded",
+                reward_cents: REFERRAL_REWARD_CENTS,
+                rewarded_at: nowIso,
+              })
+              .eq("id", pendingRef.id)
+              .eq("status", "signed_up")
+              .select("id")
+              .maybeSingle();
+
+            if (claimedRow?.id) {
+              const nextCount = Math.min(REFERRAL_MAX_REWARDED, currentCount + 1);
+              const nextEarned = Math.min(
+                REFERRAL_MAX_CREDIT_CENTS,
+                Number(refEnt?.referral_credit_earned_cents ?? 0) + REFERRAL_REWARD_CENTS
+              );
+              let nextPending = Number(refEnt?.referral_credit_pending_cents ?? 0);
+              let appliedDirectlyToStripe = false;
+              let stripeTxnId: string | null = null;
+
+              const refStripeCustomerId = refEnt?.stripe_customer_id
+                ? String(refEnt.stripe_customer_id)
+                : "";
+              if (refStripeCustomerId && stripeSecretKey) {
+                try {
+                  const txnForm = new URLSearchParams({
+                    amount: String(-REFERRAL_REWARD_CENTS),
+                    currency: "usd",
+                    description:
+                      "Foundry Lift referral reward — 50% Annual Sync Pass credit",
+                    "metadata[referral_id]": String(pendingRef.id),
+                    "metadata[referrer_user_id]": referrerUserId,
+                  });
+                  const txnRes = await fetch(
+                    `https://api.stripe.com/v1/customers/${encodeURIComponent(refStripeCustomerId)}/balance_transactions`,
+                    {
+                      method: "POST",
+                      headers: {
+                        Authorization: `Bearer ${stripeSecretKey}`,
+                        "Content-Type": "application/x-www-form-urlencoded",
+                        "Idempotency-Key": `referral-reward-${pendingRef.id}`,
+                      },
+                      body: txnForm.toString(),
+                    }
+                  );
+                  if (txnRes.ok) {
+                    const txnJson = (await txnRes.json().catch(() => ({}))) as {
+                      id?: string;
+                    };
+                    if (txnJson?.id) {
+                      appliedDirectlyToStripe = true;
+                      stripeTxnId = String(txnJson.id);
+                      await admin
+                        .from("referrals")
+                        .update({ stripe_balance_txn_id: stripeTxnId })
+                        .eq("id", pendingRef.id);
+                    }
+                  }
+                } catch {
+                  appliedDirectlyToStripe = false;
+                }
+              }
+
+              if (!appliedDirectlyToStripe) {
+                nextPending = Math.min(
+                  REFERRAL_MAX_CREDIT_CENTS,
+                  nextPending + REFERRAL_REWARD_CENTS
+                );
+              }
+
+              await admin.from("user_entitlements").upsert({
+                user_id: referrerUserId,
+                referral_rewarded_count: nextCount,
+                referral_credit_earned_cents: nextEarned,
+                referral_credit_pending_cents: nextPending,
+                updated_at: nowIso,
+              });
+
+              if (resendApiKey) {
+                try {
+                  const { data: refAuth } = await admin.auth.admin.getUserById(referrerUserId);
+                  const refEmail = refAuth?.user?.email?.trim() ?? "";
+                  if (refEmail) {
+                    const emailPayload = buildReferralRewardEmail({
+                      creditEarnedTotalCents: nextEarned,
+                      rewardedCount: nextCount,
+                      maxRewardedCount: REFERRAL_MAX_REWARDED,
+                      appliedDirectlyToStripe,
+                    });
+                    const fromEmail =
+                      Deno.env.get("RESEND_FROM_EMAIL") ??
+                      "Foundry <hello@foundrylift.com>";
+                    await fetch("https://api.resend.com/emails", {
+                      method: "POST",
+                      headers: {
+                        Authorization: `Bearer ${resendApiKey}`,
+                        "Content-Type": "application/json",
+                      },
+                      body: JSON.stringify({
+                        from: fromEmail,
+                        to: [refEmail],
+                        reply_to: "support@foundrylift.com",
+                        subject: emailPayload.subject,
+                        html: emailPayload.html,
+                        text: emailPayload.text,
+                      }),
+                    });
+                  }
+                } catch {
+                  // Best-effort reward email
+                }
+              }
+            }
+          }
+        }
       } else if (
         product === "sync_pass_annual" ||
         product === "sync_pass_monthly"
@@ -263,6 +509,50 @@ Deno.serve(async (req: Request) => {
         });
         if (dbErr) {
           return jsonResponse({ error: dbErr.message }, 500);
+        }
+      }
+
+      // If this buyer already banked referral credits prior to their first Stripe customer creation, flush them now
+      if (customerId && stripeSecretKey) {
+        const { data: buyerEnt } = await admin
+          .from("user_entitlements")
+          .select("referral_credit_pending_cents")
+          .eq("user_id", userId)
+          .maybeSingle();
+        const pendingCents = Number(buyerEnt?.referral_credit_pending_cents ?? 0);
+        if (pendingCents > 0) {
+          try {
+            const flushForm = new URLSearchParams({
+              amount: String(-pendingCents),
+              currency: "usd",
+              description:
+                "Foundry Lift referral credit (50% Annual Sync Pass per referral)",
+              "metadata[supabase_user_id]": userId,
+            });
+            const flushRes = await fetch(
+              `https://api.stripe.com/v1/customers/${encodeURIComponent(customerId)}/balance_transactions`,
+              {
+                method: "POST",
+                headers: {
+                  Authorization: `Bearer ${stripeSecretKey}`,
+                  "Content-Type": "application/x-www-form-urlencoded",
+                  "Idempotency-Key": `flush-ref-${userId}-${pendingCents}`,
+                },
+                body: flushForm.toString(),
+              }
+            );
+            if (flushRes.ok) {
+              await admin
+                .from("user_entitlements")
+                .update({
+                  referral_credit_pending_cents: 0,
+                  updated_at: nowIso,
+                })
+                .eq("user_id", userId);
+            }
+          } catch {
+            // Leave pending cents intact for next attempt
+          }
         }
       }
 
@@ -403,10 +693,12 @@ Deno.serve(async (req: Request) => {
       const isTempoHqDiscount = Boolean(hasCoupon50 || tempohqEligibleFromDb);
 
       const trialEndSec = Number(obj.trial_end ?? 0);
+      const trialDays = Number(metadata.trial_days ?? 30);
       const renewalDateLabel = formatRenewalDate(trialEndSec);
       const emailPayload = buildTrialWillEndEmail({
         renewalDateLabel,
         isTempoHqDiscount,
+        trialDays,
       });
 
       const fromEmail =

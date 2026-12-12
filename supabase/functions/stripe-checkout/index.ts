@@ -8,6 +8,109 @@ const corsHeaders = {
 };
 
 const ADJUSTMENT_WINDOW_SEC = 30 * 24 * 60 * 60;
+const REFERRAL_REWARD_CENTS = 750;
+const REFERRAL_MAX_REWARDED = 10;
+const REFERRAL_MAX_CREDIT_CENTS = 7500;
+const REFERRAL_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+function generateReferralCode(): string {
+  const bytes = new Uint8Array(8);
+  crypto.getRandomValues(bytes);
+  let out = "";
+  for (let i = 0; i < 8; i++) {
+    out += REFERRAL_ALPHABET[bytes[i] % REFERRAL_ALPHABET.length];
+  }
+  return out;
+}
+
+function normalizeEmailForAntiAbuse(email: string): string {
+  const trimmed = email.trim().toLowerCase();
+  const atIdx = trimmed.indexOf("@");
+  if (atIdx <= 0) return trimmed;
+  let local = trimmed.slice(0, atIdx);
+  let domain = trimmed.slice(atIdx + 1);
+  if (domain === "googlemail.com") domain = "gmail.com";
+  if (domain === "gmail.com") {
+    const plusIdx = local.indexOf("+");
+    if (plusIdx >= 0) local = local.slice(0, plusIdx);
+    local = local.replaceAll(".", "");
+  }
+  return `${local}@${domain}`;
+}
+
+async function ensureUserReferralCode(
+  admin: ReturnType<typeof createClient>,
+  userId: string
+): Promise<string | null> {
+  const { data: row } = await admin
+    .from("user_entitlements")
+    .select("referral_code")
+    .eq("user_id", userId)
+    .maybeSingle();
+
+  if (row?.referral_code) {
+    return String(row.referral_code).toUpperCase();
+  }
+
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const candidate = generateReferralCode();
+    const { error } = await admin.from("user_entitlements").upsert({
+      user_id: userId,
+      referral_code: candidate,
+      updated_at: new Date().toISOString(),
+    });
+    if (!error) return candidate;
+    if (error.code !== "23505") break;
+  }
+
+  const { data: retryRow } = await admin
+    .from("user_entitlements")
+    .select("referral_code")
+    .eq("user_id", userId)
+    .maybeSingle();
+  return retryRow?.referral_code ? String(retryRow.referral_code).toUpperCase() : null;
+}
+
+async function flushPendingReferralCredit(params: {
+  admin: ReturnType<typeof createClient>;
+  stripeSecretKey: string;
+  userId: string;
+  stripeCustomerId: string;
+  pendingCents: number;
+}): Promise<boolean> {
+  const { admin, stripeSecretKey, userId, stripeCustomerId, pendingCents } = params;
+  if (!stripeSecretKey || !stripeCustomerId || pendingCents <= 0) return false;
+
+  const txnForm = new URLSearchParams({
+    amount: String(-pendingCents),
+    currency: "usd",
+    description: "Foundry Lift referral credit (50% Annual Sync Pass per referral)",
+    "metadata[supabase_user_id]": userId,
+  });
+
+  const txnRes = await fetch(
+    `https://api.stripe.com/v1/customers/${encodeURIComponent(stripeCustomerId)}/balance_transactions`,
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${stripeSecretKey}`,
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Idempotency-Key": `flush-ref-${userId}-${pendingCents}`,
+      },
+      body: txnForm.toString(),
+    }
+  );
+  if (!txnRes.ok) return false;
+
+  await admin
+    .from("user_entitlements")
+    .update({
+      referral_credit_pending_cents: 0,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("user_id", userId);
+  return true;
+}
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -176,6 +279,112 @@ Deno.serve(async (req: Request) => {
       });
     }
 
+    if (action === "get_referral_summary") {
+      const referralCode = await ensureUserReferralCode(admin, user.id);
+      const [{ data: refEnt }, { count: signedUpPendingCount }] = await Promise.all([
+        admin
+          .from("user_entitlements")
+          .select(
+            "referral_code, referred_by_user_id, referral_credit_earned_cents, referral_credit_pending_cents, referral_rewarded_count"
+          )
+          .eq("user_id", user.id)
+          .maybeSingle(),
+        admin
+          .from("referrals")
+          .select("id", { count: "exact", head: true })
+          .eq("referrer_user_id", user.id)
+          .eq("status", "signed_up"),
+      ]);
+
+      const finalCode = refEnt?.referral_code
+        ? String(refEnt.referral_code).toUpperCase()
+        : referralCode ?? "";
+
+      return jsonResponse({
+        referralCode: finalCode,
+        shareUrl: finalCode ? `https://foundrylift.com/?ref=${finalCode}` : "",
+        rewardedCount: Number(refEnt?.referral_rewarded_count ?? 0),
+        signedUpPendingCount: Number(signedUpPendingCount ?? 0),
+        maxRewardedCount: REFERRAL_MAX_REWARDED,
+        creditEarnedCents: Number(refEnt?.referral_credit_earned_cents ?? 0),
+        creditPendingCents: Number(refEnt?.referral_credit_pending_cents ?? 0),
+        rewardPerReferralCents: REFERRAL_REWARD_CENTS,
+        maxCreditCents: REFERRAL_MAX_CREDIT_CENTS,
+        isReferredFriend: Boolean(refEnt?.referred_by_user_id),
+      });
+    }
+
+    if (action === "claim_referral") {
+      const rawCode = String(payload?.code ?? "").trim().toUpperCase();
+      if (!/^[A-Z0-9_-]{4,24}$/.test(rawCode)) {
+        return jsonResponse({ claimed: false, reason: "invalid_code" });
+      }
+
+      const { data: callerEnt } = await admin
+        .from("user_entitlements")
+        .select("referred_by_user_id, app_unlocked")
+        .eq("user_id", user.id)
+        .maybeSingle();
+
+      if (callerEnt?.referred_by_user_id) {
+        return jsonResponse({ claimed: false, alreadyReferred: true });
+      }
+      if (callerEnt?.app_unlocked) {
+        return jsonResponse({ claimed: false, reason: "already_unlocked" });
+      }
+
+      const { data: referrerEnt } = await admin
+        .from("user_entitlements")
+        .select("user_id, referral_code")
+        .ilike("referral_code", rawCode)
+        .maybeSingle();
+
+      if (!referrerEnt?.user_id || !referrerEnt?.referral_code) {
+        return jsonResponse({ claimed: false, reason: "invalid_code" });
+      }
+      if (referrerEnt.user_id === user.id) {
+        return jsonResponse({ claimed: false, reason: "self_referral" });
+      }
+
+      const { data: referrerAuth } = await admin.auth.admin.getUserById(
+        String(referrerEnt.user_id)
+      );
+      const callerNormEmail = normalizeEmailForAntiAbuse(user.email ?? "");
+      const referrerNormEmail = normalizeEmailForAntiAbuse(
+        referrerAuth?.user?.email ?? ""
+      );
+      if (callerNormEmail && referrerNormEmail && callerNormEmail === referrerNormEmail) {
+        return jsonResponse({ claimed: false, reason: "self_referral" });
+      }
+
+      const nowIso = new Date().toISOString();
+      const { error: insertErr } = await admin.from("referrals").insert({
+        referrer_user_id: referrerEnt.user_id,
+        referred_user_id: user.id,
+        referral_code: String(referrerEnt.referral_code).toUpperCase(),
+        status: "signed_up",
+      });
+
+      if (insertErr) {
+        if (insertErr.code === "23505") {
+          return jsonResponse({ claimed: false, alreadyReferred: true });
+        }
+        return jsonResponse({ error: insertErr.message }, 500);
+      }
+
+      const { error: entUpdErr } = await admin.from("user_entitlements").upsert({
+        user_id: user.id,
+        referred_by_user_id: referrerEnt.user_id,
+        referred_at: nowIso,
+        updated_at: nowIso,
+      });
+      if (entUpdErr) {
+        return jsonResponse({ error: entUpdErr.message }, 500);
+      }
+
+      return jsonResponse({ claimed: true, friendFreeSyncMonths: 3 });
+    }
+
     if (!configured) {
       return jsonResponse(
         {
@@ -190,7 +399,7 @@ Deno.serve(async (req: Request) => {
       admin
         .from("user_entitlements")
         .select(
-          "stripe_customer_id, tempohq_discount_eligible, tempohq_adjustment_claimed_at"
+          "stripe_customer_id, tempohq_discount_eligible, tempohq_adjustment_claimed_at, referred_by_user_id, referral_credit_pending_cents"
         )
         .eq("user_id", user.id)
         .maybeSingle(),
@@ -491,8 +700,22 @@ Deno.serve(async (req: Request) => {
         );
       }
 
+      if (stripeCustomerId && Number(existingEnt?.referral_credit_pending_cents ?? 0) > 0) {
+        await flushPendingReferralCredit({
+          admin,
+          stripeSecretKey,
+          userId: user.id,
+          stripeCustomerId,
+          pendingCents: Number(existingEnt?.referral_credit_pending_cents ?? 0),
+        });
+      }
+
+      const isReferredFriend = Boolean(existingEnt?.referred_by_user_id);
+      const bundleTrialDays = isReferredFriend ? 90 : 30;
       const submitMessage = isBundleTrial
-        ? "Foundry Lift (Bebop Solutions LLC). You pay only the one-time App Unlock today. Sync Pass is $0 for 30 days, then renews monthly — cancel anytime in Settings → Billing."
+        ? isReferredFriend
+          ? "Foundry Lift (Bebop Solutions LLC). Friend Invite applied: you pay only the one-time App Unlock today. Sync Pass is $0 for 3 months (90 days), then renews monthly — cancel anytime in Settings → Billing."
+          : "Foundry Lift (Bebop Solutions LLC). You pay only the one-time App Unlock today. Sync Pass is $0 for 30 days, then renews monthly — cancel anytime in Settings → Billing."
         : "Foundry Lift is operated by Bebop Solutions LLC. Manage or cancel anytime in Settings → Billing.";
 
       const form = new URLSearchParams({
@@ -517,8 +740,9 @@ Deno.serve(async (req: Request) => {
         form.set("line_items[0][quantity]", "1");
         form.set("line_items[1][price]", priceSyncMonthly);
         form.set("line_items[1][quantity]", "1");
-        form.set("subscription_data[trial_period_days]", "30");
+        form.set("subscription_data[trial_period_days]", String(bundleTrialDays));
         form.set("subscription_data[metadata][bundle_sync_trial]", "true");
+        form.set("subscription_data[metadata][trial_days]", String(bundleTrialDays));
       } else {
         form.set("line_items[0][price]", priceId);
         form.set("line_items[0][quantity]", "1");

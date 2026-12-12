@@ -3,6 +3,7 @@ import {
   CheckCircle2,
   Cloud,
   CreditCard,
+  Gift,
   LockOpen,
   ShieldCheck,
   Sparkles,
@@ -19,6 +20,7 @@ import {
   type TempoHqAdjustmentEligibility,
 } from '../lib/billingClient';
 import type { EntitlementAccess, UserEntitlements } from '../lib/entitlements';
+import { ReferralCard } from './ReferralCard';
 
 interface Props {
   userEmail: string | null;
@@ -90,6 +92,7 @@ export function BillingModal({
   }, [onClose]);
 
   const isTempoHqRunner = Boolean(entitlements.tempohqDiscountEligible || tempoHqConnected);
+  const isReferredFriend = Boolean(entitlements.referredByUserId);
   const unlockOffer = getActiveAppUnlockOffer({
     tempohqDiscountEligible: isTempoHqRunner,
   });
@@ -224,6 +227,15 @@ export function BillingModal({
             >
               Sign In
             </button>
+          </div>
+        )}
+
+        {isReferredFriend && !entitlements.appUnlocked && (
+          <div className="rounded-xl bg-[var(--emerald-soft)] border border-[var(--emerald)]/35 px-3.5 py-2.5 text-xs flex flex-wrap items-center justify-between gap-2">
+            <span className="font-semibold text-[var(--emerald)] flex items-center gap-1.5">
+              <Gift className="h-3.5 w-3.5 shrink-0" />
+              Friend Invite Active — Unlock Foundry and get 3 Months of Sync Pass FREE!
+            </span>
           </div>
         )}
 
@@ -373,12 +385,15 @@ export function BillingModal({
                   />
                   <span className="space-y-0.5">
                     <span className="block text-[11px] font-bold text-[var(--text-primary)]">
-                      Add Cloud &amp; Watch Sync Pass — 1st Month FREE
+                      {isReferredFriend
+                        ? 'Add Cloud & Watch Sync Pass — 3 Months FREE (Friend Invite)'
+                        : 'Add Cloud & Watch Sync Pass — 1st Month FREE'}
                     </span>
                     <span className="block text-[10px] leading-snug text-[var(--text-secondary)]">
-                      $0.00 today, then {syncPricing.monthlyDisplay} after 30 days. We&apos;ll email
-                      you 3 days before your first charge with an option to switch to{' '}
-                      {syncPricing.annualDisplay} (save 37%) or cancel in 1 click.
+                      $0.00 today, then {syncPricing.monthlyDisplay} after{' '}
+                      {isReferredFriend ? '90' : '30'} days. We&apos;ll email you 3 days before your
+                      first charge with an option to switch to {syncPricing.annualDisplay} (save
+                      37%) or cancel in 1 click.
                     </span>
                   </span>
                 </label>
@@ -405,7 +420,9 @@ export function BillingModal({
                   {busyProduct === 'app_unlock' || busyProduct === 'app_unlock_with_sync_trial'
                     ? 'Opening Stripe Checkout...'
                     : includeFreeSyncMonth
-                    ? `Unlock + 1st Month Sync Free (${unlockOffer.display} today)`
+                    ? isReferredFriend
+                      ? `Unlock + 3 Months Sync Free (${unlockOffer.display} today)`
+                      : `Unlock + 1st Month Sync Free (${unlockOffer.display} today)`
                     : `Unlock Forever (${unlockOffer.display})`}
                 </span>
               </button>
@@ -527,6 +544,8 @@ export function BillingModal({
             )}
           </div>
         </div>
+
+        {userEmail && <ReferralCard userEmail={userEmail} compact />}
 
         {errorMsg && (
           <div className="rounded-xl bg-red-500/10 border border-red-500/35 px-3 py-2 text-xs text-red-400">

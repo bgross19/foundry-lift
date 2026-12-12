@@ -32,6 +32,7 @@ import {
 import { LATEST_RELEASE } from '../data/releases';
 import { COPYRIGHT_NOTICE } from '../data/legal';
 import { getActiveAppUnlockOffer, MODEL_2_PRICING } from '../data/pricing';
+import { ReferralCard } from '../components/ReferralCard';
 import { getEffectiveRunUnit } from '../engine/runningZones';
 import {
   COMMON_TIMEZONES,
@@ -2907,6 +2908,11 @@ export function SettingsView({
                 )}
               </div>
             </div>
+            {userEmail && (
+              <div className="pt-3 border-t border-[var(--border-subtle)]">
+                <ReferralCard userEmail={userEmail} />
+              </div>
+            )}
           </SettingsCard>
         </div>
         </div>

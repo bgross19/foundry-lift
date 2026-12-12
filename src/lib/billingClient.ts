@@ -23,6 +23,26 @@ export interface TempoHqAdjustmentClaimResult {
   subscriptionDiscounted: boolean;
 }
 
+export interface ReferralSummary {
+  referralCode: string;
+  shareUrl: string;
+  rewardedCount: number;
+  signedUpPendingCount: number;
+  maxRewardedCount: number;
+  creditEarnedCents: number;
+  creditPendingCents: number;
+  rewardPerReferralCents: number;
+  maxCreditCents: number;
+  isReferredFriend: boolean;
+}
+
+export interface ClaimReferralResult {
+  claimed: boolean;
+  alreadyReferred?: boolean;
+  reason?: string;
+  friendFreeSyncMonths?: number;
+}
+
 export const DEFAULT_STRIPE_BILLING_CONFIG: StripeBillingConfig = {
   configured: false,
   foundingCouponConfigured: false,
@@ -114,5 +134,18 @@ export async function checkTempoHqAdjustment(): Promise<TempoHqAdjustmentEligibi
 export async function claimTempoHqAdjustment(): Promise<TempoHqAdjustmentClaimResult> {
   return invokeStripeCheckout<TempoHqAdjustmentClaimResult>({
     action: 'claim_tempohq_adjustment',
+  });
+}
+
+export async function fetchReferralSummary(): Promise<ReferralSummary> {
+  return invokeStripeCheckout<ReferralSummary>({
+    action: 'get_referral_summary',
+  });
+}
+
+export async function claimReferralCode(code: string): Promise<ClaimReferralResult> {
+  return invokeStripeCheckout<ClaimReferralResult>({
+    action: 'claim_referral',
+    code,
   });
 }

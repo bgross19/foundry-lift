@@ -47,10 +47,16 @@ import { getActivePlanProgress } from './engine/runPlans';
 import { getEffectiveRunUnit } from './engine/runningZones';
 import { deleteCurrentAccount } from './lib/accountClient';
 import {
+  claimReferralCode,
   DEFAULT_STRIPE_BILLING_CONFIG,
   fetchStripeBillingConfig,
   type StripeBillingConfig,
 } from './lib/billingClient';
+import {
+  captureReferralCodeFromUrl,
+  clearPendingReferralCode,
+  getPendingReferralCode,
+} from './lib/referral';
 import { fetchCoachLinks } from './lib/coachClient';
 import { buildInvestorDemoDataset, type DemoCoachData } from './lib/demoData';
 import {
@@ -421,6 +427,39 @@ export function App() {
     if (cached) setEntitlements(cached);
     void fetchUserEntitlements(userId).then(setEntitlements);
     void fetchStripeBillingConfig().then(setBillingConfig);
+  }, [userId]);
+
+  useEffect(() => {
+    captureReferralCodeFromUrl();
+  }, []);
+
+  useEffect(() => {
+    if (!userId) return;
+    const pendingRefCode = getPendingReferralCode();
+    if (!pendingRefCode) return;
+
+    let cancelled = false;
+    void claimReferralCode(pendingRefCode)
+      .then(async (res) => {
+        if (cancelled) return;
+        if (res.claimed || res.alreadyReferred || res.reason) {
+          clearPendingReferralCode();
+        }
+        const next = await fetchUserEntitlements(userId);
+        if (!cancelled) setEntitlements(next);
+        if (!cancelled && res.claimed) {
+          setStravaMessage(
+            "Friend invite applied! You'll get 3 months of Sync Pass free when you unlock Foundry."
+          );
+        }
+      })
+      .catch(() => {
+        // Keep pending referral code in storage so next authenticated session retries cleanly
+      });
+
+    return () => {
+      cancelled = true;
+    };
   }, [userId]);
 
   useEffect(() => {
