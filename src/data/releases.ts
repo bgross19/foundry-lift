@@ -10,6 +10,15 @@ export interface ReleaseNote {
  */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '2.32.2',
+    date: '2026-12-11',
+    title: 'Varied Cumulative Tonnage Celebrations',
+    highlights: [
+      'Updated the Lifetime Weight Moved comparison banner in Progress so each tier (from bowling balls and Volkswagens up through blue whales and Statues of Liberty) pairs with its own varied celebratory phrase when cycling comparisons.',
+      'Mirrored the updated comparison sign-offs into the opt-in Weekly Progress Email digest.',
+    ],
+  },
+  {
     version: '2.32.1',
     date: '2026-12-11',
     title: 'Strava Classic FIT Direct Exercise Matching',

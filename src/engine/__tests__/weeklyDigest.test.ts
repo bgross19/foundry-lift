@@ -104,7 +104,7 @@ describe('weeklyDigest', () => {
     expect(data.tonnageDeltaPct).toBe(25);
     expect(data.cumulativeVolume).toBe(18000);
     expect(data.volumeEquivalencyHeadline).toBe(
-      "So far, you've lifted about 6 Volkswagens, nice!"
+      "So far, you've lifted about 6 Volkswagens — crushing it!"
     );
     expect(data.prsThisWeek.length).toBe(1);
     expect(data.prsThisWeek[0].bestSetLabel).toContain('225 lbs');

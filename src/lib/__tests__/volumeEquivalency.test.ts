@@ -37,15 +37,16 @@ describe('volumeEquivalency', () => {
 
     const small = getVolumeEquivalency(160, 'lbs');
     expect(small.tierId).toBe('bowling_ball');
-    expect(small.headline).toBe("So far, you've lifted about 10 bowling balls, nice!");
+    expect(small.headline).toBe("So far, you've lifted about 10 bowling balls — solid start!");
 
     const vw = getVolumeEquivalency(66000, 'lbs');
     expect(vw.tierId).toBe('volkswagen');
     expect(vw.count).toBe(22);
-    expect(vw.headline).toBe("So far, you've lifted about 22 Volkswagens, nice!");
+    expect(vw.headline).toBe("So far, you've lifted about 22 Volkswagens — crushing it!");
 
     const alt = getVolumeEquivalency(66000, 'lbs', 1);
     expect(alt.tierId).not.toBe('volkswagen');
+    expect(alt.headline).not.toContain('crushing it!');
 
     const metric = getVolumeEquivalency(30000, 'kg'); // ~66,139 lbs -> ~22 Volkswagens
     expect(metric.tierId).toBe('volkswagen');

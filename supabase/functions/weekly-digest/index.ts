@@ -50,14 +50,14 @@ function formatExerciseLabel(id: string): string {
 }
 
 const VOLUME_EQUIVALENCY_TIERS = [
-  { id: "bowling_ball", singular: "bowling ball", plural: "bowling balls", weightLbs: 16 },
-  { id: "golden_retriever", singular: "golden retriever", plural: "golden retrievers", weightLbs: 65 },
-  { id: "grizzly_bear", singular: "grizzly bear", plural: "grizzly bears", weightLbs: 600 },
-  { id: "volkswagen", singular: "Volkswagen", plural: "Volkswagens", weightLbs: 3000 },
-  { id: "african_elephant", singular: "African elephant", plural: "African elephants", weightLbs: 12000 },
-  { id: "school_bus", singular: "school bus", plural: "school buses", weightLbs: 25000 },
-  { id: "blue_whale", singular: "blue whale", plural: "blue whales", weightLbs: 300000 },
-  { id: "statue_of_liberty", singular: "Statue of Liberty", plural: "Statues of Liberty", weightLbs: 450000 },
+  { id: "bowling_ball", singular: "bowling ball", plural: "bowling balls", weightLbs: 16, signOff: "solid start!" },
+  { id: "golden_retriever", singular: "golden retriever", plural: "golden retrievers", weightLbs: 65, signOff: "not bad at all!" },
+  { id: "grizzly_bear", singular: "grizzly bear", plural: "grizzly bears", weightLbs: 600, signOff: "seriously strong!" },
+  { id: "volkswagen", singular: "Volkswagen", plural: "Volkswagens", weightLbs: 3000, signOff: "crushing it!" },
+  { id: "african_elephant", singular: "African elephant", plural: "African elephants", weightLbs: 12000, signOff: "impressive work!" },
+  { id: "school_bus", singular: "school bus", plural: "school buses", weightLbs: 25000, signOff: "absolute powerhouse!" },
+  { id: "blue_whale", singular: "blue whale", plural: "blue whales", weightLbs: 300000, signOff: "unreal strength!" },
+  { id: "statue_of_liberty", singular: "Statue of Liberty", plural: "Statues of Liberty", weightLbs: 450000, signOff: "legendary!" },
 ];
 
 function computeVolumeEquivalencyHeadline(totalVolume: number, units: string): string | null {
@@ -82,7 +82,7 @@ function computeVolumeEquivalencyHeadline(totalVolume: number, units: string): s
       ? roundedDisplay.toLocaleString()
       : String(roundedDisplay).replace(/\.0$/, "");
   const noun = roundedDisplay === 1 ? tier.singular : tier.plural;
-  return `So far, you've lifted about ${countLabel} ${noun}, nice!`;
+  return `So far, you've lifted about ${countLabel} ${noun} — ${tier.signOff}`;
 }
 
 function getLocalClock(now: Date, tz: string): {
