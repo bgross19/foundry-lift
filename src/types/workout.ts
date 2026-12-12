@@ -138,6 +138,8 @@ export interface StartingWeightBaselines {
   dumbbellCompound: number;
   dumbbellIsolation: number;
   machineBase: number;
+  /** Optional per-exercise working weights from Advanced Mode (e.g. Big 3 + customized lifts). */
+  exerciseOverrides?: Record<string, number>;
 }
 
 export interface UserSettings {

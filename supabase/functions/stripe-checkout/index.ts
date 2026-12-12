@@ -13,6 +13,28 @@ const REFERRAL_MAX_REWARDED = 10;
 const REFERRAL_MAX_CREDIT_CENTS = 7500;
 const REFERRAL_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
+function generateGiftCode(): string {
+  const bytes = new Uint8Array(8);
+  crypto.getRandomValues(bytes);
+  let part1 = "";
+  let part2 = "";
+  for (let i = 0; i < 4; i++) {
+    part1 += REFERRAL_ALPHABET[bytes[i] % REFERRAL_ALPHABET.length];
+    part2 += REFERRAL_ALPHABET[bytes[i + 4] % REFERRAL_ALPHABET.length];
+  }
+  return `GIFT-${part1}-${part2}`;
+}
+
+function normalizeGiftCodeInput(raw: string): string | null {
+  const clean = raw.trim().toUpperCase().replace(/[^A-Z0-9-]/g, "");
+  if (/^GIFT-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(clean)) return clean;
+  const alnum = clean.replace(/-/g, "");
+  if (/^[A-Z0-9]{8}$/.test(alnum)) {
+    return `GIFT-${alnum.slice(0, 4)}-${alnum.slice(4)}`;
+  }
+  return null;
+}
+
 function generateReferralCode(): string {
   const bytes = new Uint8Array(8);
   crypto.getRandomValues(bytes);
@@ -383,6 +405,120 @@ Deno.serve(async (req: Request) => {
       }
 
       return jsonResponse({ claimed: true, friendFreeSyncMonths: 3 });
+    }
+
+    if (action === "list_gifts") {
+      const { data: giftRows, error: listErr } = await admin
+        .from("gift_purchases")
+        .select(
+          "id, gift_code, recipient_name, recipient_email, personal_note, status, amount_cents, created_at, redeemed_at"
+        )
+        .eq("purchaser_user_id", user.id)
+        .in("status", ["paid", "redeemed"])
+        .order("created_at", { ascending: false })
+        .limit(25);
+
+      if (listErr) {
+        return jsonResponse({ error: listErr.message }, 500);
+      }
+
+      const gifts = (giftRows ?? []).map((g) => ({
+        id: String(g.id),
+        giftCode: String(g.gift_code),
+        recipientName: String(g.recipient_name ?? ""),
+        recipientEmail: String(g.recipient_email ?? ""),
+        personalNote: String(g.personal_note ?? ""),
+        status: String(g.status),
+        amountCents: Number(g.amount_cents ?? 0),
+        createdAt: String(g.created_at),
+        redeemedAt: g.redeemed_at ? String(g.redeemed_at) : null,
+        redeemUrl: `https://app.foundrylift.com/?gift=${encodeURIComponent(
+          String(g.gift_code)
+        )}`,
+      }));
+      return jsonResponse({ gifts });
+    }
+
+    if (action === "redeem_gift") {
+      const normalized = normalizeGiftCodeInput(String(payload?.code ?? ""));
+      if (!normalized) {
+        return jsonResponse({ redeemed: false, reason: "invalid" });
+      }
+
+      const { data: callerEnt } = await admin
+        .from("user_entitlements")
+        .select("app_unlocked")
+        .eq("user_id", user.id)
+        .maybeSingle();
+
+      if (callerEnt?.app_unlocked) {
+        return jsonResponse({ redeemed: false, reason: "already_unlocked" });
+      }
+
+      const { data: giftRow } = await admin
+        .from("gift_purchases")
+        .select(
+          "id, gift_code, sender_name, recipient_name, personal_note, status, redeemed_by_user_id"
+        )
+        .ilike("gift_code", normalized)
+        .maybeSingle();
+
+      if (!giftRow?.id) {
+        return jsonResponse({ redeemed: false, reason: "invalid" });
+      }
+      if (giftRow.status === "redeemed") {
+        return jsonResponse({
+          redeemed: false,
+          reason:
+            giftRow.redeemed_by_user_id === user.id
+              ? "already_unlocked"
+              : "already_redeemed",
+        });
+      }
+      if (giftRow.status !== "paid") {
+        return jsonResponse({ redeemed: false, reason: String(giftRow.status) });
+      }
+
+      const nowIso = new Date().toISOString();
+      const { data: claimedGift, error: claimErr } = await admin
+        .from("gift_purchases")
+        .update({
+          status: "redeemed",
+          redeemed_by_user_id: user.id,
+          redeemed_at: nowIso,
+          updated_at: nowIso,
+        })
+        .eq("id", giftRow.id)
+        .eq("status", "paid")
+        .select("id")
+        .maybeSingle();
+
+      if (claimErr) {
+        return jsonResponse({ error: claimErr.message }, 500);
+      }
+      if (!claimedGift?.id) {
+        return jsonResponse({ redeemed: false, reason: "already_redeemed" });
+      }
+
+      const { error: entErr } = await admin.from("user_entitlements").upsert({
+        user_id: user.id,
+        app_unlocked: true,
+        app_unlock_version: "v2",
+        app_unlock_source: "stripe",
+        app_unlocked_at: nowIso,
+        updated_at: nowIso,
+      });
+      if (entErr) {
+        return jsonResponse({ error: entErr.message }, 500);
+      }
+
+      return jsonResponse({
+        redeemed: true,
+        giftCode: String(giftRow.gift_code),
+        senderName: String(giftRow.sender_name ?? ""),
+        recipientName: String(giftRow.recipient_name ?? ""),
+        personalNote: String(giftRow.personal_note ?? ""),
+      });
     }
 
     if (!configured) {
@@ -796,6 +932,134 @@ Deno.serve(async (req: Request) => {
       }
 
       return jsonResponse({ url: sessionJson.url });
+    }
+
+    if (action === "create_gift_checkout") {
+      const successUrl = String(payload?.successUrl ?? "");
+      const cancelUrl = String(payload?.cancelUrl ?? "");
+      const applyFoundingPromo = Boolean(payload?.applyFoundingPromo);
+      const recipientEmail = String(payload?.recipientEmail ?? "")
+        .trim()
+        .toLowerCase()
+        .slice(0, 120);
+      const recipientName = String(payload?.recipientName ?? "").trim().slice(0, 80);
+      const senderName = String(payload?.senderName ?? "").trim().slice(0, 80);
+      const personalNote = String(payload?.personalNote ?? "").trim().slice(0, 280);
+
+      if (!successUrl || !cancelUrl) {
+        return jsonResponse({ error: "successUrl and cancelUrl are required" }, 400);
+      }
+      if (!isAllowedRedirectUrl(successUrl) || !isAllowedRedirectUrl(cancelUrl)) {
+        return jsonResponse({ error: "Invalid redirect URL" }, 400);
+      }
+      if (recipientEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipientEmail)) {
+        return jsonResponse({ error: "Please enter a valid recipient email address." }, 400);
+      }
+
+      let createdGift: { id: string; gift_code: string } | null = null;
+      for (let attempt = 0; attempt < 5; attempt++) {
+        const candidateCode = generateGiftCode();
+        const { data: inserted, error: insertErr } = await admin
+          .from("gift_purchases")
+          .insert({
+            gift_code: candidateCode,
+            purchaser_user_id: user.id,
+            purchaser_email: (user.email ?? "").trim().toLowerCase(),
+            sender_name: senderName,
+            recipient_name: recipientName,
+            recipient_email: recipientEmail,
+            personal_note: personalNote,
+            status: "pending_payment",
+          })
+          .select("id, gift_code")
+          .single();
+
+        if (!insertErr && inserted?.id) {
+          createdGift = {
+            id: String(inserted.id),
+            gift_code: String(inserted.gift_code),
+          };
+          break;
+        }
+        if (insertErr?.code !== "23505") {
+          return jsonResponse(
+            { error: insertErr?.message ?? "Unable to initialize gift record." },
+            500
+          );
+        }
+      }
+
+      if (!createdGift) {
+        return jsonResponse({ error: "Could not allocate a unique gift code." }, 500);
+      }
+
+      const form = new URLSearchParams({
+        mode: "payment",
+        success_url: successUrl,
+        cancel_url: cancelUrl,
+        client_reference_id: user.id,
+        "line_items[0][price]": priceAppUnlock,
+        "line_items[0][quantity]": "1",
+        "metadata[supabase_user_id]": user.id,
+        "metadata[product]": "gift_app_unlock",
+        "metadata[gift_id]": createdGift.id,
+        "metadata[gift_code]": createdGift.gift_code,
+        "branding_settings[display_name]": "Foundry Lift",
+        "branding_settings[background_color]": "#F4F6FA",
+        "branding_settings[button_color]": "#E94A27",
+        "branding_settings[font_family]": "inter",
+        "branding_settings[border_style]": "rounded",
+        "branding_settings[icon][type]": "url",
+        "branding_settings[icon][url]": "https://foundrylift.com/icon-192.png",
+        "custom_text[submit][message]":
+          "Foundry Lift Gift (Bebop Solutions LLC). One-time gift of Lifetime Foundry App Unlock — you will never be billed again for this gift.",
+      });
+
+      if (stripeCustomerId) {
+        form.set("customer", stripeCustomerId);
+      } else {
+        if (user.email) form.set("customer_email", user.email);
+        form.set("customer_creation", "always");
+      }
+
+      if (applyFoundingPromo && foundingCouponId) {
+        form.set("discounts[0][coupon]", foundingCouponId);
+      } else {
+        form.set("allow_promotion_codes", "true");
+      }
+
+      const sessionRes = await fetch("https://api.stripe.com/v1/checkout/sessions", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${stripeSecretKey}`,
+          "Content-Type": "application/x-www-form-urlencoded",
+        },
+        body: form.toString(),
+      });
+
+      const sessionJson = await sessionRes.json();
+      if (!sessionRes.ok || !sessionJson?.url) {
+        return jsonResponse(
+          {
+            error:
+              sessionJson?.error?.message ??
+              `Stripe Gift Checkout creation failed (${sessionRes.status})`,
+          },
+          400
+        );
+      }
+
+      if (sessionJson?.id) {
+        await admin
+          .from("gift_purchases")
+          .update({
+            stripe_checkout_session_id: String(sessionJson.id),
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", createdGift.id);
+      }
+
+      return jsonResponse({ url: sessionJson.url, giftCode: createdGift.gift_code });
     }
 
     return jsonResponse({ error: `Unsupported action: ${action}` }, 400);

@@ -153,6 +153,80 @@ export function estimateStartingWeights(
   };
 }
 
+export interface BigThreeWeightInput {
+  benchPress?: number | null;
+  backSquat?: number | null;
+  deadlift?: number | null;
+  units: Units;
+}
+
+function positiveFinite(val: number | null | undefined): number | null {
+  return typeof val === 'number' && Number.isFinite(val) && val > 0 ? val : null;
+}
+
+/**
+ * Estimates full category baselines and exact Big-3 overrides from 1–3 user-entered
+ * starting working weights (Bench Press, Back Squat, and/or Deadlift).
+ */
+export function estimateStartingWeightsFromBigThree(
+  input: BigThreeWeightInput
+): StartingWeightBaselines | null {
+  const bench = positiveFinite(input.benchPress);
+  const squat = positiveFinite(input.backSquat);
+  const deadlift = positiveFinite(input.deadlift);
+  if (bench == null && squat == null && deadlift == null) {
+    return null;
+  }
+
+  const isKg = input.units === 'kg';
+  const barStep = isKg ? 2.5 : 5;
+  const dbStep = isKg ? 2 : 5;
+  const barFloor = isKg ? 20 : 45;
+  const dbMin = isKg ? 2 : 5;
+  const dbCap = isKg ? 50 : 120;
+
+  const inferredSquat =
+    squat ?? (deadlift != null ? deadlift / 1.15 : (bench as number) * 1.3);
+  const inferredBench =
+    bench ?? (squat != null ? squat / 1.3 : (deadlift as number) / 1.5);
+
+  const barbellLower = Math.max(barFloor, roundToIncrement(inferredSquat, barStep));
+  const barbellUpperPush = Math.max(barFloor, roundToIncrement(inferredBench, barStep));
+  const barbellUpperPull = Math.max(
+    barFloor,
+    roundToIncrement(inferredBench * 0.92, barStep)
+  );
+  const dumbbellCompound = clamp(
+    roundToIncrement(inferredBench * 0.35, dbStep),
+    dbMin,
+    dbCap
+  );
+  const dumbbellIsolation = clamp(
+    roundToIncrement(inferredBench * 0.18, dbStep),
+    dbMin,
+    dbCap
+  );
+  const machineBase = Math.max(
+    isKg ? 10 : 20,
+    roundToIncrement(inferredBench * 0.85, barStep)
+  );
+
+  const exerciseOverrides: Record<string, number> = {};
+  if (bench != null) exerciseOverrides.bb_bench_press = bench;
+  if (squat != null) exerciseOverrides.bb_back_squat = squat;
+  if (deadlift != null) exerciseOverrides.bb_conventional_dl = deadlift;
+
+  return {
+    barbellLower,
+    barbellUpperPush,
+    barbellUpperPull,
+    dumbbellCompound,
+    dumbbellIsolation,
+    machineBase,
+    exerciseOverrides,
+  };
+}
+
 /**
  * Maps stored starting-weight baselines to a specific Foundry exercise for a user's first session.
  */
@@ -161,6 +235,11 @@ export function getEstimatedStartingWeightForExercise(
   baselines: StartingWeightBaselines,
   settings: UserSettings
 ): number {
+  const direct = baselines.exerciseOverrides?.[exercise.id];
+  if (typeof direct === 'number' && Number.isFinite(direct) && direct > 0) {
+    return direct;
+  }
+
   if (
     exercise.loadType === 'bodyweight_plus' ||
     exercise.loadType === 'band' ||

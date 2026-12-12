@@ -2931,6 +2931,7 @@ export function SettingsView({
             <StartingWeightEstimatorForm
               initialUnits={settings.units}
               hasExistingEstimates={Boolean(settings.startingWeights)}
+              initialBaselines={settings.startingWeights ?? null}
               onApply={({ baselines, units }) => {
                 onApplyStartingWeights(baselines, units);
                 setShowEstimator(false);

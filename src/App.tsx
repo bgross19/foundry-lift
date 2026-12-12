@@ -50,8 +50,14 @@ import {
   claimReferralCode,
   DEFAULT_STRIPE_BILLING_CONFIG,
   fetchStripeBillingConfig,
+  redeemGiftCode,
   type StripeBillingConfig,
 } from './lib/billingClient';
+import {
+  captureGiftCodeFromUrl,
+  clearPendingGiftCode,
+  getPendingGiftCode,
+} from './lib/gift';
 import {
   captureReferralCodeFromUrl,
   clearPendingReferralCode,
@@ -298,7 +304,9 @@ export function App() {
   const [showTrialAuthModal, setShowTrialAuthModal] = useState(false);
   const [showInstallPhoneModal, setShowInstallPhoneModal] = useState(false);
   const [showBillingModal, setShowBillingModal] = useState(false);
-  const [billingModalAction, setBillingModalAction] = useState<'switch-annual' | null>(null);
+  const [billingModalAction, setBillingModalAction] = useState<
+    'switch-annual' | 'gift' | null
+  >(null);
   const [entitlements, setEntitlements] = useState<UserEntitlements>({
     ...DEFAULT_ENTITLEMENTS,
   });
@@ -431,7 +439,49 @@ export function App() {
 
   useEffect(() => {
     captureReferralCodeFromUrl();
+    captureGiftCodeFromUrl();
   }, []);
+
+  useEffect(() => {
+    if (!userId) return;
+    const pendingGiftCode = getPendingGiftCode();
+    if (!pendingGiftCode) return;
+
+    let cancelled = false;
+    void redeemGiftCode(pendingGiftCode)
+      .then(async (res) => {
+        if (cancelled) return;
+        if (
+          res.redeemed ||
+          res.reason === 'already_unlocked' ||
+          res.reason === 'already_redeemed' ||
+          res.reason === 'invalid' ||
+          res.reason === 'refunded'
+        ) {
+          clearPendingGiftCode();
+        }
+        const next = await fetchUserEntitlements(userId);
+        if (!cancelled) setEntitlements(next);
+        if (!cancelled && res.redeemed) {
+          setStravaMessage(
+            res.senderName
+              ? `Gift from ${res.senderName} claimed! Lifetime Foundry App Unlock is now active.`
+              : 'Gift claimed! Lifetime Foundry App Unlock is now active on your account.'
+          );
+        } else if (!cancelled && res.reason === 'already_unlocked') {
+          setStravaMessage(
+            'Your account already has Lifetime App Unlock — share that gift link with someone else!'
+          );
+        }
+      })
+      .catch(() => {
+        // Keep pending gift code for retry on next authenticated load
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [userId]);
 
   useEffect(() => {
     if (!userId) return;
@@ -506,6 +556,13 @@ export function App() {
     } else if (billingStatus === 'manage') {
       setBillingModalAction(null);
       setShowBillingModal(true);
+    } else if (billingStatus === 'gift') {
+      setBillingModalAction('gift');
+      setShowBillingModal(true);
+    } else if (billingStatus === 'gift_success') {
+      setBillingModalAction('gift');
+      setShowBillingModal(true);
+      setStravaMessage('Gift purchased! Your gift claim link is ready below and has been emailed.');
     }
   }, [userId]);
 
@@ -2021,6 +2078,7 @@ export function App() {
               onConsumeRequestedDay={() => setRequestedTrainDayKey(null)}
               onConsumeRequestedPlannedWorkout={() => setRequestedPlannedWorkoutId(null)}
               onSavePlannedWorkout={handleSavePlannedWorkout}
+              onBatchSavePlannedWorkouts={(items) => handleBatchUpdatePlannedWorkouts(items, [])}
               onDeletePlannedWorkout={handleDeletePlannedWorkout}
               onChangeCustomMuscles={(m) => {
                 setCustomMuscles(m);

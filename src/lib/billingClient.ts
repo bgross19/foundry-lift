@@ -43,6 +43,28 @@ export interface ClaimReferralResult {
   friendFreeSyncMonths?: number;
 }
 
+export interface GiftPurchaseSummary {
+  id: string;
+  giftCode: string;
+  recipientName: string;
+  recipientEmail: string;
+  personalNote: string;
+  status: 'paid' | 'redeemed' | string;
+  amountCents: number;
+  createdAt: string;
+  redeemedAt: string | null;
+  redeemUrl: string;
+}
+
+export interface RedeemGiftResult {
+  redeemed: boolean;
+  reason?: string;
+  giftCode?: string;
+  senderName?: string;
+  recipientName?: string;
+  personalNote?: string;
+}
+
 export const DEFAULT_STRIPE_BILLING_CONFIG: StripeBillingConfig = {
   configured: false,
   foundingCouponConfigured: false,
@@ -146,6 +168,35 @@ export async function fetchReferralSummary(): Promise<ReferralSummary> {
 export async function claimReferralCode(code: string): Promise<ClaimReferralResult> {
   return invokeStripeCheckout<ClaimReferralResult>({
     action: 'claim_referral',
+    code,
+  });
+}
+
+export async function createGiftCheckoutUrl(params: {
+  recipientEmail?: string;
+  recipientName?: string;
+  senderName?: string;
+  personalNote?: string;
+  applyFoundingPromo?: boolean;
+  successUrl: string;
+  cancelUrl: string;
+}): Promise<{ url: string; giftCode: string }> {
+  return invokeStripeCheckout<{ url: string; giftCode: string }>({
+    action: 'create_gift_checkout',
+    ...params,
+  });
+}
+
+export async function fetchPurchasedGifts(): Promise<GiftPurchaseSummary[]> {
+  const res = await invokeStripeCheckout<{ gifts?: GiftPurchaseSummary[] }>({
+    action: 'list_gifts',
+  });
+  return Array.isArray(res?.gifts) ? res.gifts : [];
+}
+
+export async function redeemGiftCode(code: string): Promise<RedeemGiftResult> {
+  return invokeStripeCheckout<RedeemGiftResult>({
+    action: 'redeem_gift',
     code,
   });
 }

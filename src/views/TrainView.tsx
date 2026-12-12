@@ -106,6 +106,7 @@ interface Props {
   onConsumeRequestedDay?: () => void;
   onConsumeRequestedPlannedWorkout?: () => void;
   onSavePlannedWorkout?: (planned: PlannedWorkout) => void;
+  onBatchSavePlannedWorkouts?: (plannedList: PlannedWorkout[]) => void;
   onDeletePlannedWorkout?: (plannedId: string) => void;
   onChangeCustomMuscles: (muscles: MuscleGroup[]) => void;
   onQuickSwitchGym: (profile: Exclude<GymProfileId, 'custom'>) => void;
@@ -159,6 +160,7 @@ export function TrainView({
   onConsumeRequestedDay,
   onConsumeRequestedPlannedWorkout,
   onSavePlannedWorkout,
+  onBatchSavePlannedWorkouts,
   onDeletePlannedWorkout,
   onChangeCustomMuscles,
   onQuickSwitchGym,
@@ -2712,6 +2714,12 @@ export function TrainView({
           isMobilityDay={isMobilityDay}
           exerciseMap={exerciseMap}
           existingPlannedWorkouts={plannedWorkouts}
+          settings={settings}
+          completedWorkouts={completedWorkouts}
+          preferences={preferences}
+          customExercises={customExercises}
+          muscleFreshness={freshness}
+          stravaRuns={stravaRuns}
           isSignedIn={isSignedIn}
           onSchedule={(planned) => {
             onSavePlannedWorkout(planned);
@@ -2723,6 +2731,17 @@ export function TrainView({
               planned.reminderEnabled
                 ? `Scheduled "${planned.title}" for ${dateLabel} with a ${planned.reminderTime ?? '07:00'} reminder.`
                 : `Scheduled "${planned.title}" for ${dateLabel}.`
+            );
+          }}
+          onScheduleBatch={(items) => {
+            if (onBatchSavePlannedWorkouts) {
+              onBatchSavePlannedWorkouts(items);
+            } else {
+              for (const item of items) onSavePlannedWorkout(item);
+            }
+            const hasDeload = items.some((i) => i.title.includes('(Deload)'));
+            setScheduledToast(
+              `Scheduled ${items.length} recurring workouts${hasDeload ? ' (with every-4-week deload recovery weeks)' : ''}.`
             );
           }}
           onClose={() => setShowScheduleModal(false)}
