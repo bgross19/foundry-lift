@@ -74,8 +74,14 @@ export async function fetchStripeBillingConfig(): Promise<StripeBillingConfig> {
   }
 }
 
+export type CheckoutProduct =
+  | 'app_unlock'
+  | 'app_unlock_with_sync_trial'
+  | 'sync_pass_annual'
+  | 'sync_pass_monthly';
+
 export async function createStripeCheckoutUrl(params: {
-  product: 'app_unlock' | 'sync_pass_annual' | 'sync_pass_monthly';
+  product: CheckoutProduct;
   applyFoundingPromo?: boolean;
   successUrl: string;
   cancelUrl: string;
@@ -87,10 +93,14 @@ export async function createStripeCheckoutUrl(params: {
   return res.url;
 }
 
-export async function createStripePortalUrl(returnUrl: string): Promise<string> {
+export async function createStripePortalUrl(
+  returnUrl: string,
+  flow?: 'default' | 'switch_annual'
+): Promise<string> {
   const res = await invokeStripeCheckout<{ url: string }>({
     action: 'create_portal',
     returnUrl,
+    ...(flow && flow !== 'default' ? { flow } : {}),
   });
   return res.url;
 }
