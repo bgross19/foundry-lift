@@ -45,6 +45,7 @@ export type RunCategory = 'easy' | 'workout' | 'tempo' | 'long_run' | 'race' | '
 export type RunPriority = 'easy' | 'key' | 'long_run' | 'race';
 export type PlannedWorkoutSport = 'run' | 'strength' | 'mobility';
 export type PlannedWorkoutStatus = 'planned' | 'completed' | 'skipped';
+export type PlannedWorkoutSource = 'manual' | 'plan' | 'coach' | 'tempohq';
 
 export interface PlannedWorkout {
   id: string;
@@ -53,6 +54,8 @@ export interface PlannedWorkout {
   title: string;
   notes: string;
   status: PlannedWorkoutStatus;
+  source?: PlannedWorkoutSource;
+  externalSourceId?: string | null;
   runCategory?: RunCategory;
   priority?: RunPriority;
   estimatedDistanceMeters?: number | null;
@@ -109,6 +112,17 @@ export interface GarminStatus {
   garminUserId: string | null;
   permissions: string[];
   connectedAt: string | null;
+}
+
+export interface TempoHqLinkStatus {
+  configured: boolean;
+  connected: boolean;
+  teamName: string | null;
+  athleteName: string | null;
+  connectedAt: string | null;
+  lastSyncedAt: string | null;
+  lastSyncCount: number;
+  discountEligible: boolean;
 }
 
 export type RunPlanLevel = 'base' | 'performance';

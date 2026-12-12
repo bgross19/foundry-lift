@@ -75,6 +75,8 @@ interface Props {
   activeCoaches?: CoachAthleteLink[];
   intervalsConnected?: boolean;
   garminConnected?: boolean;
+  tempoHqConnected?: boolean;
+  onSyncTempoHq?: () => Promise<void>;
   onSavePlannedWorkout: (workout: PlannedWorkout) => void;
   onDeletePlannedWorkout: (plannedId: string) => void;
   onBatchUpdatePlannedWorkouts?: (
@@ -119,6 +121,8 @@ export function PlanView({
   activeCoaches = [],
   intervalsConnected = false,
   garminConnected = false,
+  tempoHqConnected = false,
+  onSyncTempoHq,
   onSavePlannedWorkout,
   onDeletePlannedWorkout,
   onBatchUpdatePlannedWorkouts,
@@ -154,6 +158,7 @@ export function PlanView({
   const [commentDraft, setCommentDraft] = useState<string>('');
   const [pushingId, setPushingId] = useState<string | null>(null);
   const [syncingStrava, setSyncingStrava] = useState(false);
+  const [syncingTempoHq, setSyncingTempoHq] = useState(false);
   const [linkingId, setLinkingId] = useState<string | null>(null);
 
   const todayWeekStart = getWeekStartDateString(todayStr);
@@ -451,6 +456,33 @@ export function PlanView({
             <Flag className="h-3.5 w-3.5 text-[var(--accent)]" />
             Plans
           </button>
+          {tempoHqConnected && onSyncTempoHq && (
+            <button
+              type="button"
+              disabled={syncingTempoHq}
+              onClick={async () => {
+                setSyncingTempoHq(true);
+                setFitFeedback(null);
+                try {
+                  await onSyncTempoHq();
+                  setFitFeedback('Synced latest runs from TempoHQ.');
+                } catch (err) {
+                  setFitFeedback(
+                    err instanceof Error ? err.message : 'TempoHQ sync failed'
+                  );
+                } finally {
+                  setSyncingTempoHq(false);
+                }
+              }}
+              className="h-9 px-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs font-semibold flex items-center gap-1 disabled:opacity-50"
+              title="Pull latest scheduled runs from TempoHQ"
+            >
+              <RefreshCw
+                className={`h-3.5 w-3.5 text-[var(--blue)] ${syncingTempoHq ? 'animate-spin' : ''}`}
+              />
+              TempoHQ
+            </button>
+          )}
           {stravaConnected && onRefreshStravaRuns && (
             <button
               type="button"
@@ -1260,6 +1292,11 @@ export function PlanView({
                       {pw.coachId && (
                         <span className="px-2 py-0.5 rounded-full bg-[var(--accent-soft)] text-[var(--accent)] font-bold text-[10px]">
                           Coach
+                        </span>
+                      )}
+                      {pw.source === 'tempohq' && (
+                        <span className="px-2 py-0.5 rounded-full bg-[var(--blue-soft)] text-[var(--blue)] font-bold text-[10px]">
+                          TempoHQ
                         </span>
                       )}
                       {pw.sport === 'run' ? (

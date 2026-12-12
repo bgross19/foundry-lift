@@ -8,11 +8,14 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
-import { getActiveAppUnlockOffer, MODEL_2_PRICING } from '../data/pricing';
+import { getActiveAppUnlockOffer, getSyncPassPricing } from '../data/pricing';
 import {
+  checkTempoHqAdjustment,
+  claimTempoHqAdjustment,
   createStripeCheckoutUrl,
   createStripePortalUrl,
   type StripeBillingConfig,
+  type TempoHqAdjustmentEligibility,
 } from '../lib/billingClient';
 import type { EntitlementAccess, UserEntitlements } from '../lib/entitlements';
 
@@ -21,6 +24,8 @@ interface Props {
   entitlements: UserEntitlements;
   access: EntitlementAccess;
   billingConfig: StripeBillingConfig;
+  tempoHqConnected?: boolean;
+  onRefreshEntitlements?: () => Promise<void> | void;
   onOpenAccountSettings: () => void;
   onClose: () => void;
 }
@@ -30,12 +35,47 @@ export function BillingModal({
   entitlements,
   access,
   billingConfig,
+  tempoHqConnected = false,
+  onRefreshEntitlements,
   onOpenAccountSettings,
   onClose,
 }: Props) {
   const [syncCycle, setSyncCycle] = useState<'annual' | 'monthly'>('annual');
   const [busyProduct, setBusyProduct] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [adjustmentInfo, setAdjustmentInfo] = useState<TempoHqAdjustmentEligibility | null>(
+    null
+  );
+  const [adjustmentResultMsg, setAdjustmentResultMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (
+      !userEmail ||
+      !billingConfig.configured ||
+      entitlements.tempohqAdjustmentClaimedAt ||
+      (!entitlements.tempohqDiscountEligible && !tempoHqConnected)
+    ) {
+      setAdjustmentInfo(null);
+      return;
+    }
+    let cancelled = false;
+    void checkTempoHqAdjustment()
+      .then((res) => {
+        if (!cancelled) setAdjustmentInfo(res);
+      })
+      .catch(() => {
+        if (!cancelled) setAdjustmentInfo(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    userEmail,
+    billingConfig.configured,
+    entitlements.tempohqDiscountEligible,
+    entitlements.tempohqAdjustmentClaimedAt,
+    tempoHqConnected,
+  ]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -45,7 +85,39 @@ export function BillingModal({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [onClose]);
 
-  const unlockOffer = getActiveAppUnlockOffer();
+  const isTempoHqRunner = Boolean(entitlements.tempohqDiscountEligible || tempoHqConnected);
+  const unlockOffer = getActiveAppUnlockOffer({
+    tempohqDiscountEligible: isTempoHqRunner,
+  });
+  const syncPricing = getSyncPassPricing(isTempoHqRunner);
+
+  const handleClaimAdjustment = async () => {
+    setErrorMsg(null);
+    setBusyProduct('adjustment');
+    try {
+      const res = await claimTempoHqAdjustment();
+      const parts: string[] = [];
+      if (res.refundedCents > 0) {
+        parts.push(`$${(res.refundedCents / 100).toFixed(2)} refund issued to your card`);
+      }
+      if (res.subscriptionDiscounted) {
+        parts.push('50% TempoHQ discount attached to future Sync Pass renewals');
+      }
+      setAdjustmentResultMsg(
+        parts.length > 0 ? parts.join(' & ') + '.' : 'TempoHQ 50% adjustment applied!'
+      );
+      setAdjustmentInfo(null);
+      if (onRefreshEntitlements) {
+        await onRefreshEntitlements();
+      }
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Unable to apply TempoHQ 50% adjustment'
+      );
+    } finally {
+      setBusyProduct(null);
+    }
+  };
 
   const handleCheckout = async (
     product: 'app_unlock' | 'sync_pass_annual' | 'sync_pass_monthly'
@@ -152,6 +224,51 @@ export function BillingModal({
           </div>
         )}
 
+        {isTempoHqRunner && (
+          <div className="rounded-xl bg-[var(--emerald-soft)] border border-[var(--emerald)]/35 px-3.5 py-2.5 text-xs flex flex-wrap items-center justify-between gap-2">
+            <span className="font-semibold text-[var(--emerald)] flex items-center gap-1.5">
+              <Sparkles className="h-3.5 w-3.5 shrink-0" />
+              TempoHQ Runner Portal Verified — 50% Off App Unlock &amp; Sync Pass Forever
+            </span>
+          </div>
+        )}
+
+        {adjustmentInfo?.eligible && (
+          <div className="rounded-xl bg-[var(--amber-soft)] border border-[var(--amber)]/40 px-3.5 py-3 text-xs space-y-2">
+            <div className="font-bold text-[var(--text-primary)]">
+              Paid full price before linking TempoHQ? Claim your 50% adjustment!
+            </div>
+            <p className="text-[11px] text-[var(--text-secondary)]">
+              {adjustmentInfo.estimatedRefundCents > 0
+                ? `Eligible for a $${(adjustmentInfo.estimatedRefundCents / 100).toFixed(2)} automatic refund`
+                : ''}
+              {adjustmentInfo.estimatedRefundCents > 0 && adjustmentInfo.willDiscountActiveSubscription
+                ? ' plus '
+                : ''}
+              {adjustmentInfo.willDiscountActiveSubscription
+                ? '50% off all future Sync Pass renewals'
+                : ''}
+              .
+            </p>
+            <button
+              type="button"
+              disabled={busyProduct !== null}
+              onClick={() => void handleClaimAdjustment()}
+              className="px-3.5 py-1.5 rounded-lg bg-[var(--accent)] text-white text-[11px] font-bold disabled:opacity-50"
+            >
+              {busyProduct === 'adjustment'
+                ? 'Applying 50% Adjustment...'
+                : 'Claim 50% TempoHQ Adjustment'}
+            </button>
+          </div>
+        )}
+
+        {adjustmentResultMsg && (
+          <div className="rounded-xl bg-[var(--emerald-soft)] border border-[var(--emerald)]/35 px-3.5 py-2.5 text-xs font-semibold text-[var(--emerald)]">
+            {adjustmentResultMsg}
+          </div>
+        )}
+
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 text-xs">
           {/* Card 1: Lifetime App Unlock */}
           <div className="rounded-2xl border-2 border-[var(--accent)] bg-[var(--bg-surface)]/55 p-4 flex flex-col justify-between gap-3">
@@ -170,7 +287,7 @@ export function BillingModal({
 
               <div className="flex items-baseline gap-2 tabular-nums">
                 <span className="text-2xl font-extrabold">{unlockOffer.display}</span>
-                {unlockOffer.isFoundingMemberPromo && (
+                {(unlockOffer.isFoundingMemberPromo || unlockOffer.isTempoHqDiscount) && (
                   <span className="text-xs text-[var(--text-muted)] line-through">
                     {unlockOffer.regularDisplay}
                   </span>
@@ -178,10 +295,12 @@ export function BillingModal({
                 <span className="text-[11px] text-[var(--text-muted)]">one-time · Foundry v2</span>
               </div>
 
-              {unlockOffer.isFoundingMemberPromo && (
+              {(unlockOffer.isFoundingMemberPromo || unlockOffer.isTempoHqDiscount) && (
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[var(--emerald-soft)] text-[var(--emerald)] text-[10px] font-bold">
                   <Sparkles className="h-3 w-3" />
-                  Founding Members Launch Rate — Save ${unlockOffer.savingsUsd}
+                  {unlockOffer.isTempoHqDiscount
+                    ? `TempoHQ Runner 50% Off — Save $${unlockOffer.savingsUsd.toFixed(2)}`
+                    : `Founding Members Launch Rate — Save $${unlockOffer.savingsUsd}`}
                 </span>
               )}
 
@@ -241,8 +360,17 @@ export function BillingModal({
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-baseline gap-1.5 tabular-nums">
                   <span className="text-2xl font-extrabold">
-                    {syncCycle === 'annual' ? '$14.99' : '$1.99'}
+                    {syncCycle === 'annual'
+                      ? syncPricing.annualAmountDisplay
+                      : syncPricing.monthlyAmountDisplay}
                   </span>
+                  {syncPricing.isTempoHqDiscount && (
+                    <span className="text-xs text-[var(--text-muted)] line-through">
+                      {syncCycle === 'annual'
+                        ? syncPricing.regularAnnualAmountDisplay
+                        : syncPricing.regularMonthlyAmountDisplay}
+                    </span>
+                  )}
                   <span className="text-[11px] text-[var(--text-muted)]">
                     {syncCycle === 'annual' ? '/ year' : '/ month'}
                   </span>
@@ -278,9 +406,9 @@ export function BillingModal({
                   <CheckCircle2 className="h-3.5 w-3.5 text-[var(--blue)] shrink-0 mt-0.5" />
                   Encrypted Supabase multi-device sync (Desktop &harr; Phone PWA)
                 </li>
-                <li className="flex items-start gap-1.5">
+                  <li className="flex items-start gap-1.5">
                   <CheckCircle2 className="h-3.5 w-3.5 text-[var(--blue)] shrink-0 mt-0.5" />
-                  Live Strava auto-sync + Intervals.icu &amp; Garmin Connect watch sync
+                  Live Strava auto-sync + TempoHQ, Intervals.icu &amp; Garmin Connect sync
                 </li>
                 <li className="flex items-start gap-1.5">
                   <CheckCircle2 className="h-3.5 w-3.5 text-[var(--blue)] shrink-0 mt-0.5" />
@@ -316,8 +444,8 @@ export function BillingModal({
                   ? 'Opening Stripe Checkout...'
                   : `Add Sync Pass (${
                       syncCycle === 'annual'
-                        ? MODEL_2_PRICING.syncPassAnnualDisplay
-                        : MODEL_2_PRICING.syncPassMonthlyDisplay
+                        ? syncPricing.annualDisplay
+                        : syncPricing.monthlyDisplay
                     })`}
               </button>
             ) : (
