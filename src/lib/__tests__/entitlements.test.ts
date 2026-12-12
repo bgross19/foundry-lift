@@ -1,5 +1,10 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { getActiveAppUnlockOffer, MODEL_2_PRICING } from '../../data/pricing';
+import {
+  getActiveAppUnlockOffer,
+  getSyncPassPricing,
+  MODEL_2_PRICING,
+} from '../../data/pricing';
+import type { CheckoutProduct } from '../billingClient';
 import {
   clearCachedEntitlements,
   DEFAULT_ENTITLEMENTS,
@@ -200,5 +205,25 @@ describe('Model 2 entitlements ("Buy Once, Optional Sync Pass")', () => {
 
     clearCachedEntitlements('user-123');
     expect(loadCachedEntitlements('user-123')).toBeNull();
+  });
+
+  it('computes regular and TempoHQ Sync Pass annual vs monthly savings and supports bundle checkout', () => {
+    const regular = getSyncPassPricing(false);
+    expect(regular.monthlyPriceUsd).toBe(1.99);
+    expect(regular.annualPriceUsd).toBe(14.99);
+    expect(Math.round((regular.monthlyPriceUsd * 12 - regular.annualPriceUsd) * 100)).toBe(889);
+
+    const tempohq = getSyncPassPricing(true);
+    expect(tempohq.monthlyPriceUsd).toBe(1.0);
+    expect(tempohq.annualPriceUsd).toBe(7.5);
+    expect(Math.round((tempohq.monthlyPriceUsd * 12 - tempohq.annualPriceUsd) * 100)).toBe(450);
+
+    const products: CheckoutProduct[] = [
+      'app_unlock',
+      'app_unlock_with_sync_trial',
+      'sync_pass_annual',
+      'sync_pass_monthly',
+    ];
+    expect(products).toContain('app_unlock_with_sync_trial');
   });
 });

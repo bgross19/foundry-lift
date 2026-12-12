@@ -81,7 +81,7 @@ async function inspectStripeAdjustmentEligibility(params: {
       { headers: { Authorization: `Bearer ${stripeSecretKey}` } }
     ),
     fetch(
-      `https://api.stripe.com/v1/subscriptions?customer=${encodeURIComponent(stripeCustomerId)}&status=active&limit=5`,
+      `https://api.stripe.com/v1/subscriptions?customer=${encodeURIComponent(stripeCustomerId)}&status=all&limit=10`,
       { headers: { Authorization: `Bearer ${stripeSecretKey}` } }
     ),
   ]);
@@ -111,6 +111,7 @@ async function inspectStripeAdjustmentEligibility(params: {
 
   const subIdsToDiscount: string[] = [];
   for (const sub of Array.isArray(subsJson?.data) ? subsJson.data : []) {
+    if (sub?.status !== "active" && sub?.status !== "trialing") continue;
     const existingCoupon = sub?.discount?.coupon?.id;
     if (existingCoupon !== tempohqCouponId && sub?.id) {
       subIdsToDiscount.push(String(sub.id));
@@ -365,30 +366,79 @@ Deno.serve(async (req: Request) => {
         );
       }
       const returnUrl = String(payload?.returnUrl ?? "");
+      const flow = String(payload?.flow ?? "default");
       if (!returnUrl || !isAllowedRedirectUrl(returnUrl)) {
         return jsonResponse({ error: "Invalid redirect URL" }, 400);
       }
 
-      const form = new URLSearchParams({
-        customer: stripeCustomerId,
-        return_url: returnUrl,
-      });
+      const createStandardPortal = async () => {
+        const form = new URLSearchParams({
+          customer: stripeCustomerId,
+          return_url: returnUrl,
+        });
+        return fetch("https://api.stripe.com/v1/billing_portal/sessions", {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${stripeSecretKey}`,
+            "Content-Type": "application/x-www-form-urlencoded",
+          },
+          body: form.toString(),
+        });
+      };
 
-      const portalRes = await fetch("https://api.stripe.com/v1/billing_portal/sessions", {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${stripeSecretKey}`,
-          "Content-Type": "application/x-www-form-urlencoded",
-        },
-        body: form.toString(),
-      });
+      let portalRes: Response | null = null;
+      let portalJson: Record<string, unknown> = {};
 
-      const portalJson = await portalRes.json();
+      if (flow === "switch_annual" && priceSyncAnnual) {
+        const subsRes = await fetch(
+          `https://api.stripe.com/v1/subscriptions?customer=${encodeURIComponent(stripeCustomerId)}&status=all&limit=10`,
+          { headers: { Authorization: `Bearer ${stripeSecretKey}` } }
+        );
+        const subsData = subsRes.ok ? await subsRes.json().catch(() => ({ data: [] })) : { data: [] };
+        const activeSub = (Array.isArray(subsData?.data) ? subsData.data : []).find(
+          (s: { status?: string }) => s?.status === "trialing" || s?.status === "active"
+        );
+        const subItem = activeSub?.items?.data?.[0];
+        if (activeSub?.id && subItem?.id && subItem?.price?.id !== priceSyncAnnual) {
+          const confirmReturnUrl = `${returnUrl}${returnUrl.includes("?") ? "&" : "?"}billing=success`;
+          const flowForm = new URLSearchParams({
+            customer: stripeCustomerId,
+            return_url: returnUrl,
+            "flow_data[type]": "subscription_update_confirm",
+            "flow_data[subscription_update_confirm][subscription]": String(activeSub.id),
+            "flow_data[subscription_update_confirm][items][0][id]": String(subItem.id),
+            "flow_data[subscription_update_confirm][items][0][price]": priceSyncAnnual,
+            "flow_data[subscription_update_confirm][items][0][quantity]": "1",
+            "flow_data[after_completion][type]": "redirect",
+            "flow_data[after_completion][redirect][return_url]": confirmReturnUrl,
+          });
+          portalRes = await fetch("https://api.stripe.com/v1/billing_portal/sessions", {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${stripeSecretKey}`,
+              "Content-Type": "application/x-www-form-urlencoded",
+            },
+            body: flowForm.toString(),
+          });
+          portalJson = (await portalRes.json().catch(() => ({}))) as Record<string, unknown>;
+          if (!portalRes.ok || !portalJson?.url) {
+            portalRes = null;
+            portalJson = {};
+          }
+        }
+      }
+
+      if (!portalRes) {
+        portalRes = await createStandardPortal();
+        portalJson = (await portalRes.json().catch(() => ({}))) as Record<string, unknown>;
+      }
+
       if (!portalRes.ok || !portalJson?.url) {
+        const stripeErr = portalJson?.error as { message?: string } | undefined;
         return jsonResponse(
           {
             error:
-              portalJson?.error?.message ??
+              stripeErr?.message ??
               `Stripe portal creation failed (${portalRes.status})`,
           },
           400
@@ -411,10 +461,22 @@ Deno.serve(async (req: Request) => {
         return jsonResponse({ error: "Invalid redirect URL" }, 400);
       }
 
+      const isBundleTrial = product === "app_unlock_with_sync_trial";
       let priceId = priceAppUnlock;
       let mode: "payment" | "subscription" = "payment";
 
-      if (product === "sync_pass_annual") {
+      if (isBundleTrial) {
+        if (!priceAppUnlock || !priceSyncMonthly) {
+          return jsonResponse(
+            {
+              error:
+                'Stripe Price IDs for both app unlock and monthly sync pass are required for "app_unlock_with_sync_trial".',
+            },
+            400
+          );
+        }
+        mode = "subscription";
+      } else if (product === "sync_pass_annual") {
         priceId = priceSyncAnnual;
         mode = "subscription";
       } else if (product === "sync_pass_monthly") {
@@ -422,20 +484,22 @@ Deno.serve(async (req: Request) => {
         mode = "subscription";
       }
 
-      if (!priceId) {
+      if (!isBundleTrial && !priceId) {
         return jsonResponse(
           { error: `Stripe Price ID not configured for product "${product}".` },
           400
         );
       }
 
+      const submitMessage = isBundleTrial
+        ? "Foundry Lift (Bebop Solutions LLC). You pay only the one-time App Unlock today. Sync Pass is $0 for 30 days, then renews monthly — cancel anytime in Settings → Billing."
+        : "Foundry Lift is operated by Bebop Solutions LLC. Manage or cancel anytime in Settings → Billing.";
+
       const form = new URLSearchParams({
         mode,
         success_url: successUrl,
         cancel_url: cancelUrl,
         client_reference_id: user.id,
-        "line_items[0][price]": priceId,
-        "line_items[0][quantity]": "1",
         "metadata[supabase_user_id]": user.id,
         "metadata[product]": product,
         "branding_settings[display_name]": "Foundry Lift",
@@ -445,9 +509,20 @@ Deno.serve(async (req: Request) => {
         "branding_settings[border_style]": "rounded",
         "branding_settings[icon][type]": "url",
         "branding_settings[icon][url]": "https://foundrylift.com/icon-192.png",
-        "custom_text[submit][message]":
-          "Foundry Lift is operated by Bebop Solutions LLC. Manage or cancel anytime in Settings → Billing.",
+        "custom_text[submit][message]": submitMessage,
       });
+
+      if (isBundleTrial) {
+        form.set("line_items[0][price]", priceAppUnlock);
+        form.set("line_items[0][quantity]", "1");
+        form.set("line_items[1][price]", priceSyncMonthly);
+        form.set("line_items[1][quantity]", "1");
+        form.set("subscription_data[trial_period_days]", "30");
+        form.set("subscription_data[metadata][bundle_sync_trial]", "true");
+      } else {
+        form.set("line_items[0][price]", priceId);
+        form.set("line_items[0][quantity]", "1");
+      }
 
       if (stripeCustomerId) {
         form.set("customer", stripeCustomerId);
@@ -465,7 +540,11 @@ Deno.serve(async (req: Request) => {
       // 50% TempoHQ Runner discount overrides Founding Member promo (never stacks)
       if (isTempoHqDiscountEligible && tempohqCouponId) {
         form.set("discounts[0][coupon]", tempohqCouponId);
-      } else if (product === "app_unlock" && applyFoundingPromo && foundingCouponId) {
+      } else if (
+        (product === "app_unlock" || product === "app_unlock_with_sync_trial") &&
+        applyFoundingPromo &&
+        foundingCouponId
+      ) {
         form.set("discounts[0][coupon]", foundingCouponId);
       } else {
         form.set("allow_promotion_codes", "true");

@@ -14,6 +14,7 @@ import {
   claimTempoHqAdjustment,
   createStripeCheckoutUrl,
   createStripePortalUrl,
+  type CheckoutProduct,
   type StripeBillingConfig,
   type TempoHqAdjustmentEligibility,
 } from '../lib/billingClient';
@@ -25,6 +26,7 @@ interface Props {
   access: EntitlementAccess;
   billingConfig: StripeBillingConfig;
   tempoHqConnected?: boolean;
+  initialAction?: 'switch-annual' | null;
   onRefreshEntitlements?: () => Promise<void> | void;
   onOpenAccountSettings: () => void;
   onClose: () => void;
@@ -36,11 +38,13 @@ export function BillingModal({
   access,
   billingConfig,
   tempoHqConnected = false,
+  initialAction = null,
   onRefreshEntitlements,
   onOpenAccountSettings,
   onClose,
 }: Props) {
   const [syncCycle, setSyncCycle] = useState<'annual' | 'monthly'>('annual');
+  const [includeFreeSyncMonth, setIncludeFreeSyncMonth] = useState(false);
   const [busyProduct, setBusyProduct] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [adjustmentInfo, setAdjustmentInfo] = useState<TempoHqAdjustmentEligibility | null>(
@@ -119,9 +123,7 @@ export function BillingModal({
     }
   };
 
-  const handleCheckout = async (
-    product: 'app_unlock' | 'sync_pass_annual' | 'sync_pass_monthly'
-  ) => {
+  const handleCheckout = async (product: CheckoutProduct) => {
     setErrorMsg(null);
     if (!userEmail) {
       onClose();
@@ -134,7 +136,8 @@ export function BillingModal({
       const checkoutUrl = await createStripeCheckoutUrl({
         product,
         applyFoundingPromo:
-          product === 'app_unlock' && unlockOffer.isFoundingMemberPromo,
+          (product === 'app_unlock' || product === 'app_unlock_with_sync_trial') &&
+          unlockOffer.isFoundingMemberPromo,
         successUrl: `${baseUrl}?billing=success`,
         cancelUrl: `${baseUrl}?billing=cancel`,
       });
@@ -147,12 +150,12 @@ export function BillingModal({
     }
   };
 
-  const handleManagePortal = async () => {
+  const handleManagePortal = async (flow: 'default' | 'switch_annual' = 'default') => {
     setErrorMsg(null);
-    setBusyProduct('portal');
+    setBusyProduct(flow === 'switch_annual' ? 'switch_annual' : 'portal');
     try {
       const returnUrl = `${window.location.origin}${window.location.pathname}`;
-      const portalUrl = await createStripePortalUrl(returnUrl);
+      const portalUrl = await createStripePortalUrl(returnUrl, flow);
       window.location.assign(portalUrl);
     } catch (err) {
       setErrorMsg(
@@ -232,6 +235,44 @@ export function BillingModal({
             </span>
           </div>
         )}
+
+        {initialAction === 'switch-annual' &&
+          access.hasActiveSyncPass &&
+          billingConfig.configured && (
+            <div className="rounded-xl bg-[var(--accent-soft)] border border-[var(--accent)]/40 px-3.5 py-3 text-xs space-y-2">
+              <div className="font-bold text-[var(--text-primary)] flex items-center gap-1.5">
+                <Sparkles className="h-3.5 w-3.5 text-[var(--accent)] shrink-0" />
+                Switch to Annual Sync Pass ({syncPricing.annualDisplay}) &amp; Save 37%
+              </div>
+              <p className="text-[11px] text-[var(--text-secondary)]">
+                Your remaining free trial days stay intact — switch now and pay{' '}
+                {syncPricing.annualDisplay} instead of {syncPricing.monthlyDisplay} starting when
+                your free month ends.
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={busyProduct !== null}
+                  onClick={() => void handleManagePortal('switch_annual')}
+                  className="px-3.5 py-1.5 rounded-lg bg-[var(--accent)] text-white text-[11px] font-bold disabled:opacity-50"
+                >
+                  {busyProduct === 'switch_annual'
+                    ? 'Opening Upgrade Confirmation...'
+                    : `Switch to Annual (${syncPricing.annualDisplay})`}
+                </button>
+                <button
+                  type="button"
+                  disabled={busyProduct !== null}
+                  onClick={() => void handleManagePortal('default')}
+                  className="px-3 py-1.5 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[var(--text-secondary)] text-[11px] font-semibold disabled:opacity-50"
+                >
+                  {busyProduct === 'portal'
+                    ? 'Opening Portal...'
+                    : 'Manage / Cancel in Billing Portal'}
+                </button>
+              </div>
+            </div>
+          )}
 
         {adjustmentInfo?.eligible && (
           <div className="rounded-xl bg-[var(--amber-soft)] border border-[var(--amber)]/40 px-3.5 py-3 text-xs space-y-2">
@@ -320,6 +361,29 @@ export function BillingModal({
               </ul>
             </div>
 
+            {!entitlements.appUnlocked &&
+              billingConfig.configured &&
+              billingConfig.hasMonthlySyncPrice && (
+                <label className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 py-2.5 flex items-start gap-2.5 cursor-pointer select-none hover:border-[var(--blue)]/60 transition-colors">
+                  <input
+                    type="checkbox"
+                    checked={includeFreeSyncMonth}
+                    onChange={(e) => setIncludeFreeSyncMonth(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 rounded accent-[var(--blue)] shrink-0"
+                  />
+                  <span className="space-y-0.5">
+                    <span className="block text-[11px] font-bold text-[var(--text-primary)]">
+                      Add Cloud &amp; Watch Sync Pass — 1st Month FREE
+                    </span>
+                    <span className="block text-[10px] leading-snug text-[var(--text-secondary)]">
+                      $0.00 today, then {syncPricing.monthlyDisplay} after 30 days. We&apos;ll email
+                      you 3 days before your first charge with an option to switch to{' '}
+                      {syncPricing.annualDisplay} (save 37%) or cancel in 1 click.
+                    </span>
+                  </span>
+                </label>
+              )}
+
             {entitlements.appUnlocked ? (
               <div className="h-10 rounded-xl bg-[var(--emerald-soft)] text-[var(--emerald)] font-bold flex items-center justify-center gap-1.5">
                 <ShieldCheck className="h-4 w-4" />
@@ -329,13 +393,21 @@ export function BillingModal({
               <button
                 type="button"
                 disabled={busyProduct !== null}
-                onClick={() => void handleCheckout('app_unlock')}
-                className="w-full h-10 rounded-xl bg-[var(--accent)] text-white font-bold flex items-center justify-center gap-1.5 disabled:opacity-50"
+                onClick={() =>
+                  void handleCheckout(
+                    includeFreeSyncMonth ? 'app_unlock_with_sync_trial' : 'app_unlock'
+                  )
+                }
+                className="w-full min-h-10 px-3 py-2 rounded-xl bg-[var(--accent)] text-white font-bold flex items-center justify-center gap-1.5 disabled:opacity-50 text-center"
               >
-                <CreditCard className="h-4 w-4" />
-                {busyProduct === 'app_unlock'
-                  ? 'Opening Stripe Checkout...'
-                  : `Unlock Forever (${unlockOffer.display})`}
+                <CreditCard className="h-4 w-4 shrink-0" />
+                <span>
+                  {busyProduct === 'app_unlock' || busyProduct === 'app_unlock_with_sync_trial'
+                    ? 'Opening Stripe Checkout...'
+                    : includeFreeSyncMonth
+                    ? `Unlock + 1st Month Sync Free (${unlockOffer.display} today)`
+                    : `Unlock Forever (${unlockOffer.display})`}
+                </span>
               </button>
             ) : (
               <div className="rounded-xl bg-[var(--bg-card)] border border-[var(--border-subtle)] px-3 py-2 text-[11px] text-[var(--text-secondary)] text-center">

@@ -10,6 +10,15 @@ export interface ReleaseNote {
  */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '2.34.0',
+    date: '2026-12-12',
+    title: 'Optional 1st-Month-Free Sync Pass Bundle & Renewal Reminder',
+    highlights: [
+      'Added an unchecked opt-in option on Lifetime App Unlock checkout to include your first 30 days of Cloud & Watch Sync Pass free ($0.00 today, then $1.99/mo or $1.00/mo for TempoHQ runners — cancel anytime while keeping Foundry forever).',
+      'Added an automated reminder email sent 3 days before your first monthly charge with one-click options to switch to Annual (save 37%) or cancel with zero charge.',
+    ],
+  },
+  {
     version: '2.33.0',
     date: '2026-12-11',
     title: 'TempoHQ One-Click Calendar Sync & 50% Runner Discount',

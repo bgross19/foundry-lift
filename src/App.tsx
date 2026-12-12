@@ -292,6 +292,7 @@ export function App() {
   const [showTrialAuthModal, setShowTrialAuthModal] = useState(false);
   const [showInstallPhoneModal, setShowInstallPhoneModal] = useState(false);
   const [showBillingModal, setShowBillingModal] = useState(false);
+  const [billingModalAction, setBillingModalAction] = useState<'switch-annual' | null>(null);
   const [entitlements, setEntitlements] = useState<UserEntitlements>({
     ...DEFAULT_ENTITLEMENTS,
   });
@@ -460,6 +461,12 @@ export function App() {
       setStravaMessage('Payment confirmed! Your Foundry account has been updated.');
     } else if (billingStatus === 'cancel') {
       setStravaMessage('Checkout canceled — your account remains unchanged.');
+    } else if (billingStatus === 'switch-annual') {
+      setBillingModalAction('switch-annual');
+      setShowBillingModal(true);
+    } else if (billingStatus === 'manage') {
+      setBillingModalAction(null);
+      setShowBillingModal(true);
     }
   }, [userId]);
 
@@ -2226,6 +2233,7 @@ export function App() {
           access={entitlementAccess}
           billingConfig={billingConfig}
           tempoHqConnected={tempoHqStatus.connected}
+          initialAction={billingModalAction}
           onRefreshEntitlements={async () => {
             if (userId) {
               const next = await fetchUserEntitlements(userId);
@@ -2233,7 +2241,10 @@ export function App() {
             }
           }}
           onOpenAccountSettings={() => setTab('settings')}
-          onClose={() => setShowBillingModal(false)}
+          onClose={() => {
+            setShowBillingModal(false);
+            setBillingModalAction(null);
+          }}
         />
       )}
 
