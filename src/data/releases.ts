@@ -10,6 +10,16 @@ export interface ReleaseNote {
  */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '2.36.0',
+    date: '2026-12-12',
+    title: 'Gift Accounts, Advanced Big-3 Starting Weights & Recurring Deload Schedules',
+    highlights: [
+      'Added Gift Accounts in Plans & Billing and foundrylift.com: buy a one-time Lifetime Foundry Unlock for a friend with an optional personal note and email delivery (or shareable claim link), plus 1-click gift redemption.',
+      'Added Advanced Mode to Onboarding & Settings starting weight setup: enter your Bench Press, Back Squat, and Deadlift weights to estimate every other lift with one tap, plus search and customize individual exercises.',
+      'Upgraded Schedule Workout with recurring schedules (Days of the Week or Every Other Day), full multi-lift Split Cycle rotation, and automatic Every-4-Week Deload recovery weeks (-15% load and reduced sets).',
+    ],
+  },
+  {
     version: '2.35.0',
     date: '2026-12-12',
     title: 'Refer a Friend — 3 Months Sync Pass & Stacked 50% Annual Credits',

@@ -6,6 +6,7 @@ import type { UserSettings, Workout } from '../../types/workout';
 import { suggestExerciseTargets } from '../progression';
 import {
   estimateStartingWeights,
+  estimateStartingWeightsFromBigThree,
   getEstimatedStartingWeightForExercise,
   type ExperienceLevel,
 } from '../startingWeights';
@@ -236,5 +237,67 @@ describe('privacy-first starting weight estimator', () => {
 
     const loaded = loadSettings();
     expect(loaded.startingWeights).toEqual(baselines);
+  });
+
+  it('estimates full baselines from Advanced Mode Big 3 weights and honors direct exerciseOverrides', () => {
+    expect(
+      estimateStartingWeightsFromBigThree({
+        benchPress: null,
+        backSquat: null,
+        deadlift: null,
+        units: 'lbs',
+      })
+    ).toBeNull();
+
+    const fullLbs = estimateStartingWeightsFromBigThree({
+      benchPress: 185,
+      backSquat: 255,
+      deadlift: 315,
+      units: 'lbs',
+    })!;
+    expect(fullLbs.barbellUpperPush).toBe(185);
+    expect(fullLbs.barbellLower).toBe(255);
+    expect(fullLbs.exerciseOverrides).toEqual({
+      bb_bench_press: 185,
+      bb_back_squat: 255,
+      bb_conventional_dl: 315,
+    });
+
+    // Partial entry (only bench press in kg) still infers squat/pull/DB/machine
+    const benchOnlyKg = estimateStartingWeightsFromBigThree({
+      benchPress: 80,
+      backSquat: null,
+      deadlift: null,
+      units: 'kg',
+    })!;
+    expect(benchOnlyKg.barbellUpperPush).toBe(80);
+    expect(benchOnlyKg.barbellLower).toBeGreaterThan(benchOnlyKg.barbellUpperPush);
+    expect(benchOnlyKg.dumbbellCompound).toBeGreaterThanOrEqual(2);
+
+    const advancedSettings: UserSettings = {
+      ...DEFAULT_SETTINGS,
+      units: 'lbs',
+      startingWeights: {
+        ...fullLbs,
+        exerciseOverrides: {
+          ...fullLbs.exerciseOverrides,
+          bb_ohp: 115,
+        },
+      },
+    };
+    expect(
+      getEstimatedStartingWeightForExercise(
+        EXERCISE_MAP['bb_conventional_dl'],
+        advancedSettings.startingWeights!,
+        advancedSettings
+      )
+    ).toBe(315);
+    expect(
+      getEstimatedStartingWeightForExercise(
+        EXERCISE_MAP['bb_ohp'],
+        advancedSettings.startingWeights!,
+        advancedSettings
+      )
+    ).toBe(115);
   });
 });

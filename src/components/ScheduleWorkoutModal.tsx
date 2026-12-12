@@ -1,7 +1,12 @@
 import { useMemo, useState } from 'react';
-import { Bell, Calendar, Check, Dumbbell, X } from 'lucide-react';
-import { formatGymProfileLabel } from '../data/splits';
+import { Bell, Calendar, Check, Dumbbell, RefreshCw, Repeat, X } from 'lucide-react';
+import { formatGymProfileLabel, SPLITS } from '../data/splits';
 import { toLocalDateString } from '../engine/hybridPlan';
+import {
+  buildRecurringPlannedWorkouts,
+  type RecurrencePattern,
+  type RecurrenceScope,
+} from '../engine/recurringSchedule';
 import {
   getNotificationPermission,
   isNotificationSupported,
@@ -9,17 +14,42 @@ import {
   scheduleWorkoutReminderNotification,
 } from '../lib/notifications';
 import type { PlannedWorkout } from '../types/running';
-import type { ExerciseDef, Workout } from '../types/workout';
+import type {
+  ExerciseDef,
+  ExercisePreference,
+  MuscleFreshness,
+  MuscleGroup,
+  StravaRunSummary,
+  UserSettings,
+  Workout,
+} from '../types/workout';
 
 interface Props {
   previewWorkout: Workout;
   isMobilityDay: boolean;
   exerciseMap: Record<string, ExerciseDef>;
   existingPlannedWorkouts?: PlannedWorkout[];
+  settings: UserSettings;
+  completedWorkouts: Workout[];
+  preferences: Record<string, ExercisePreference>;
+  customExercises?: ExerciseDef[];
+  muscleFreshness?: Record<MuscleGroup, MuscleFreshness>;
+  stravaRuns?: StravaRunSummary[];
   isSignedIn: boolean;
   onSchedule: (planned: PlannedWorkout) => void;
+  onScheduleBatch?: (plannedList: PlannedWorkout[]) => void;
   onClose: () => void;
 }
+
+const WEEKDAY_BUTTONS: Array<{ day: number; label: string }> = [
+  { day: 0, label: 'Sun' },
+  { day: 1, label: 'Mon' },
+  { day: 2, label: 'Tue' },
+  { day: 3, label: 'Wed' },
+  { day: 4, label: 'Thu' },
+  { day: 5, label: 'Fri' },
+  { day: 6, label: 'Sat' },
+];
 
 function addDaysYmd(baseYmd: string, delta: number): string {
   const d = new Date(`${baseYmd}T12:00:00`);
@@ -34,13 +64,26 @@ function formatQuickDateLabel(ymd: string, todayYmd: string, tomorrowYmd: string
   return d.toLocaleDateString('en-US', { weekday: 'short', month: 'numeric', day: 'numeric' });
 }
 
+function defaultDaysForStartDate(startYmd: string): number[] {
+  const dow = new Date(`${startYmd}T12:00:00`).getDay();
+  if (dow === 2 || dow === 4 || dow === 6) return [2, 4, 6];
+  return [1, 3, 5];
+}
+
 export function ScheduleWorkoutModal({
   previewWorkout,
   isMobilityDay,
   exerciseMap,
   existingPlannedWorkouts = [],
+  settings,
+  completedWorkouts,
+  preferences,
+  customExercises = [],
+  muscleFreshness,
+  stravaRuns = [],
   isSignedIn,
   onSchedule,
+  onScheduleBatch,
   onClose,
 }: Props) {
   const todayYmd = useMemo(() => toLocalDateString(new Date()), []);
@@ -50,11 +93,32 @@ export function ScheduleWorkoutModal({
     [todayYmd]
   );
 
+  const splitDays = useMemo(
+    () => SPLITS[settings.activeSplit]?.days ?? [],
+    [settings.activeSplit]
+  );
+  const canCycleSplit = !isMobilityDay && splitDays.length > 1;
+
   const [selectedDate, setSelectedDate] = useState<string>(tomorrowYmd);
   const [reminderEnabled, setReminderEnabled] = useState<boolean>(false);
   const [reminderTime, setReminderTime] = useState<string>('07:00');
   const [notes, setNotes] = useState<string>('');
   const [saving, setSaving] = useState<boolean>(false);
+
+  // Recurring options
+  const [isRecurring, setIsRecurring] = useState<boolean>(false);
+  const [recurrenceScope, setRecurrenceScope] = useState<RecurrenceScope>(
+    canCycleSplit ? 'split_cycle' : 'single_workout'
+  );
+  const [recurrencePattern, setRecurrencePattern] =
+    useState<RecurrencePattern>('days_of_week');
+  const [selectedWeekdays, setSelectedWeekdays] = useState<number[]>(() =>
+    defaultDaysForStartDate(tomorrowYmd)
+  );
+  const [weeksCount, setWeeksCount] = useState<4 | 8 | 12>(8);
+  const [autoDeloadEvery4Weeks, setAutoDeloadEvery4Weeks] = useState<boolean>(
+    !isMobilityDay
+  );
 
   const scheduledDateSet = useMemo(() => {
     const s = new Set<string>();
@@ -64,12 +128,92 @@ export function ScheduleWorkoutModal({
     return s;
   }, [existingPlannedWorkouts]);
 
+  const toggleWeekday = (dow: number) => {
+    setSelectedWeekdays((prev) => {
+      if (prev.includes(dow)) {
+        return prev.length > 1 ? prev.filter((d) => d !== dow) : prev;
+      }
+      return [...prev, dow].sort((a, b) => a - b);
+    });
+  };
+
+  const recurringPreviewItems = useMemo(() => {
+    if (!isRecurring) return [];
+    const tz =
+      Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Indiana/Indianapolis';
+    return buildRecurringPlannedWorkouts({
+      previewWorkout,
+      isMobilityDay,
+      settings,
+      completedWorkouts,
+      preferences,
+      customExercises,
+      muscleFreshness,
+      stravaRuns,
+      options: {
+        startDateYmd: selectedDate,
+        weeksCount,
+        pattern: recurrencePattern,
+        daysOfWeek: selectedWeekdays,
+        scope: canCycleSplit ? recurrenceScope : 'single_workout',
+        autoDeloadEvery4Weeks: !isMobilityDay && autoDeloadEvery4Weeks,
+        reminderEnabled,
+        reminderTime: reminderEnabled ? reminderTime : null,
+        reminderTimezone: reminderEnabled ? tz : null,
+        notes,
+      },
+    });
+  }, [
+    isRecurring,
+    previewWorkout,
+    isMobilityDay,
+    settings,
+    completedWorkouts,
+    preferences,
+    customExercises,
+    muscleFreshness,
+    stravaRuns,
+    selectedDate,
+    weeksCount,
+    recurrencePattern,
+    selectedWeekdays,
+    canCycleSplit,
+    recurrenceScope,
+    autoDeloadEvery4Weeks,
+    reminderEnabled,
+    reminderTime,
+    notes,
+  ]);
+
   const handleConfirm = async () => {
     setSaving(true);
     try {
       const tz =
         Intl.DateTimeFormat().resolvedOptions().timeZone ||
         'America/Indiana/Indianapolis';
+
+      if (reminderEnabled && isNotificationSupported() && getNotificationPermission() === 'default') {
+        await requestNotificationPermission().catch(() => {});
+      }
+
+      if (isRecurring) {
+        if (recurringPreviewItems.length === 0) return;
+        if (reminderEnabled) {
+          for (const item of recurringPreviewItems.slice(0, 10)) {
+            await scheduleWorkoutReminderNotification(item).catch(() => false);
+          }
+        }
+        if (onScheduleBatch) {
+          onScheduleBatch(recurringPreviewItems);
+        } else {
+          for (const item of recurringPreviewItems) {
+            onSchedule(item);
+          }
+        }
+        onClose();
+        return;
+      }
+
       const nowIso = new Date().toISOString();
       const planned: PlannedWorkout = {
         id: crypto.randomUUID(),
@@ -91,9 +235,6 @@ export function ScheduleWorkoutModal({
       };
 
       if (reminderEnabled) {
-        if (isNotificationSupported() && getNotificationPermission() === 'default') {
-          await requestNotificationPermission().catch(() => {});
-        }
         await scheduleWorkoutReminderNotification(planned).catch(() => false);
       }
 
@@ -142,7 +283,9 @@ export function ScheduleWorkoutModal({
           <div className="rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] p-3 space-y-1.5">
             <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[var(--text-secondary)]">
               <Dumbbell className="h-3.5 w-3.5 text-[var(--accent)]" />
-              Exact lineup snapshot will be saved
+              {isRecurring && canCycleSplit && recurrenceScope === 'split_cycle'
+                ? `${SPLITS[settings.activeSplit].shortName} split rotation snapshot`
+                : 'Exact lineup snapshot will be saved'}
             </div>
             <div className="flex flex-wrap gap-1">
               {previewWorkout.exercises.slice(0, 5).map((ex) => {
@@ -168,9 +311,9 @@ export function ScheduleWorkoutModal({
           <div className="space-y-2">
             <div className="flex items-center justify-between">
               <label className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
-                Choose Day
+                {isRecurring ? 'Start Date' : 'Choose Day'}
               </label>
-              {scheduledDateSet.has(selectedDate) && (
+              {!isRecurring && scheduledDateSet.has(selectedDate) && (
                 <span className="text-[10px] font-semibold text-[var(--amber)]">
                   Day already has a planned workout
                 </span>
@@ -207,6 +350,210 @@ export function ScheduleWorkoutModal({
               aria-label="Scheduled workout date"
               className="w-full h-10 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] px-3 text-xs font-medium text-[var(--text-primary)]"
             />
+          </div>
+
+          {/* Make this recurring */}
+          <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3.5 space-y-3">
+            <label className="flex items-start justify-between gap-3 cursor-pointer">
+              <div className="flex items-start gap-2.5">
+                <Repeat
+                  className={`h-4 w-4 mt-0.5 shrink-0 ${
+                    isRecurring ? 'text-[var(--blue)]' : 'text-[var(--text-muted)]'
+                  }`}
+                />
+                <div>
+                  <div className="text-xs font-bold text-[var(--text-primary)]">
+                    Make this recurring
+                  </div>
+                  <div className="text-[11px] text-[var(--text-muted)] leading-snug mt-0.5">
+                    Repeat on chosen weekdays or every other day — with optional split rotation
+                    and every-4-week auto-deload.
+                  </div>
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                checked={isRecurring}
+                onChange={(e) => setIsRecurring(e.target.checked)}
+                aria-label="Make this recurring"
+                className="h-4 w-4 mt-0.5 accent-[var(--blue)] shrink-0"
+              />
+            </label>
+
+            {isRecurring && (
+              <div className="pt-3 border-t border-[var(--border-subtle)] space-y-3">
+                {canCycleSplit && (
+                  <div className="space-y-1.5">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-secondary)] block">
+                      What to Schedule
+                    </span>
+                    <div className="grid grid-cols-1 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setRecurrenceScope('split_cycle')}
+                        className={`text-left px-3 py-2 rounded-xl border text-[11px] transition ${
+                          recurrenceScope === 'split_cycle'
+                            ? 'border-[var(--blue)] bg-[var(--blue-soft)] text-[var(--text-primary)]'
+                            : 'border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-secondary)]'
+                        }`}
+                      >
+                        <div className="font-bold">
+                          Cycle All {splitDays.length} Split Lifts
+                        </div>
+                        <div className="text-[10px] text-[var(--text-muted)] truncate">
+                          Rotates {splitDays.map((d) => d.label).join(' → ')}
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setRecurrenceScope('single_workout')}
+                        className={`text-left px-3 py-2 rounded-xl border text-[11px] transition ${
+                          recurrenceScope === 'single_workout'
+                            ? 'border-[var(--blue)] bg-[var(--blue-soft)] text-[var(--text-primary)]'
+                            : 'border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-secondary)]'
+                        }`}
+                      >
+                        <div className="font-bold">
+                          This Workout Only ({previewWorkout.title})
+                        </div>
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                <div className="space-y-1.5">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-secondary)] block">
+                    Cadence
+                  </span>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setRecurrencePattern('days_of_week')}
+                      className={`h-8 rounded-xl border text-[11px] font-bold transition ${
+                        recurrencePattern === 'days_of_week'
+                          ? 'border-[var(--blue)] bg-[var(--blue)] text-white'
+                          : 'border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-secondary)]'
+                      }`}
+                    >
+                      Days of the Week
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setRecurrencePattern('every_other_day')}
+                      className={`h-8 rounded-xl border text-[11px] font-bold transition ${
+                        recurrencePattern === 'every_other_day'
+                          ? 'border-[var(--blue)] bg-[var(--blue)] text-white'
+                          : 'border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-secondary)]'
+                      }`}
+                    >
+                      Every Other Day
+                    </button>
+                  </div>
+
+                  {recurrencePattern === 'days_of_week' && (
+                    <div className="grid grid-cols-7 gap-1 pt-1">
+                      {WEEKDAY_BUTTONS.map((w) => {
+                        const active = selectedWeekdays.includes(w.day);
+                        return (
+                          <button
+                            key={w.day}
+                            type="button"
+                            onClick={() => toggleWeekday(w.day)}
+                            className={`h-8 rounded-lg border text-[10px] font-bold transition ${
+                              active
+                                ? 'border-[var(--accent)] bg-[var(--accent)] text-white'
+                                : 'border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-secondary)]'
+                            }`}
+                          >
+                            {w.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-secondary)]">
+                    Duration
+                  </span>
+                  <div className="flex gap-1">
+                    {([4, 8, 12] as const).map((wk) => (
+                      <button
+                        key={wk}
+                        type="button"
+                        onClick={() => setWeeksCount(wk)}
+                        className={`px-2.5 h-7 rounded-lg border text-[11px] font-bold ${
+                          weeksCount === wk
+                            ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
+                            : 'border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-secondary)]'
+                        }`}
+                      >
+                        {wk} wks
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {!isMobilityDay && (
+                  <label className="rounded-xl bg-[var(--bg-card)] border border-[var(--border-subtle)] px-3 py-2.5 flex items-start justify-between gap-2.5 cursor-pointer">
+                    <div className="flex items-start gap-2">
+                      <RefreshCw
+                        className={`h-3.5 w-3.5 mt-0.5 shrink-0 ${
+                          autoDeloadEvery4Weeks
+                            ? 'text-[var(--emerald)]'
+                            : 'text-[var(--text-muted)]'
+                        }`}
+                      />
+                      <div>
+                        <div className="text-[11px] font-bold text-[var(--text-primary)]">
+                          Auto-deload every 4 weeks (Recovery Week)
+                        </div>
+                        <div className="text-[10px] text-[var(--text-muted)] leading-snug">
+                          Weeks 4, 8 &amp; 12 cut weight by 15% and trim sets automatically.
+                        </div>
+                      </div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={autoDeloadEvery4Weeks}
+                      onChange={(e) => setAutoDeloadEvery4Weeks(e.target.checked)}
+                      aria-label="Auto-deload every 4 weeks"
+                      className="h-4 w-4 mt-0.5 accent-[var(--emerald)] shrink-0"
+                    />
+                  </label>
+                )}
+
+                {recurringPreviewItems.length > 0 && (
+                  <div className="rounded-xl bg-[var(--bg-card)] border border-[var(--border-subtle)] px-3 py-2 space-y-1">
+                    <div className="flex items-center justify-between text-[10px] font-bold text-[var(--text-secondary)]">
+                      <span>
+                        Preview ({recurringPreviewItems.length} sessions across {weeksCount} weeks)
+                      </span>
+                      {autoDeloadEvery4Weeks && !isMobilityDay && (
+                        <span className="text-[var(--emerald)]">Deload wks: 4{weeksCount >= 8 ? ', 8' : ''}{weeksCount >= 12 ? ', 12' : ''}</span>
+                      )}
+                    </div>
+                    <div className="space-y-0.5 text-[10px] text-[var(--text-muted)]">
+                      {recurringPreviewItems.slice(0, 4).map((item) => (
+                        <div key={item.id} className="flex items-center justify-between gap-2">
+                          <span className="truncate font-medium text-[var(--text-primary)]">
+                            {item.title}
+                          </span>
+                          <span className="tabular-nums shrink-0">{item.scheduledDate}</span>
+                        </div>
+                      ))}
+                      {recurringPreviewItems.length > 4 && (
+                        <div className="text-[10px] text-[var(--text-muted)]">
+                          +{recurringPreviewItems.length - 4} more through{' '}
+                          {recurringPreviewItems[recurringPreviewItems.length - 1].scheduledDate}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Send Reminder Notification? */}
@@ -280,12 +627,16 @@ export function ScheduleWorkoutModal({
           </button>
           <button
             type="button"
-            disabled={saving || !selectedDate}
+            disabled={
+              saving || !selectedDate || (isRecurring && recurringPreviewItems.length === 0)
+            }
             onClick={() => void handleConfirm()}
             className="h-10 px-4 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs font-bold flex items-center gap-1.5 disabled:opacity-50"
           >
             <Check className="h-4 w-4" />
-            Schedule Workout
+            {isRecurring
+              ? `Schedule ${recurringPreviewItems.length} Workouts`
+              : 'Schedule Workout'}
           </button>
         </div>
       </div>

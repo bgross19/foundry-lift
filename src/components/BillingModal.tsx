@@ -1,7 +1,11 @@
 import { useEffect, useState } from 'react';
 import {
+  Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Cloud,
+  Copy,
   CreditCard,
   Gift,
   LockOpen,
@@ -13,9 +17,13 @@ import { getActiveAppUnlockOffer, getSyncPassPricing } from '../data/pricing';
 import {
   checkTempoHqAdjustment,
   claimTempoHqAdjustment,
+  createGiftCheckoutUrl,
   createStripeCheckoutUrl,
   createStripePortalUrl,
+  fetchPurchasedGifts,
+  redeemGiftCode,
   type CheckoutProduct,
+  type GiftPurchaseSummary,
   type StripeBillingConfig,
   type TempoHqAdjustmentEligibility,
 } from '../lib/billingClient';
@@ -28,7 +36,7 @@ interface Props {
   access: EntitlementAccess;
   billingConfig: StripeBillingConfig;
   tempoHqConnected?: boolean;
-  initialAction?: 'switch-annual' | null;
+  initialAction?: 'switch-annual' | 'gift' | null;
   onRefreshEntitlements?: () => Promise<void> | void;
   onOpenAccountSettings: () => void;
   onClose: () => void;
@@ -53,6 +61,17 @@ export function BillingModal({
     null
   );
   const [adjustmentResultMsg, setAdjustmentResultMsg] = useState<string | null>(null);
+
+  // Gift purchase & redemption state
+  const [giftExpanded, setGiftExpanded] = useState(initialAction === 'gift');
+  const [giftRecipientEmail, setGiftRecipientEmail] = useState('');
+  const [giftRecipientName, setGiftRecipientName] = useState('');
+  const [giftSenderName, setGiftSenderName] = useState('');
+  const [giftNote, setGiftNote] = useState('');
+  const [purchasedGifts, setPurchasedGifts] = useState<GiftPurchaseSummary[]>([]);
+  const [copiedGiftId, setCopiedGiftId] = useState<string | null>(null);
+  const [redeemInput, setRedeemInput] = useState('');
+  const [redeemSuccessMsg, setRedeemSuccessMsg] = useState<string | null>(null);
 
   useEffect(() => {
     if (
@@ -84,6 +103,24 @@ export function BillingModal({
   ]);
 
   useEffect(() => {
+    if (!userEmail) {
+      setPurchasedGifts([]);
+      return;
+    }
+    let cancelled = false;
+    void fetchPurchasedGifts()
+      .then((gifts) => {
+        if (!cancelled) setPurchasedGifts(gifts);
+      })
+      .catch(() => {
+        if (!cancelled) setPurchasedGifts([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [userEmail]);
+
+  useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
@@ -95,6 +132,9 @@ export function BillingModal({
   const isReferredFriend = Boolean(entitlements.referredByUserId);
   const unlockOffer = getActiveAppUnlockOffer({
     tempohqDiscountEligible: isTempoHqRunner,
+  });
+  const giftOffer = getActiveAppUnlockOffer({
+    tempohqDiscountEligible: false,
   });
   const syncPricing = getSyncPassPricing(isTempoHqRunner);
 
@@ -165,6 +205,88 @@ export function BillingModal({
         err instanceof Error ? err.message : 'Unable to open Stripe billing portal'
       );
       setBusyProduct(null);
+    }
+  };
+
+  const handleGiftCheckout = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg(null);
+    if (!userEmail) {
+      onClose();
+      onOpenAccountSettings();
+      return;
+    }
+    setBusyProduct('gift');
+    try {
+      const baseUrl = `${window.location.origin}${window.location.pathname}`;
+      const res = await createGiftCheckoutUrl({
+        recipientEmail: giftRecipientEmail.trim() || undefined,
+        recipientName: giftRecipientName.trim() || undefined,
+        senderName: giftSenderName.trim() || undefined,
+        personalNote: giftNote.trim() || undefined,
+        applyFoundingPromo: giftOffer.isFoundingMemberPromo,
+        successUrl: `${baseUrl}?billing=gift_success`,
+        cancelUrl: `${baseUrl}?billing=cancel`,
+      });
+      window.location.assign(res.url);
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Unable to start gift checkout'
+      );
+      setBusyProduct(null);
+    }
+  };
+
+  const handleRedeemGift = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg(null);
+    setRedeemSuccessMsg(null);
+    if (!userEmail) {
+      onClose();
+      onOpenAccountSettings();
+      return;
+    }
+    const trimmed = redeemInput.trim();
+    if (!trimmed) {
+      setErrorMsg('Enter a gift code (e.g. GIFT-ABCD-1234).');
+      return;
+    }
+    setBusyProduct('redeem');
+    try {
+      const res = await redeemGiftCode(trimmed);
+      if (res.redeemed) {
+        setRedeemInput('');
+        setRedeemSuccessMsg(
+          res.senderName
+            ? `Gift from ${res.senderName} claimed! Lifetime App Unlock is now active.`
+            : 'Gift claimed! Lifetime App Unlock is now active on your account.'
+        );
+        if (onRefreshEntitlements) await onRefreshEntitlements();
+      } else if (res.reason === 'already_unlocked') {
+        setErrorMsg(
+          'Your account already has Lifetime App Unlock — share this gift link with someone else!'
+        );
+      } else if (res.reason === 'already_redeemed') {
+        setErrorMsg('That gift code has already been redeemed.');
+      } else if (res.reason === 'pending_payment') {
+        setErrorMsg('That gift payment is still confirming — check back in a moment.');
+      } else {
+        setErrorMsg('That gift code could not be found. Double-check the characters and try again.');
+      }
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to redeem gift code.');
+    } finally {
+      setBusyProduct(null);
+    }
+  };
+
+  const handleCopyGiftLink = async (gift: GiftPurchaseSummary) => {
+    try {
+      await navigator.clipboard.writeText(gift.redeemUrl);
+      setCopiedGiftId(gift.id);
+      setTimeout(() => setCopiedGiftId(null), 2000);
+    } catch {
+      // Clipboard blocked
     }
   };
 
@@ -546,6 +668,170 @@ export function BillingModal({
         </div>
 
         {userEmail && <ReferralCard userEmail={userEmail} compact />}
+
+        {/* Gift Foundry to a Friend */}
+        {billingConfig.configured && (
+          <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/70 p-3.5 space-y-3 text-xs">
+            <button
+              type="button"
+              onClick={() => setGiftExpanded((v) => !v)}
+              className="w-full flex items-center justify-between gap-2 text-left"
+            >
+              <div className="flex items-center gap-2">
+                <span className="h-7 w-7 rounded-lg bg-[var(--accent-soft)] text-[var(--accent)] flex items-center justify-center shrink-0">
+                  <Gift className="h-4 w-4" />
+                </span>
+                <div>
+                  <div className="font-bold text-sm text-[var(--text-primary)] leading-tight">
+                    Gift Foundry to a Friend ({giftOffer.display} one-time)
+                  </div>
+                  <div className="text-[11px] text-[var(--text-secondary)]">
+                    Give Lifetime Foundry App Unlock — no subscription or renewal charges
+                  </div>
+                </div>
+              </div>
+              {giftExpanded ? (
+                <ChevronUp className="h-4 w-4 text-[var(--text-muted)] shrink-0" />
+              ) : (
+                <ChevronDown className="h-4 w-4 text-[var(--text-muted)] shrink-0" />
+              )}
+            </button>
+
+            {giftExpanded && (
+              <form onSubmit={handleGiftCheckout} className="space-y-2.5 pt-2 border-t border-[var(--border-subtle)]">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <input
+                    type="email"
+                    value={giftRecipientEmail}
+                    onChange={(e) => setGiftRecipientEmail(e.target.value)}
+                    placeholder="Recipient email (optional)"
+                    aria-label="Gift recipient email"
+                    className="h-9 px-3 rounded-xl bg-[var(--bg-card)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent)]"
+                  />
+                  <input
+                    type="text"
+                    value={giftRecipientName}
+                    onChange={(e) => setGiftRecipientName(e.target.value)}
+                    placeholder="Recipient name (optional)"
+                    aria-label="Gift recipient name"
+                    className="h-9 px-3 rounded-xl bg-[var(--bg-card)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent)]"
+                  />
+                </div>
+                <input
+                  type="text"
+                  value={giftSenderName}
+                  onChange={(e) => setGiftSenderName(e.target.value)}
+                  placeholder="Your name on gift card (optional)"
+                  aria-label="Sender name"
+                  className="w-full h-9 px-3 rounded-xl bg-[var(--bg-card)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent)]"
+                />
+                <textarea
+                  rows={2}
+                  value={giftNote}
+                  onChange={(e) => setGiftNote(e.target.value)}
+                  maxLength={280}
+                  placeholder="Personal note (optional — e.g. Happy Birthday! Let's hit this spring half marathon together.)"
+                  aria-label="Gift personal note"
+                  className="w-full px-3 py-2 rounded-xl bg-[var(--bg-card)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)] resize-none focus:outline-none focus:border-[var(--accent)]"
+                />
+                <div className="text-[10px] text-[var(--text-muted)]">
+                  Leave recipient email blank to receive a shareable claim link you can text or print.
+                </div>
+                <button
+                  type="submit"
+                  disabled={busyProduct !== null}
+                  className="w-full h-10 rounded-xl bg-[var(--accent)] text-white font-bold flex items-center justify-center gap-1.5 disabled:opacity-50"
+                >
+                  <Gift className="h-4 w-4" />
+                  {busyProduct === 'gift'
+                    ? 'Opening Stripe Gift Checkout...'
+                    : `Buy Gift Unlock (${giftOffer.display} one-time)`}
+                </button>
+              </form>
+            )}
+
+            {purchasedGifts.length > 0 && (
+              <div className="pt-2 border-t border-[var(--border-subtle)] space-y-1.5">
+                <div className="text-[11px] font-bold text-[var(--text-secondary)]">
+                  Gifts You&apos;ve Purchased
+                </div>
+                {purchasedGifts.map((g) => (
+                  <div
+                    key={g.id}
+                    className="rounded-xl bg-[var(--bg-card)] border border-[var(--border-subtle)] px-3 py-2 flex flex-wrap items-center justify-between gap-2"
+                  >
+                    <div className="min-w-0">
+                      <div className="font-mono font-bold text-[11px] text-[var(--text-primary)]">
+                        {g.giftCode}
+                      </div>
+                      <div className="text-[10px] text-[var(--text-muted)] truncate">
+                        For {g.recipientName || g.recipientEmail || 'Friend'} &middot;{' '}
+                        <span
+                          className={
+                            g.status === 'redeemed'
+                              ? 'text-[var(--emerald)] font-semibold'
+                              : 'text-[var(--amber)] font-semibold'
+                          }
+                        >
+                          {g.status === 'redeemed' ? 'Claimed ✓' : 'Ready to Claim'}
+                        </span>
+                      </div>
+                    </div>
+                    {g.status === 'paid' && (
+                      <button
+                        type="button"
+                        onClick={() => void handleCopyGiftLink(g)}
+                        className="h-7 px-2.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[10px] font-bold flex items-center gap-1 text-[var(--text-primary)]"
+                      >
+                        {copiedGiftId === g.id ? (
+                          <Check className="h-3 w-3 text-[var(--emerald)]" />
+                        ) : (
+                          <Copy className="h-3 w-3" />
+                        )}
+                        {copiedGiftId === g.id ? 'Copied!' : 'Copy Link'}
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Redeem a Gift Code */}
+        {!entitlements.appUnlocked && (
+          <form
+            onSubmit={handleRedeemGift}
+            className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/55 px-3.5 py-3 text-xs space-y-2"
+          >
+            <div className="font-bold text-[var(--text-primary)] flex items-center gap-1.5">
+              <Gift className="h-3.5 w-3.5 text-[var(--accent)]" />
+              Have a Gift Code?
+            </div>
+            <div className="flex items-center gap-2">
+              <input
+                type="text"
+                value={redeemInput}
+                onChange={(e) => setRedeemInput(e.target.value)}
+                placeholder="GIFT-XXXX-XXXX"
+                aria-label="Enter gift code"
+                className="flex-1 h-9 px-3 rounded-xl bg-[var(--bg-card)] border border-[var(--border-subtle)] font-mono text-xs uppercase text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent)]"
+              />
+              <button
+                type="submit"
+                disabled={busyProduct !== null || !redeemInput.trim()}
+                className="h-9 px-3.5 rounded-xl bg-[var(--bg-card)] border border-[var(--border-subtle)] hover:border-[var(--accent)] font-bold text-[11px] disabled:opacity-50"
+              >
+                {busyProduct === 'redeem' ? 'Claiming...' : 'Claim Gift'}
+              </button>
+            </div>
+            {redeemSuccessMsg && (
+              <div className="text-[11px] font-semibold text-[var(--emerald)]">
+                {redeemSuccessMsg}
+              </div>
+            )}
+          </form>
+        )}
 
         {errorMsg && (
           <div className="rounded-xl bg-red-500/10 border border-red-500/35 px-3 py-2 text-xs text-red-400">
