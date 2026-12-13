@@ -17,6 +17,7 @@ describe('extended settings cloud sync helpers', () => {
       isolationSetsPerLift: 3,
       weeklySessionGoal: 5,
       showExerciseImages: false,
+      ptFullAppTrialStartedAt: '2026-12-13T16:00:00.000Z',
       gymProfileEquipment: {
         home: { ...HOME_GYM_EQUIPMENT, lat_pulldown: true },
       },
@@ -32,6 +33,7 @@ describe('extended settings cloud sync helpers', () => {
     expect(extracted.isolationSetsPerLift).toBe(3);
     expect(extracted.weeklySessionGoal).toBe(5);
     expect(extracted.showExerciseImages).toBe(false);
+    expect(extracted.ptFullAppTrialStartedAt).toBe('2026-12-13T16:00:00.000Z');
     expect(extracted.soundEnabled).toBe(false);
     expect(
       (extracted.gymProfileEquipment as { home?: { lat_pulldown?: boolean } })?.home
@@ -56,6 +58,7 @@ describe('extended settings cloud sync helpers', () => {
         isolationSetsPerLift: 4,
         weeklySessionGoal: 6,
         showExerciseImages: false,
+        ptFullAppTrialStartedAt: '2026-12-13T17:30:00.000Z',
         gymProfileEquipment: {
           home: { lat_pulldown: true },
         },
@@ -71,6 +74,7 @@ describe('extended settings cloud sync helpers', () => {
     expect(mergedFromRemote.showExerciseImages).toBe(false);
     expect(mergedFromRemote.coachModeEnabled).toBe(true);
     expect(mergedFromRemote.ptModeEnabled).toBe(true);
+    expect(mergedFromRemote.ptFullAppTrialStartedAt).toBe('2026-12-13T17:30:00.000Z');
     expect(mergedFromRemote.gymProfileEquipment?.home?.lat_pulldown).toBe(true);
     expect(mergedFromRemote.gymProfileEquipment?.home?.leg_press).toBe(false);
 

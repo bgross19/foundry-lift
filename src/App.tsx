@@ -75,6 +75,8 @@ import { buildInvestorDemoDataset, type DemoCoachData } from './lib/demoData';
 import {
   DEFAULT_ENTITLEMENTS,
   fetchUserEntitlements,
+  isPtOnlyPlannedWorkout,
+  isPtOnlyWorkout,
   loadCachedEntitlements,
   resolveEntitlementAccess,
   type UserEntitlements,
@@ -342,8 +344,10 @@ export function App() {
   const [showInstallPhoneModal, setShowInstallPhoneModal] = useState(false);
   const [showBillingModal, setShowBillingModal] = useState(false);
   const [billingModalAction, setBillingModalAction] = useState<
-    'switch-annual' | 'gift' | null
+    'switch-annual' | 'gift' | 'pt-upgrade' | null
   >(null);
+  const [ptGateFeatureLabel, setPtGateFeatureLabel] = useState<string | null>(null);
+  const pendingPtGateActionRef = useRef<(() => void) | null>(null);
   const [entitlements, setEntitlements] = useState<UserEntitlements>({
     ...DEFAULT_ENTITLEMENTS,
   });
@@ -865,8 +869,17 @@ export function App() {
     }
   }, [authReady, userId, demoMode, showOnboarding, trialStartedAt]);
 
+  const hasFreePtPatientLink = athleteCoachLinks.some(
+    (l) => l.accessScope === 'pt_patient_free' && l.status === 'active'
+  );
+  const ptTrialTickActive = Boolean(
+    hasFreePtPatientLink &&
+      !entitlements.appUnlocked &&
+      settings.ptFullAppTrialStartedAt
+  );
+
   useEffect(() => {
-    if (userId || demoMode || !trialStartedAt) return;
+    if (!ptTrialTickActive && (userId || demoMode || !trialStartedAt)) return;
     const refresh = () => setTrialNowMs(Date.now());
     const id = window.setInterval(refresh, 60_000);
     const onVis = () => {
@@ -877,7 +890,7 @@ export function App() {
       window.clearInterval(id);
       document.removeEventListener('visibilitychange', onVis);
     };
-  }, [userId, demoMode, trialStartedAt]);
+  }, [userId, demoMode, trialStartedAt, ptTrialTickActive]);
 
   const trialStatus = computeTrialStatus({
     userId,
@@ -887,14 +900,12 @@ export function App() {
     nowMs: trialNowMs,
   });
 
-  const hasFreePtPatientLink = athleteCoachLinks.some(
-    (l) => l.accessScope === 'pt_patient_free' && l.status === 'active'
-  );
-
   const entitlementAccess = resolveEntitlementAccess({
     entitlements,
     trialStatus,
     hasFreePtPatientLink,
+    ptFullAppTrialStartedAt: settings.ptFullAppTrialStartedAt ?? null,
+    nowMs: trialNowMs,
   });
 
   const handleTriggerNativeInstall = async (): Promise<boolean> => {
@@ -1498,10 +1509,39 @@ export function App() {
     }
   };
 
+  const requireFullAppAccess = (featureLabel: string, action: () => void): void => {
+    if (!entitlementAccess.isPtOnlyMode) {
+      action();
+      return;
+    }
+    pendingPtGateActionRef.current = action;
+    setPtGateFeatureLabel(featureLabel);
+    setBillingModalAction('pt-upgrade');
+    setShowBillingModal(true);
+  };
+
+  const handleStartPtFullAppTrial = () => {
+    if (!entitlementAccess.canStartPtFullAppTrial) return;
+    handleUpdateSettings({ ptFullAppTrialStartedAt: new Date().toISOString() });
+    const pending = pendingPtGateActionRef.current;
+    pendingPtGateActionRef.current = null;
+    setShowBillingModal(false);
+    setBillingModalAction(null);
+    setPtGateFeatureLabel(null);
+    pending?.();
+  };
+
   const handleStartWorkout = (workout: Workout) => {
-    setConfirmMinimizedCancel(false);
-    handleChangeDraft(workout);
-    setIsWorkoutFullscreen(true);
+    const startNow = () => {
+      setConfirmMinimizedCancel(false);
+      handleChangeDraft(workout);
+      setIsWorkoutFullscreen(true);
+    };
+    if (isPtOnlyWorkout(workout)) {
+      startNow();
+      return;
+    }
+    requireFullAppAccess(workout.title || 'Strength & Conditioning', startNow);
   };
 
   const handleRepeatWorkout = (source: Workout) => {
@@ -1577,27 +1617,34 @@ export function App() {
   };
 
   const handleSavePlannedWorkout = (item: PlannedWorkout) => {
-    const existing = plannedWorkouts.find((p) => p.id === item.id);
-    if (
-      existing?.completedStravaActivityId != null &&
-      item.completedStravaActivityId == null
-    ) {
-      dismissedStravaMatchIdsRef.current.add(item.id);
-    } else if (item.completedStravaActivityId != null) {
-      dismissedStravaMatchIdsRef.current.delete(item.id);
+    const saveNow = () => {
+      const existing = plannedWorkouts.find((p) => p.id === item.id);
+      if (
+        existing?.completedStravaActivityId != null &&
+        item.completedStravaActivityId == null
+      ) {
+        dismissedStravaMatchIdsRef.current.add(item.id);
+      } else if (item.completedStravaActivityId != null) {
+        dismissedStravaMatchIdsRef.current.delete(item.id);
+      }
+      const exists = Boolean(existing);
+      const next = (
+        exists
+          ? plannedWorkouts.map((p) => (p.id === item.id ? item : p))
+          : [...plannedWorkouts, item]
+      ).sort((a, b) => a.scheduledDate.localeCompare(b.scheduledDate));
+      setPlannedWorkouts(next);
+      if (demoModeRef.current) return;
+      savePlannedWorkouts(next);
+      const q = enqueueSyncOp({ type: 'upsert_planned_workout', payload: item });
+      setPendingSyncCount(q.length);
+      if (userId) runSync(userId, false);
+    };
+    if (isPtOnlyPlannedWorkout(item)) {
+      saveNow();
+      return;
     }
-    const exists = Boolean(existing);
-    const next = (
-      exists
-        ? plannedWorkouts.map((p) => (p.id === item.id ? item : p))
-        : [...plannedWorkouts, item]
-    ).sort((a, b) => a.scheduledDate.localeCompare(b.scheduledDate));
-    setPlannedWorkouts(next);
-    if (demoModeRef.current) return;
-    savePlannedWorkouts(next);
-    const q = enqueueSyncOp({ type: 'upsert_planned_workout', payload: item });
-    setPendingSyncCount(q.length);
-    if (userId) runSync(userId, false);
+    requireFullAppAccess(item.title || 'Scheduling Workouts', saveNow);
   };
 
   const handleDeletePlannedWorkout = (plannedId: string) => {
@@ -1616,34 +1663,41 @@ export function App() {
     upserts: PlannedWorkout[],
     deleteIds: string[]
   ) => {
-    const deleteSet = new Set(deleteIds);
-    for (const delId of deleteIds) {
-      dismissedStravaMatchIdsRef.current.delete(delId);
-    }
-    const map = new Map<string, PlannedWorkout>();
-    for (const pw of plannedWorkouts) {
-      if (!deleteSet.has(pw.id)) {
-        map.set(pw.id, pw);
+    const applyNow = () => {
+      const deleteSet = new Set(deleteIds);
+      for (const delId of deleteIds) {
+        dismissedStravaMatchIdsRef.current.delete(delId);
       }
+      const map = new Map<string, PlannedWorkout>();
+      for (const pw of plannedWorkouts) {
+        if (!deleteSet.has(pw.id)) {
+          map.set(pw.id, pw);
+        }
+      }
+      for (const up of upserts) {
+        map.set(up.id, up);
+      }
+      const next = Array.from(map.values()).sort((a, b) =>
+        a.scheduledDate.localeCompare(b.scheduledDate)
+      );
+      setPlannedWorkouts(next);
+      if (demoModeRef.current) return;
+      savePlannedWorkouts(next);
+      let q = loadSyncQueue();
+      for (const delId of deleteIds) {
+        q = enqueueSyncOp({ type: 'delete_planned_workout', payload: { plannedId: delId } });
+      }
+      for (const up of upserts) {
+        q = enqueueSyncOp({ type: 'upsert_planned_workout', payload: up });
+      }
+      setPendingSyncCount(q.length);
+      if (userId) runSync(userId, false);
+    };
+    if (upserts.every(isPtOnlyPlannedWorkout)) {
+      applyNow();
+      return;
     }
-    for (const up of upserts) {
-      map.set(up.id, up);
-    }
-    const next = Array.from(map.values()).sort((a, b) =>
-      a.scheduledDate.localeCompare(b.scheduledDate)
-    );
-    setPlannedWorkouts(next);
-    if (demoModeRef.current) return;
-    savePlannedWorkouts(next);
-    let q = loadSyncQueue();
-    for (const delId of deleteIds) {
-      q = enqueueSyncOp({ type: 'delete_planned_workout', payload: { plannedId: delId } });
-    }
-    for (const up of upserts) {
-      q = enqueueSyncOp({ type: 'upsert_planned_workout', payload: up });
-    }
-    setPendingSyncCount(q.length);
-    if (userId) runSync(userId, false);
+    requireFullAppAccess('Training Plans & Recurring Schedules', applyNow);
   };
 
   const handleSavePaceZones = (
@@ -1836,6 +1890,13 @@ export function App() {
             <span className="text-[10px] font-bold text-[var(--emerald)]">
               {entitlements.appUnlocked
                 ? 'Unlocked'
+                : entitlementAccess.isPtOnlyMode
+                ? entitlementAccess.canStartPtFullAppTrial
+                  ? 'PT Free · 7d Trial'
+                  : 'PT Free'
+                : entitlementAccess.hasFreePtPatientAccess &&
+                  entitlementAccess.ptFullAppTrial.mode === 'active'
+                ? `Trial · ${entitlementAccess.ptFullAppTrial.remainingDaysCeil}d`
                 : !entitlementAccess.billingEnforced
                 ? 'Free Beta'
                 : '$19.99'}
@@ -2526,6 +2587,8 @@ export function App() {
           billingConfig={billingConfig}
           tempoHqConnected={tempoHqStatus.connected}
           initialAction={billingModalAction}
+          ptGateFeatureLabel={ptGateFeatureLabel}
+          onStartPtFullAppTrial={handleStartPtFullAppTrial}
           onRefreshEntitlements={async () => {
             if (userId) {
               const next = await fetchUserEntitlements(userId);
@@ -2536,6 +2599,8 @@ export function App() {
           onClose={() => {
             setShowBillingModal(false);
             setBillingModalAction(null);
+            setPtGateFeatureLabel(null);
+            pendingPtGateActionRef.current = null;
           }}
         />
       )}

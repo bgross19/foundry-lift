@@ -8,6 +8,8 @@ import type { CheckoutProduct } from '../billingClient';
 import {
   clearCachedEntitlements,
   DEFAULT_ENTITLEMENTS,
+  isPtOnlyPlannedWorkout,
+  isPtOnlyWorkout,
   loadCachedEntitlements,
   resolveEntitlementAccess,
   saveCachedEntitlements,
@@ -227,16 +229,90 @@ describe('Model 2 entitlements ("Buy Once, Optional Sync Pass")', () => {
     expect(products).toContain('app_unlock_with_sync_trial');
   });
 
-  it('grants free PT tracking & cloud sync to clinician-invited PT patients even when billing is enforced', () => {
-    const ptPatientAccess = resolveEntitlementAccess({
+  it('scopes linked PT patients to free PT + sync until they start the 7-day full-app trial or unlock', () => {
+    const baseMs = Date.parse('2026-12-13T12:00:00.000Z');
+
+    for (const billingEnforced of [true, false]) {
+      const beforeTrial = resolveEntitlementAccess({
+        entitlements: DEFAULT_ENTITLEMENTS,
+        trialStatus: makeTrial('authenticated'),
+        billingEnforced,
+        hasFreePtPatientLink: true,
+        ptFullAppTrialStartedAt: null,
+        nowMs: baseMs,
+      });
+
+      expect(beforeTrial.hasFreePtPatientAccess).toBe(true);
+      expect(beforeTrial.canUsePtWorkouts).toBe(true);
+      expect(beforeTrial.canUseCloudSync).toBe(true);
+      expect(beforeTrial.canUseApp).toBe(false);
+      expect(beforeTrial.isPtOnlyMode).toBe(true);
+      expect(beforeTrial.canStartPtFullAppTrial).toBe(true);
+      expect(beforeTrial.ptFullAppTrial.mode).toBe('not_started');
+    }
+
+    const trialStartedAt = new Date(baseMs).toISOString();
+    const duringTrial = resolveEntitlementAccess({
       entitlements: DEFAULT_ENTITLEMENTS,
-      trialStatus: makeTrial('expired'),
+      trialStatus: makeTrial('authenticated'),
       billingEnforced: true,
       hasFreePtPatientLink: true,
+      ptFullAppTrialStartedAt: trialStartedAt,
+      nowMs: baseMs + 2 * DAY_MS,
     });
+    expect(duringTrial.canUseApp).toBe(true);
+    expect(duringTrial.canUsePtWorkouts).toBe(true);
+    expect(duringTrial.isPtOnlyMode).toBe(false);
+    expect(duringTrial.canStartPtFullAppTrial).toBe(false);
+    expect(duringTrial.ptFullAppTrial.mode).toBe('active');
+    expect(duringTrial.ptFullAppTrial.remainingDaysCeil).toBe(5);
 
-    expect(ptPatientAccess.hasFreePtPatientAccess).toBe(true);
-    expect(ptPatientAccess.canUseApp).toBe(true);
-    expect(ptPatientAccess.canUseCloudSync).toBe(true);
+    const afterTrial = resolveEntitlementAccess({
+      entitlements: DEFAULT_ENTITLEMENTS,
+      trialStatus: makeTrial('authenticated'),
+      billingEnforced: true,
+      hasFreePtPatientLink: true,
+      ptFullAppTrialStartedAt: trialStartedAt,
+      nowMs: baseMs + 8 * DAY_MS,
+    });
+    expect(afterTrial.canUsePtWorkouts).toBe(true);
+    expect(afterTrial.canUseCloudSync).toBe(true);
+    expect(afterTrial.canUseApp).toBe(false);
+    expect(afterTrial.isPtOnlyMode).toBe(true);
+    expect(afterTrial.canStartPtFullAppTrial).toBe(false);
+    expect(afterTrial.ptFullAppTrial.mode).toBe('expired');
+
+    const purchased = resolveEntitlementAccess({
+      entitlements: {
+        ...DEFAULT_ENTITLEMENTS,
+        appUnlocked: true,
+        appUnlockVersion: 'v2',
+        appUnlockSource: 'stripe',
+      },
+      trialStatus: makeTrial('authenticated'),
+      billingEnforced: true,
+      hasFreePtPatientLink: true,
+      ptFullAppTrialStartedAt: trialStartedAt,
+      nowMs: baseMs + 8 * DAY_MS,
+    });
+    expect(purchased.canUseApp).toBe(true);
+    expect(purchased.canUsePtWorkouts).toBe(true);
+    expect(purchased.isPtOnlyMode).toBe(false);
+    expect(purchased.canStartPtFullAppTrial).toBe(false);
+  });
+
+  it('distinguishes PT-only sessions and planned sessions from Strength, Mobility, and Run sessions', () => {
+    expect(isPtOnlyWorkout({ dayKey: 'physical_therapy' })).toBe(true);
+    expect(isPtOnlyWorkout({ dayKey: 'mobility' })).toBe(false);
+    expect(isPtOnlyWorkout({ dayKey: 'push' })).toBe(false);
+
+    expect(
+      isPtOnlyPlannedWorkout({ sport: 'physical_therapy', strengthDayKey: 'physical_therapy' })
+    ).toBe(true);
+    expect(isPtOnlyPlannedWorkout({ sport: 'strength', strengthDayKey: 'physical_therapy' })).toBe(
+      true
+    );
+    expect(isPtOnlyPlannedWorkout({ sport: 'mobility', strengthDayKey: 'mobility' })).toBe(false);
+    expect(isPtOnlyPlannedWorkout({ sport: 'run' })).toBe(false);
   });
 });

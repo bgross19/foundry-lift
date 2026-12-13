@@ -8,6 +8,7 @@ import {
   Copy,
   CreditCard,
   Gift,
+  HeartPulse,
   LockOpen,
   ShieldCheck,
   Sparkles,
@@ -36,7 +37,9 @@ interface Props {
   access: EntitlementAccess;
   billingConfig: StripeBillingConfig;
   tempoHqConnected?: boolean;
-  initialAction?: 'switch-annual' | 'gift' | null;
+  initialAction?: 'switch-annual' | 'gift' | 'pt-upgrade' | null;
+  ptGateFeatureLabel?: string | null;
+  onStartPtFullAppTrial?: () => void;
   onRefreshEntitlements?: () => Promise<void> | void;
   onOpenAccountSettings: () => void;
   onClose: () => void;
@@ -49,6 +52,8 @@ export function BillingModal({
   billingConfig,
   tempoHqConnected = false,
   initialAction = null,
+  ptGateFeatureLabel = null,
+  onStartPtFullAppTrial,
   onRefreshEntitlements,
   onOpenAccountSettings,
   onClose,
@@ -309,10 +314,16 @@ export function BillingModal({
               <span className="px-2 py-0.5 rounded-full bg-[var(--accent-soft)] text-[var(--accent)] text-[10px] font-bold uppercase">
                 Model 2 · Buy Once, Optional Sync Pass
               </span>
-              {!access.billingEnforced && (
+              {access.hasFreePtPatientAccess && !entitlements.appUnlocked ? (
                 <span className="px-2 py-0.5 rounded-full bg-[var(--emerald-soft)] text-[var(--emerald)] text-[10px] font-bold uppercase">
-                  Early Access Free
+                  PT Plan Free
                 </span>
+              ) : (
+                !access.billingEnforced && (
+                  <span className="px-2 py-0.5 rounded-full bg-[var(--emerald-soft)] text-[var(--emerald)] text-[10px] font-bold uppercase">
+                    Early Access Free
+                  </span>
+                )
               )}
             </div>
             <h2 className="text-lg font-extrabold leading-tight mt-1.5">
@@ -332,6 +343,68 @@ export function BillingModal({
             <X className="h-4 w-4" />
           </button>
         </div>
+
+        {access.hasFreePtPatientAccess && !entitlements.appUnlocked && (
+          <div className="rounded-2xl border border-[var(--emerald)]/40 bg-[var(--emerald-soft)]/70 px-4 py-3.5 space-y-2">
+            {access.canStartPtFullAppTrial ? (
+              <>
+                <div className="flex items-start gap-2">
+                  <HeartPulse className="h-4 w-4 text-[var(--emerald)] shrink-0 mt-0.5" />
+                  <div className="space-y-1">
+                    <div className="text-xs font-extrabold text-[var(--text-primary)]">
+                      Your PT Plan Is Always Free — Try All of Foundry Free for 7 Days
+                    </div>
+                    <p className="text-[11px] text-[var(--text-secondary)]">
+                      {ptGateFeatureLabel
+                        ? `You clicked "${ptGateFeatureLabel}". Your assigned Physical Therapy workouts stay free while linked to your PT. Start your 7-day full-app trial anytime to unlock Strength, Mobility, and Running features.`
+                        : 'Your assigned Physical Therapy workouts and therapist tracking stay 100% free. Ready to train Strength, Mobility, or Running? Start your 7-day full-app trial anytime.'}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                  <button
+                    type="button"
+                    onClick={() => onStartPtFullAppTrial?.()}
+                    className="px-3.5 py-2 rounded-xl bg-[var(--emerald)] text-white text-xs font-bold shadow-xs hover:brightness-110 transition"
+                  >
+                    Start My 7-Day Free Trial (No Card Required)
+                  </button>
+                  <span className="text-[10px] text-[var(--text-secondary)]">
+                    Or unlock Foundry permanently below.
+                  </span>
+                </div>
+              </>
+            ) : access.ptFullAppTrial.mode === 'active' ? (
+              <div className="flex items-start gap-2">
+                <Sparkles className="h-4 w-4 text-[var(--emerald)] shrink-0 mt-0.5" />
+                <div className="space-y-0.5">
+                  <div className="text-xs font-extrabold text-[var(--text-primary)]">
+                    7-Day Full-App Trial Active · {access.ptFullAppTrial.remainingDaysCeil}{' '}
+                    {access.ptFullAppTrial.remainingDaysCeil === 1 ? 'day' : 'days'} left
+                  </div>
+                  <p className="text-[11px] text-[var(--text-secondary)]">
+                    Enjoy full Strength, Mobility, and Running training now. Your assigned Physical
+                    Therapy workouts remain free forever even after the trial ends.
+                  </p>
+                </div>
+              </div>
+            ) : (
+              <div className="flex items-start gap-2">
+                <HeartPulse className="h-4 w-4 text-[var(--emerald)] shrink-0 mt-0.5" />
+                <div className="space-y-0.5">
+                  <div className="text-xs font-extrabold text-[var(--text-primary)]">
+                    Your 7-Day Full-App Trial Ended — PT Workouts Stay Free
+                  </div>
+                  <p className="text-[11px] text-[var(--text-secondary)]">
+                    {ptGateFeatureLabel
+                      ? `Unlock Foundry forever below to keep using "${ptGateFeatureLabel}", Strength, Mobility, and Running.`
+                      : 'Your Physical Therapy workouts stay free while linked to your PT. Unlock Foundry forever below for Strength, Mobility, and Running.'}
+                  </p>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
 
         {!userEmail && (
           <div className="rounded-xl bg-[var(--amber-soft)] border border-[var(--amber)]/35 px-3 py-2.5 text-xs flex items-center justify-between gap-2">
