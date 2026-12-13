@@ -119,6 +119,8 @@ describe('legal notices & Cloudflare hosting config', () => {
     expect(wranglerConfig).toContain('"binding": "ASSETS"');
     expect(wranglerConfig).toContain('"directory": "./dist"');
     expect(wranglerConfig).toContain('"not_found_handling": "single-page-application"');
+    expect(wranglerConfig).toContain('"binding": "EXERCISE_MEDIA"');
+    expect(wranglerConfig).toContain('"bucket_name": "foundry-exercise-media"');
   });
 
   it('routes apex foundrylift.com to landing.html and app.foundrylift.com to the PWA', async () => {
