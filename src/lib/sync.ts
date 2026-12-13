@@ -41,7 +41,7 @@ import type {
   WorkoutExercise,
   WorkoutSet,
 } from '../types/workout';
-import { sanitizeSessionRpe } from './effortRating';
+import { sanitizePainScore, sanitizeSessionRpe } from './effortRating';
 import {
   loadCustomExercises,
   loadPlannedWorkouts,
@@ -67,6 +67,7 @@ export function extractExtendedSettings(s: UserSettings): Record<string, unknown
     soundEnabled: s.soundEnabled,
     runnerFeaturesEnabled: s.runnerFeaturesEnabled,
     coachModeEnabled: Boolean(s.coachModeEnabled),
+    ptModeEnabled: Boolean(s.ptModeEnabled),
     runDistanceUnit: s.runDistanceUnit ?? null,
     runningPaceProfile: s.runningPaceProfile ?? null,
     activeRunPlan: s.activeRunPlan ?? null,
@@ -110,6 +111,7 @@ export function mergeExtendedSettings(
   | 'soundEnabled'
   | 'runnerFeaturesEnabled'
   | 'coachModeEnabled'
+  | 'ptModeEnabled'
   | 'runDistanceUnit'
   | 'runningPaceProfile'
   | 'activeRunPlan'
@@ -171,6 +173,8 @@ export function mergeExtendedSettings(
     runnerFeaturesEnabled,
     coachModeEnabled:
       hasBool('coachModeEnabled') ?? localSettings.coachModeEnabled ?? false,
+    ptModeEnabled:
+      hasBool('ptModeEnabled') ?? localSettings.ptModeEnabled ?? false,
     runDistanceUnit,
     runningPaceProfile:
       'runningPaceProfile' in ext
@@ -524,6 +528,7 @@ async function applyOpToCloud(userId: string, op: SyncOp): Promise<void> {
     const { error: wErr } = await sb.from('workouts').upsert({
       ...baseWorkoutRow,
       session_rpe: sanitizeSessionRpe(w.sessionRpe),
+      pain_score: sanitizePainScore(w.painScore),
     });
     if (wErr) {
       if (wErr.code === '42703' || wErr.code === 'PGRST204') {
@@ -846,6 +851,7 @@ export async function pullAndMergeCloud(userId: string): Promise<{
     notes: w.notes ?? '',
     cooldownCompleted: Boolean(w.cooldown_completed),
     sessionRpe: sanitizeSessionRpe((w as { session_rpe?: unknown }).session_rpe),
+    painScore: sanitizePainScore((w as { pain_score?: unknown }).pain_score),
     stravaActivityId: w.strava_activity_id != null ? Number(w.strava_activity_id) : null,
     exercises: (exByWorkout.get(w.id) ?? []).sort((a, b) => a.orderIndex - b.orderIndex),
     updatedAt: w.updated_at,

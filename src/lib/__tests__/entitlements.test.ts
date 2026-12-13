@@ -226,4 +226,17 @@ describe('Model 2 entitlements ("Buy Once, Optional Sync Pass")', () => {
     ];
     expect(products).toContain('app_unlock_with_sync_trial');
   });
+
+  it('grants free PT tracking & cloud sync to clinician-invited PT patients even when billing is enforced', () => {
+    const ptPatientAccess = resolveEntitlementAccess({
+      entitlements: DEFAULT_ENTITLEMENTS,
+      trialStatus: makeTrial('expired'),
+      billingEnforced: true,
+      hasFreePtPatientLink: true,
+    });
+
+    expect(ptPatientAccess.hasFreePtPatientAccess).toBe(true);
+    expect(ptPatientAccess.canUseApp).toBe(true);
+    expect(ptPatientAccess.canUseCloudSync).toBe(true);
+  });
 });

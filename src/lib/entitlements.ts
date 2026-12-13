@@ -31,6 +31,7 @@ export interface EntitlementAccess {
   hasActiveSyncPass: boolean;
   inOfflineGrace: boolean;
   billingEnforced: boolean;
+  hasFreePtPatientAccess: boolean;
 }
 
 export const SYNC_PASS_OFFLINE_GRACE_MS =
@@ -104,12 +105,14 @@ export function resolveEntitlementAccess(params: {
   entitlements: UserEntitlements | null;
   trialStatus: TrialStatus;
   billingEnforced?: boolean;
+  hasFreePtPatientLink?: boolean;
   nowMs?: number;
 }): EntitlementAccess {
   const {
     entitlements,
     trialStatus,
     billingEnforced = BILLING_ENFORCEMENT_ENABLED,
+    hasFreePtPatientLink = false,
     nowMs = Date.now(),
   } = params;
 
@@ -138,6 +141,8 @@ export function resolveEntitlementAccess(params: {
     }
   }
 
+  const hasFreePtPatientAccess = Boolean(hasFreePtPatientLink);
+
   if (!billingEnforced) {
     return {
       canUseApp: !trialStatus.isLocked,
@@ -146,6 +151,7 @@ export function resolveEntitlementAccess(params: {
       hasActiveSyncPass,
       inOfflineGrace,
       billingEnforced: false,
+      hasFreePtPatientAccess,
     };
   }
 
@@ -155,8 +161,9 @@ export function resolveEntitlementAccess(params: {
     trialStatus.mode === 'not_started' ||
     trialStatus.mode === 'active';
 
-  const canUseApp = inTrialOrLocal || hasAppUnlock;
-  const canUseCloudSync = trialStatus.mode === 'active' || hasActiveSyncPass;
+  const canUseApp = inTrialOrLocal || hasAppUnlock || hasFreePtPatientAccess;
+  const canUseCloudSync =
+    trialStatus.mode === 'active' || hasActiveSyncPass || hasFreePtPatientAccess;
 
   return {
     canUseApp,
@@ -165,6 +172,7 @@ export function resolveEntitlementAccess(params: {
     hasActiveSyncPass,
     inOfflineGrace,
     billingEnforced: true,
+    hasFreePtPatientAccess,
   };
 }
 
