@@ -52,7 +52,7 @@ function parseArgs(argv) {
     duration: '3s',
     resolution: '720p',
     bucket: 'foundry-exercise-media',
-    outDir: path.join(REPO_ROOT, 'dist', 'exercise-motion'),
+    outDir: path.join(REPO_ROOT, '.motion-cache'),
   };
 
   for (let i = 0; i < argv.length; i += 1) {
@@ -356,6 +356,7 @@ function uploadToR2(bucket, objectKey, filePath) {
       'object',
       'put',
       `${bucket}/${objectKey}`,
+      '--remote',
       '--file',
       filePath,
       '--content-type',
@@ -411,7 +412,10 @@ async function main() {
   }
 
   const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) {
+  const needsGeneration = selected.some(
+    (entry) => !(opts.skipExisting && fs.existsSync(path.join(opts.outDir, `${entry.id}.mp4`)))
+  );
+  if (needsGeneration && !apiKey) {
     throw new Error('GEMINI_API_KEY is required when not running with --dry-run.');
   }
 
