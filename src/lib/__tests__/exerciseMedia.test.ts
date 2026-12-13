@@ -127,7 +127,7 @@ describe('exercise pose illustrations', () => {
     }
   });
 
-  it('resolves looping motion URLs for the 14 opted-in PT exercises while leaving non-animated lifts static', () => {
+  it('resolves looping motion URLs for the 14 PT and 10 mobility exercises while leaving non-animated lifts static', () => {
     // Non-animated strength exercises remain null by default to avoid 404 requests
     expect(getExerciseMotionMedia('bb_back_squat', true)).toBeNull();
     expect(getExerciseMotionMedia('pt_clamshell', false)).toBeNull();
@@ -135,7 +135,7 @@ describe('exercise pose illustrations', () => {
       getExerciseMotionMedia('unknown_exercise', true, { forceAnimated: true })
     ).toBeNull();
 
-    const ptPilotIds = [
+    const optedInIds = [
       'pt_clamshell',
       'pt_monster_walk',
       'pt_straight_leg_raise',
@@ -150,8 +150,18 @@ describe('exercise pose illustrations', () => {
       'pt_bird_dog',
       'pt_glute_bridge_march',
       'pt_chin_tuck',
+      'mob_90_90_hip',
+      'mob_worlds_greatest',
+      'mob_couch_stretch',
+      'mob_hamstring_floss',
+      'mob_pigeon_pose',
+      'mob_ankle_wall_mob',
+      'mob_thoracic_open_book',
+      'mob_cat_cow_child',
+      'mob_doorway_pec_stretch',
+      'mob_dead_hang_decompress',
     ];
-    for (const id of ptPilotIds) {
+    for (const id of optedInIds) {
       const motion = getExerciseMotionMedia(id, true);
       expect(motion).not.toBeNull();
       expect(motion?.mp4Src).toContain(`media/exercises/${id}.mp4`);

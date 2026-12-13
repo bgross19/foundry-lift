@@ -59,6 +59,8 @@ function parseArgs(argv) {
     const arg = argv[i];
     if (arg === '--pilot') {
       opts.mode = 'pilot';
+    } else if (arg === '--mobility') {
+      opts.mode = 'mobility';
     } else if (arg === '--all') {
       opts.mode = 'all';
     } else if (arg === '--ids' && argv[i + 1]) {
@@ -141,7 +143,27 @@ const MOTION_CUES_BY_ID = {
   pt_glute_bridge_march:
     'Hold full glute-bridge hip height evenly with pelvis completely level—no hip drop or lumbar hyperextension—and alternate lifting one bent knee smoothly up and back down to the mat.',
   pt_chin_tuck:
-    'Seated tall with relaxed shoulders, glide the chin straight horizontally backward (without tilting the head up or down) to stack ears over shoulders, pause briefly, and release smoothly.',
+    'The seated man faces LEFT. Keep his torso, shoulders, and eye gaze completely still and level. Glide his chin and head straight horizontally to the RIGHT—backward toward his neck in the direction the red arrow points—creating a gentle double-chin cervical retraction, pause briefly, then glide smoothly back to neutral. Never poke the chin forward to the left and never tilt the chin up or down.',
+  mob_90_90_hip:
+    'Keep both heels pinned in place on the mat and the chest tall. Smoothly lift both knees upward together and windshield-wiper rotate both hips to the opposite 90/90 side, then smoothly rotate both knees back to the starting 90/90 position without sliding across the mat.',
+  mob_ankle_wall_mob:
+    'The kneeling man faces RIGHT toward the wall with both hands resting on the wall and the front foot planted completely flat. Keep the front heel firmly glued to the mat (never lift the heel) and glide the front knee smoothly forward to the RIGHT toward the wall in the direction of the red arrow, pause briefly at end range, then glide the knee smoothly back to the start.',
+  mob_cat_cow_child:
+    'On hands and knees facing RIGHT with hands and knees staying planted in place on the mat, smoothly articulate the spine: first arch the belly gently downward toward the mat while lifting the chest slightly (cow), then round the upper back smoothly skyward while tucking the chin and tailbone (cat), returning cleanly to the starting rounded cat position.',
+  mob_couch_stretch:
+    'The kneeling man faces LEFT with the rear foot anchored against the wall block behind him and the front foot planted flat. Keeping the torso upright and hands resting on the front thigh, smoothly tuck the pelvis under and glide the hips gently forward to the LEFT to deepen the front-of-hip stretch, pause briefly, then ease smoothly back to the start without overarching the lower back.',
+  mob_dead_hang_decompress:
+    'Both hands remain firmly gripping the overhead bar with straight arms and legs hanging freely above the mat. Smoothly let the shoulders and ribcage lengthen gently downward in the direction of the red arrow with a calm deep breath, then gently engage the shoulders slightly back to neutral—no swinging and no pull-up.',
+  mob_doorway_pec_stretch:
+    'Standing in the doorway facing RIGHT with the right forearm pressed flat against the vertical door frame and feet planted in a staggered stance. Keep the forearm and feet anchored completely still while leaning the chest smoothly forward to the RIGHT through the doorway in the direction of the red arrow to open the chest and front shoulder, pause briefly, then ease smoothly back to the start.',
+  mob_hamstring_floss:
+    'Lying flat on the mat with the head on the LEFT, bottom leg flat on the mat, and both hands firmly holding behind the raised thigh. Keep the upper thigh angle completely still while slowly bending the raised knee to lower the foot slightly, then smoothly extending the knee straight back toward the ceiling while flexing the toes gently toward the shin, returning cleanly to the straight-leg start.',
+  mob_pigeon_pose:
+    'In floor pigeon pose facing RIGHT with the front shin folded across the mat, rear leg extended straight back to the LEFT, and both hands planted flat on the mat. Keeping hips square and level, gently bend the elbows to lower the chest slightly forward and downward into a calm glute stretch, pause briefly, then press smoothly back up to the tall starting posture.',
+  mob_thoracic_open_book:
+    'Lying on his side with both bent knees staying firmly stacked and grounded on the mat on the RIGHT and the bottom arm resting flat on the LEFT. Smoothly sweep the top arm up and over in a wide overhead rainbow arc across the chest toward the bottom hand on the LEFT while turning the head to follow the moving hand, then sweep smoothly back open along the same arc to the starting open-book position without letting the knees lift.',
+  mob_worlds_greatest:
+    'In a deep runner lunge facing RIGHT with the front foot, rear toes, and planted support hand staying completely anchored on the mat. Smoothly lower the raised top arm down to bring the elbow toward the inside of the front ankle while rotating the chest downward, then smoothly rotate the upper back open and reach that arm straight back up toward the ceiling while turning the gaze upward to match the starting pose.',
 };
 
 function buildMotionPrompt(entry) {
@@ -376,6 +398,8 @@ async function main() {
   let selected = [];
   if (opts.mode === 'pilot') {
     selected = catalog.filter((e) => e.id.startsWith('pt_'));
+  } else if (opts.mode === 'mobility') {
+    selected = catalog.filter((e) => e.id.startsWith('mob_'));
   } else if (opts.mode === 'ids') {
     selected = opts.ids.map((id) => {
       const found = byId.get(id);
