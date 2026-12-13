@@ -56,3 +56,26 @@ export function registerNativeDeepLinkHandler(onUrl: (url: string) => void): () 
     handlePromise?.then((h) => h.remove()).catch(() => {});
   };
 }
+
+export function registerNativeBackButtonHandler(onBack: () => boolean): () => void {
+  if (!isNativePlatform()) return () => {};
+  let removed = false;
+  let handlePromise: Promise<{ remove: () => Promise<void> }> | null = null;
+
+  import('@capacitor/app')
+    .then(({ App }) => {
+      if (removed) return;
+      handlePromise = App.addListener('backButton', () => {
+        const handled = onBack();
+        if (!handled) {
+          void App.exitApp();
+        }
+      });
+    })
+    .catch(() => {});
+
+  return () => {
+    removed = true;
+    handlePromise?.then((h) => h.remove()).catch(() => {});
+  };
+}

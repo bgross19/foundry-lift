@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Minus, Plus, X } from 'lucide-react';
 import { calculatePlates } from '../engine/plates';
+import { useBackHandler } from '../lib/useBackHandler';
 import type { Units } from '../types/workout';
 
 interface Props {
@@ -30,6 +31,7 @@ export function PlateCalculatorModal({
   onClose,
   onApplyWeight,
 }: Props) {
+  useBackHandler(onClose);
   const step = units === 'kg' ? 2.5 : 5;
   const [weight, setWeight] = useState(
     initialWeight > 0 ? initialWeight : units === 'kg' ? 60 : 135

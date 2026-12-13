@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import { EQUIPMENT_CATEGORIES, EQUIPMENT_LABELS, MUSCLE_LABELS } from '../data/splits';
+import { useBackHandler } from '../lib/useBackHandler';
 import type {
   EquipmentKey,
   ExerciseCategory,
@@ -39,6 +40,7 @@ export function CustomExerciseModal({
   onSave,
   onClose,
 }: Props) {
+  useBackHandler(onClose);
   const [name, setName] = useState(initialExercise?.name ?? '');
   const [category, setCategory] = useState<ExerciseCategory>(
     initialExercise?.category ?? 'compound'

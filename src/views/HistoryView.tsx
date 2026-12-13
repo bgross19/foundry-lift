@@ -50,6 +50,7 @@ import {
 import type { PlannedWorkout, RunDistanceUnit } from '../types/running';
 import type { ExerciseDef, StravaRunSummary, Units, Workout } from '../types/workout';
 import { GymProfileIcon } from '../components/GymProfileIcon';
+import { useBackHandler } from '../lib/useBackHandler';
 
 interface Props {
   workouts: Workout[];
@@ -257,6 +258,7 @@ export function HistoryView({
   const closeDetailRef = useRef(handleRequestCloseDetail);
   closeDetailRef.current = handleRequestCloseDetail;
   const isDetailOpen = Boolean(activeDetail && editing);
+  useBackHandler(handleRequestCloseDetail, isDetailOpen);
 
   useEffect(() => {
     if (!isDetailOpen) return;

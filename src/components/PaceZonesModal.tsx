@@ -18,6 +18,7 @@ import type {
   RunDistanceUnit,
   RunningPaceProfile,
 } from '../types/running';
+import { useBackHandler } from '../lib/useBackHandler';
 
 interface Props {
   initialProfile: RunningPaceProfile | null | undefined;
@@ -39,6 +40,7 @@ function defaultDraftProfile(profile: RunningPaceProfile | null | undefined): Ru
 }
 
 export function PaceZonesModal({ initialProfile, initialUnit, onSave, onClose }: Props) {
+  useBackHandler(onClose);
   const initialDraft = defaultDraftProfile(initialProfile);
   const [unit, setUnit] = useState<RunDistanceUnit>(initialUnit);
   const [mode, setMode] = useState<'race' | 'threshold'>(

@@ -17,6 +17,7 @@ import { getEffortRatingMeta } from '../lib/effortRating';
 import { formatRest, formatVolume } from '../lib/format';
 import { buildLiftHistorySnapshot, buildLiftHowToGuide } from '../lib/liftDetail';
 import { getExercisePoseMedia } from '../lib/exerciseMedia';
+import { useBackHandler } from '../lib/useBackHandler';
 import type {
   ExerciseDef,
   ExercisePreference,
@@ -79,6 +80,7 @@ export function LiftDetailModal({
     flushNote.current(noteDraft);
     onClose();
   };
+  useBackHandler(handleRequestClose);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {

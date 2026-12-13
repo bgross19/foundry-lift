@@ -8,6 +8,7 @@ import {
 } from '../lib/effortRating';
 import { formatDuration, formatVolume } from '../lib/format';
 import { playSoftBreathCue } from '../lib/audio';
+import { useBackHandler } from '../lib/useBackHandler';
 import type { Units } from '../types/workout';
 
 interface Props {
@@ -69,6 +70,7 @@ export function CooldownModal({
   onDiscardWorkout,
   onCancel,
 }: Props) {
+  useBackHandler(onCancel);
   const [notes, setNotes] = useState(initialNotes);
   const [sessionRpe, setSessionRpe] = useState<number | null>(() =>
     sanitizeSessionRpe(initialSessionRpe)

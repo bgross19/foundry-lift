@@ -17,6 +17,7 @@ import {
   expandCoachExerciseDates,
 } from '../engine/coachPrescription';
 import { isTimedExercise } from '../lib/liftDetail';
+import { useBackHandler } from '../lib/useBackHandler';
 import type { PrescribedExerciseDraft } from '../types/coach';
 import type { PlannedWorkoutSport } from '../types/running';
 import type { ExerciseDef, Units, Workout } from '../types/workout';
@@ -93,6 +94,7 @@ export function PrescribeStrengthModal({
   onSave,
   onClose,
 }: Props) {
+  useBackHandler(onClose);
   const [mode, setMode] = useState<'exercises' | 'split_day'>('exercises');
 
   // Shared scheduling + notes

@@ -6,6 +6,7 @@ import { getSwapCandidates, isExerciseAvailable } from '../engine/generator';
 import { formatWeightDisplay, getExerciseHistory } from '../engine/progression';
 import { getExercisePoseMedia } from '../lib/exerciseMedia';
 import { isTimedExercise } from '../lib/liftDetail';
+import { useBackHandler } from '../lib/useBackHandler';
 import type {
   ExerciseDef,
   ExercisePreference,
@@ -38,6 +39,7 @@ export function SwapExerciseModal({
   onCreateCustom,
   onClose,
 }: Props) {
+  useBackHandler(onClose);
   const [query, setQuery] = useState('');
   const [showUnavailable, setShowUnavailable] = useState(false);
 

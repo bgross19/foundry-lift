@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Plus, Trash2, X } from 'lucide-react';
 import { RUN_WORKOUT_TEMPLATES } from '../engine/runningZones';
+import { useBackHandler } from '../lib/useBackHandler';
 import type { PlanTemplate, PlanTemplateItem } from '../types/coach';
 import type { PlannedWorkoutSport, RunDistanceUnit } from '../types/running';
 
@@ -23,6 +24,7 @@ export function PlanTemplateModal({
   onSave,
   onClose,
 }: Props) {
+  useBackHandler(onClose);
   const [name, setName] = useState(initialTemplate?.name ?? '');
   const [description, setDescription] = useState(initialTemplate?.description ?? '');
   const [weeks, setWeeks] = useState(initialTemplate?.weeks ?? 1);

@@ -10,6 +10,7 @@ import {
 } from '../lib/effortRating';
 import { formatDateShort, formatDuration, formatVolume } from '../lib/format';
 import { isTimedExercise } from '../lib/liftDetail';
+import { useBackHandler } from '../lib/useBackHandler';
 import type { AthleteRosterSummary } from '../types/coach';
 import type { ExerciseDef } from '../types/workout';
 
@@ -30,6 +31,7 @@ export function CoachAthleteTrackerModal({
   onPrescribe,
   onClose,
 }: Props) {
+  useBackHandler(onClose);
   const [viewMode, setViewMode] = useState<'sessions' | 'exercise'>('sessions');
   const exerciseMap = useMemo(() => buildExerciseMap(customExercises), [customExercises]);
   const units = summary?.units ?? 'lbs';
