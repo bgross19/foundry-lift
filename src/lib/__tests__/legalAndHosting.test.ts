@@ -48,6 +48,11 @@ describe('legal notices & Cloudflare hosting config', () => {
     expect(landingHtml).toContain('Buy the app once');
     expect(landingHtml).toContain('id="faq"');
     expect(landingHtml).toContain('Buy Once, Optional Sync Pass');
+    expect(landingHtml).toContain('Physical Therapy');
+    expect(landingHtml).toContain('Refer a Friend');
+    expect(landingHtml).toContain('Give Foundry as a Gift');
+    expect(landingHtml).toContain('twitter:card');
+    expect(landingHtml).toContain('rel="canonical"');
     expect(landingHtml).not.toContain('3-day');
 
     const faviconSvg = fs.readFileSync(

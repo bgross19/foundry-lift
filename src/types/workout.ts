@@ -73,7 +73,8 @@ export type MovementPattern =
   | 'triceps'
   | 'core'
   | 'neck'
-  | 'mobility';
+  | 'mobility'
+  | 'physical_therapy';
 
 export type ExerciseCategory = 'compound' | 'isolation';
 
@@ -142,6 +143,36 @@ export interface StartingWeightBaselines {
   exerciseOverrides?: Record<string, number>;
 }
 
+export type PtBodyRegion =
+  | 'knee'
+  | 'hip_glute'
+  | 'ankle_foot'
+  | 'shoulder'
+  | 'low_back_core'
+  | 'neck'
+  | 'custom';
+
+export interface PtExercisePrescription {
+  exerciseId: string;
+  sets: number;
+  reps: number;
+  restSec?: number;
+  note?: string;
+}
+
+export interface PhysicalTherapyConfig {
+  enabled: boolean;
+  programName: string;
+  focusRegion: PtBodyRegion;
+  sessionsPerWeek: number;
+  durationWeeks: number;
+  startDate: string; // YYYY-MM-DD local date
+  preferredDaysOfWeek?: number[];
+  exercises: PtExercisePrescription[];
+  notes?: string;
+  updatedAt: string;
+}
+
 export interface UserSettings {
   activeSplit: SplitId;
   activeGymProfile: GymProfileId;
@@ -185,6 +216,7 @@ export interface UserSettings {
   defaultLineupMode?: LineupDefaultMode;
   showExerciseImages?: boolean;
   weeklyDigest?: WeeklyDigestPreferences;
+  physicalTherapy?: PhysicalTherapyConfig | null;
   updatedAt: string;
 }
 

@@ -2,6 +2,8 @@ import { useEffect, useState, type ReactNode } from 'react';
 import {
   Activity,
   Calculator,
+  CalendarPlus,
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
@@ -12,6 +14,7 @@ import {
   ExternalLink,
   Eye,
   Footprints,
+  HeartPulse,
   LayoutGrid,
   LogOut,
   Mail,
@@ -33,6 +36,18 @@ import { LATEST_RELEASE } from '../data/releases';
 import { COPYRIGHT_NOTICE } from '../data/legal';
 import { getActiveAppUnlockOffer, MODEL_2_PRICING } from '../data/pricing';
 import { ReferralCard } from '../components/ReferralCard';
+import { buildExerciseMap, EXERCISES } from '../data/exercises';
+import {
+  clampPtDurationWeeks,
+  clampPtFrequency,
+  computePtProgress,
+  createDefaultPhysicalTherapyConfig,
+  PT_EXERCISE_REGIONS,
+  PT_REGION_ORDER,
+  PT_REGION_PRESETS,
+  suggestWeekdaysForFrequency,
+} from '../engine/physicalTherapy';
+import { toLocalDateString } from '../engine/hybridPlan';
 import { getEffectiveRunUnit } from '../engine/runningZones';
 import {
   COMMON_TIMEZONES,
@@ -52,7 +67,7 @@ import {
 } from '../data/splits';
 import { acceptCoachInvite, revokeCoachLink } from '../lib/coachClient';
 import { GoogleSignInButton } from '../components/GoogleSignInButton';
-import { clearCachedExerciseImages } from '../lib/exerciseMedia';
+import { clearCachedExerciseImages, getExercisePoseMedia } from '../lib/exerciseMedia';
 import {
   fetchEmailDigestStatus,
   saveEmailDigestPreferences,
@@ -92,7 +107,10 @@ import type {
   ExerciseDef,
   ExercisePreference,
   LineupSwipeAction,
+  PhysicalTherapyConfig,
   ProgressStatId,
+  PtBodyRegion,
+  PtExercisePrescription,
   SavedGymProfileId,
   SplitId,
   StartingWeightBaselines,
@@ -153,6 +171,9 @@ interface Props {
   onOpenInstallPhone?: () => void;
   onOpenBilling?: () => void;
   onApplyStartingWeights: (baselines: StartingWeightBaselines | null, units?: Units) => void;
+  onOpenPtInTrain?: (openSchedule?: boolean) => void;
+  requestedSection?: DesktopSettingsSectionId | null;
+  onConsumeRequestedSection?: () => void;
   demoMode?: boolean;
   onEnterDemoMode?: () => void;
   onExitDemoMode?: () => void;
@@ -160,10 +181,11 @@ interface Props {
 
 type SettingsCategory = 'all' | 'preferences' | 'training' | 'integrations';
 
-type DesktopSettingsSectionId =
+export type DesktopSettingsSectionId =
   | 'display_dashboard'
   | 'workout_experience'
   | 'training_split'
+  | 'physical_therapy'
   | 'equipment'
   | 'protocol'
   | 'custom_exercises'
@@ -299,6 +321,9 @@ export function SettingsView({
   onOpenInstallPhone,
   onOpenBilling,
   onApplyStartingWeights,
+  onOpenPtInTrain,
+  requestedSection,
+  onConsumeRequestedSection,
   demoMode = false,
   onEnterDemoMode,
   onExitDemoMode,
@@ -312,6 +337,7 @@ export function SettingsView({
     passwordRecoveryMode ? 'cloud' : 'display_dashboard'
   );
   const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({
+    physical_therapy: true,
     equipment: true,
     protocol: true,
     custom_exercises: true,
@@ -320,6 +346,8 @@ export function SettingsView({
     coach: true,
     cloud: true,
   });
+  const [showPtExerciseLibrary, setShowPtExerciseLibrary] = useState(false);
+  const [ptLibraryRegionFilter, setPtLibraryRegionFilter] = useState<PtBodyRegion | 'all'>('all');
   const [openEquipCategories, setOpenEquipCategories] = useState<Record<string, boolean>>({});
 
   const [authMode, setAuthMode] = useState<'signin' | 'signup' | 'reset'>('signin');
@@ -573,6 +601,122 @@ export function SettingsView({
     }
   }, [passwordRecoveryMode]);
 
+  useEffect(() => {
+    if (!requestedSection) return;
+    setDesktopSection(requestedSection);
+    if (requestedSection === 'physical_therapy') {
+      setActiveCategory('training');
+      setCollapsedSections((prev) => ({ ...prev, physical_therapy: false }));
+    }
+    onConsumeRequestedSection?.();
+  }, [requestedSection, onConsumeRequestedSection]);
+
+  const ptExercises = EXERCISES.filter((ex) => ex.movementPattern === 'physical_therapy');
+  const allExerciseMap = buildExerciseMap(customExercises);
+  const ptConfig: PhysicalTherapyConfig | null = settings.physicalTherapy ?? null;
+  const ptEnabled = Boolean(ptConfig?.enabled);
+  const ptProgress = ptEnabled && ptConfig ? computePtProgress(ptConfig, workouts) : null;
+
+  const updatePtConfig = (patch: Partial<PhysicalTherapyConfig>) => {
+    const base =
+      settings.physicalTherapy ??
+      createDefaultPhysicalTherapyConfig(toLocalDateString(new Date()));
+    const nextFreq =
+      patch.sessionsPerWeek !== undefined
+        ? clampPtFrequency(patch.sessionsPerWeek)
+        : base.sessionsPerWeek;
+    const nextDur =
+      patch.durationWeeks !== undefined
+        ? clampPtDurationWeeks(patch.durationWeeks)
+        : base.durationWeeks;
+    onUpdateSettings({
+      physicalTherapy: {
+        ...base,
+        ...patch,
+        sessionsPerWeek: nextFreq,
+        durationWeeks: nextDur,
+        updatedAt: new Date().toISOString(),
+      },
+    });
+  };
+
+  const handleTogglePtEnabled = (enabled: boolean) => {
+    if (!enabled) {
+      if (settings.physicalTherapy) {
+        onUpdateSettings({
+          physicalTherapy: {
+            ...settings.physicalTherapy,
+            enabled: false,
+            updatedAt: new Date().toISOString(),
+          },
+        });
+      }
+      return;
+    }
+    if (settings.physicalTherapy) {
+      onUpdateSettings({
+        physicalTherapy: {
+          ...settings.physicalTherapy,
+          enabled: true,
+          updatedAt: new Date().toISOString(),
+        },
+      });
+    } else {
+      onUpdateSettings({
+        physicalTherapy: createDefaultPhysicalTherapyConfig(
+          toLocalDateString(new Date()),
+          'knee'
+        ),
+      });
+    }
+  };
+
+  const handleApplyPtRegionPreset = (region: PtBodyRegion) => {
+    const preset = PT_REGION_PRESETS[region];
+    if (!preset) return;
+    updatePtConfig({
+      enabled: true,
+      focusRegion: region,
+      programName: preset.defaultProgramName,
+      exercises: preset.defaultExercises.map((e) => ({ ...e })),
+    });
+  };
+
+  const handleUpdatePtPrescription = (
+    exerciseId: string,
+    patch: Partial<PtExercisePrescription>
+  ) => {
+    if (!ptConfig) return;
+    onUpdateSettings({
+      physicalTherapy: {
+        ...ptConfig,
+        exercises: ptConfig.exercises.map((item) =>
+          item.exerciseId === exerciseId ? { ...item, ...patch } : item
+        ),
+        updatedAt: new Date().toISOString(),
+      },
+    });
+  };
+
+  const handleTogglePtExerciseInPlan = (ex: ExerciseDef) => {
+    const base =
+      settings.physicalTherapy ??
+      createDefaultPhysicalTherapyConfig(toLocalDateString(new Date()));
+    const exists = base.exercises.some((e) => e.exerciseId === ex.id);
+    const nextExercises = exists
+      ? base.exercises.filter((e) => e.exerciseId !== ex.id)
+      : [
+          ...base.exercises,
+          {
+            exerciseId: ex.id,
+            sets: 3,
+            reps: ex.id === 'pt_wall_sit_iso' ? 30 : 12,
+            restSec: 30,
+          },
+        ];
+    updatePtConfig({ enabled: true, exercises: nextExercises });
+  };
+
   const getCardWrapperClass = (
     mobileVisible: boolean,
     id: Exclude<DesktopSettingsSectionId, 'all'>
@@ -609,6 +753,11 @@ export function SettingsView({
           id: 'training_split',
           label: 'Training Split',
           icon: <Dumbbell className="h-4 w-4 shrink-0" />,
+        },
+        {
+          id: 'physical_therapy',
+          label: 'Physical Therapy',
+          icon: <HeartPulse className="h-4 w-4 shrink-0" />,
         },
         {
           id: 'equipment',
@@ -1401,6 +1550,7 @@ export function SettingsView({
         className={`${showTraining ? 'space-y-3' : 'hidden'} ${
           desktopSection === 'all' ||
           desktopSection === 'training_split' ||
+          desktopSection === 'physical_therapy' ||
           desktopSection === 'equipment' ||
           desktopSection === 'protocol' ||
           desktopSection === 'custom_exercises'
@@ -1454,6 +1604,440 @@ export function SettingsView({
                 );
               })}
             </div>
+          </SettingsCard>
+
+          <SettingsCard
+            wrapperClassName={getCardWrapperClass(showTraining, 'physical_therapy')}
+            title="Programmed Physical Therapy (PT)"
+            subtitle={
+              ptEnabled && ptConfig
+                ? `${ptConfig.programName} · ${ptConfig.sessionsPerWeek}×/wk for ${ptConfig.durationWeeks} wks · ${ptConfig.exercises.length} drills`
+                : 'Off · Toggle on to track prescribed PT drills next to Mobility'
+            }
+            icon={<HeartPulse className="h-4 w-4 text-[var(--blue)]" />}
+            badge={
+              <span
+                className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${
+                  ptEnabled
+                    ? 'bg-[var(--blue-soft)] text-[var(--blue)]'
+                    : 'bg-[var(--bg-surface)] text-[var(--text-secondary)]'
+                }`}
+              >
+                {ptEnabled && ptConfig
+                  ? `${ptConfig.sessionsPerWeek}×/wk · ${ptConfig.durationWeeks}w`
+                  : 'Off'}
+              </span>
+            }
+            isOpen={isSectionOpen('physical_therapy')}
+            onToggle={() => toggleSection('physical_therapy')}
+          >
+            <label className="flex items-center justify-between gap-3 text-xs cursor-pointer">
+              <div>
+                <div className="font-semibold">Enable Programmed Physical Therapy (PT)</div>
+                <div className="text-[11px] text-[var(--text-muted)]">
+                  Adds a dedicated PT workout tab next to Mobility and lets you schedule your
+                  prescribed rehab plan.
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                checked={ptEnabled}
+                onChange={(e) => handleTogglePtEnabled(e.target.checked)}
+                aria-label="Enable Programmed Physical Therapy"
+                className="h-4 w-4 shrink-0 accent-[var(--blue)]"
+              />
+            </label>
+
+            {ptEnabled && ptConfig && (
+              <div className="pt-3 border-t border-[var(--border-subtle)] space-y-4 text-xs">
+                {ptProgress && (
+                  <div className="rounded-xl bg-[var(--blue-soft)]/50 border border-[var(--blue)]/30 p-3 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2 text-[11px]">
+                      <span className="font-bold text-[var(--blue)]">
+                        Week {ptProgress.currentWeek} of {ptProgress.totalWeeks}
+                        {ptProgress.isCompleted ? ' · Block Complete' : ''}
+                      </span>
+                      <span className="font-semibold text-[var(--text-secondary)] tabular-nums">
+                        {ptProgress.completedThisWeek}/{ptProgress.sessionsPerWeek} this wk ·{' '}
+                        {ptProgress.totalCompleted}/{ptProgress.totalTarget} total (
+                        {ptProgress.completionPct}%)
+                      </span>
+                    </div>
+                    <div className="h-1.5 rounded-full bg-[var(--bg-card)] overflow-hidden">
+                      <div
+                        className="h-full bg-[var(--blue)] transition-all"
+                        style={{ width: `${ptProgress.completionPct}%` }}
+                      />
+                    </div>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-semibold text-[var(--text-secondary)] block">
+                      Program Name
+                    </label>
+                    <input
+                      type="text"
+                      value={ptConfig.programName}
+                      onChange={(e) => updatePtConfig({ programName: e.target.value })}
+                      placeholder="e.g. Right Knee Rehab"
+                      className="w-full h-9 px-3 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs font-medium"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-semibold text-[var(--text-secondary)] block">
+                      Start Date
+                    </label>
+                    <input
+                      type="date"
+                      value={ptConfig.startDate}
+                      onChange={(e) => {
+                        if (e.target.value) updatePtConfig({ startDate: e.target.value });
+                      }}
+                      className="w-full h-9 px-3 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs font-medium tabular-nums"
+                    />
+                  </div>
+                </div>
+
+                {/* Frequency & Duration */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1.5">
+                    <span className="text-[11px] font-semibold text-[var(--text-secondary)] block">
+                      Prescribed Frequency ({ptConfig.sessionsPerWeek}× / week)
+                    </span>
+                    <div className="grid grid-cols-7 gap-1">
+                      {[1, 2, 3, 4, 5, 6, 7].map((freq) => (
+                        <button
+                          key={freq}
+                          type="button"
+                          onClick={() =>
+                            updatePtConfig({
+                              sessionsPerWeek: freq,
+                              preferredDaysOfWeek: suggestWeekdaysForFrequency(freq),
+                            })
+                          }
+                          className={`h-8 rounded-lg border text-[11px] font-bold transition ${
+                            ptConfig.sessionsPerWeek === freq
+                              ? 'border-[var(--blue)] bg-[var(--blue)] text-white'
+                              : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
+                          }`}
+                        >
+                          {freq === 7 ? 'Daily' : `${freq}×`}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <span className="text-[11px] font-semibold text-[var(--text-secondary)] block">
+                      Program Length ({ptConfig.durationWeeks} weeks)
+                    </span>
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      {[2, 4, 6, 8, 12].map((wk) => (
+                        <button
+                          key={wk}
+                          type="button"
+                          onClick={() => updatePtConfig({ durationWeeks: wk })}
+                          className={`h-8 px-2.5 rounded-lg border text-[11px] font-bold transition ${
+                            ptConfig.durationWeeks === wk
+                              ? 'border-[var(--blue)] bg-[var(--blue-soft)] text-[var(--blue)]'
+                              : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
+                          }`}
+                        >
+                          {wk}w
+                        </button>
+                      ))}
+                      <input
+                        type="number"
+                        min={1}
+                        max={24}
+                        value={ptConfig.durationWeeks}
+                        onChange={(e) => {
+                          const v = Number(e.target.value);
+                          if (Number.isFinite(v) && v >= 1) {
+                            updatePtConfig({ durationWeeks: v });
+                          }
+                        }}
+                        aria-label="PT duration in weeks"
+                        className="w-14 h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-center text-[11px] font-bold tabular-nums"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Focus Region Presets */}
+                <div className="space-y-1.5">
+                  <span className="text-[11px] font-semibold text-[var(--text-secondary)] block">
+                    Quick Focus Preset (Replaces Drill List)
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {PT_REGION_ORDER.map((region) => {
+                      const preset = PT_REGION_PRESETS[region];
+                      const active = ptConfig.focusRegion === region;
+                      return (
+                        <button
+                          key={region}
+                          type="button"
+                          onClick={() => handleApplyPtRegionPreset(region)}
+                          className={`px-2.5 py-1 rounded-xl border text-[11px] font-semibold transition ${
+                            active
+                              ? 'border-[var(--blue)] bg-[var(--blue-soft)] text-[var(--blue)]'
+                              : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                          }`}
+                        >
+                          {preset.shortLabel}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Prescribed Drills */}
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-semibold text-[var(--text-secondary)]">
+                      Prescribed PT Drills ({ptConfig.exercises.length})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setShowPtExerciseLibrary((prev) => !prev)}
+                      className="h-7 px-2.5 rounded-lg bg-[var(--blue-soft)] text-[var(--blue)] text-[11px] font-bold inline-flex items-center gap-1"
+                    >
+                      <Plus className="h-3 w-3" />
+                      {showPtExerciseLibrary ? 'Hide PT Library' : 'Browse PT Exercises'}
+                    </button>
+                  </div>
+
+                  {ptConfig.exercises.length === 0 ? (
+                    <div className="rounded-xl bg-[var(--bg-surface)] p-3 text-center text-[11px] text-[var(--text-muted)]">
+                      No PT drills selected yet. Tap &ldquo;Browse PT Exercises&rdquo; or pick a
+                      focus preset above.
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      {ptConfig.exercises.map((item) => {
+                        const def = allExerciseMap[item.exerciseId];
+                        const pose = getExercisePoseMedia(
+                          item.exerciseId,
+                          settings.showExerciseImages ?? true
+                        );
+                        const isHold = item.exerciseId === 'pt_wall_sit_iso';
+                        return (
+                          <div
+                            key={item.exerciseId}
+                            className="rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] p-2.5 flex flex-wrap items-center justify-between gap-2"
+                          >
+                            <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                              {pose && (
+                                <img
+                                  src={pose.src}
+                                  alt={pose.alt}
+                                  loading="lazy"
+                                  className="h-10 w-14 rounded-lg object-cover border border-[var(--border-subtle)] bg-[#F4F6FA] shrink-0"
+                                />
+                              )}
+                              <div className="min-w-0">
+                                <div className="text-xs font-semibold truncate">
+                                  {def?.name ?? item.exerciseId}
+                                </div>
+                                <div className="text-[10px] text-[var(--text-muted)] truncate">
+                                  {def?.formCue ?? ''}
+                                </div>
+                              </div>
+                            </div>
+
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <label className="flex items-center gap-1 text-[10px] text-[var(--text-secondary)]">
+                                <span>Sets</span>
+                                <input
+                                  type="number"
+                                  min={1}
+                                  max={6}
+                                  value={item.sets}
+                                  onChange={(e) => {
+                                    const v = Math.max(1, Math.min(6, Number(e.target.value) || 1));
+                                    handleUpdatePtPrescription(item.exerciseId, { sets: v });
+                                  }}
+                                  aria-label={`Sets for ${def?.name ?? item.exerciseId}`}
+                                  className="w-11 h-7 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] text-center text-[11px] font-bold tabular-nums"
+                                />
+                              </label>
+                              <label className="flex items-center gap-1 text-[10px] text-[var(--text-secondary)]">
+                                <span>{isHold ? 'Sec' : 'Reps'}</span>
+                                <input
+                                  type="number"
+                                  min={1}
+                                  max={180}
+                                  value={item.reps}
+                                  onChange={(e) => {
+                                    const v = Math.max(
+                                      1,
+                                      Math.min(180, Number(e.target.value) || 1)
+                                    );
+                                    handleUpdatePtPrescription(item.exerciseId, { reps: v });
+                                  }}
+                                  aria-label={`${isHold ? 'Seconds' : 'Reps'} for ${
+                                    def?.name ?? item.exerciseId
+                                  }`}
+                                  className="w-12 h-7 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] text-center text-[11px] font-bold tabular-nums"
+                                />
+                              </label>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  updatePtConfig({
+                                    exercises: ptConfig.exercises.filter(
+                                      (e) => e.exerciseId !== item.exerciseId
+                                    ),
+                                  })
+                                }
+                                className="h-7 w-7 rounded-lg bg-[var(--bg-card)] text-[var(--text-muted)] hover:text-red-400 flex items-center justify-center"
+                                aria-label={`Remove ${def?.name ?? item.exerciseId}`}
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {showPtExerciseLibrary && (
+                    <div className="rounded-xl border border-[var(--blue)]/30 bg-[var(--bg-surface)]/80 p-3 space-y-2.5">
+                      <div className="flex flex-wrap gap-1">
+                        <button
+                          type="button"
+                          onClick={() => setPtLibraryRegionFilter('all')}
+                          className={`px-2 py-0.5 rounded-lg text-[10px] font-bold border ${
+                            ptLibraryRegionFilter === 'all'
+                              ? 'bg-[var(--blue)] border-[var(--blue)] text-white'
+                              : 'bg-[var(--bg-card)] border-[var(--border-subtle)] text-[var(--text-secondary)]'
+                          }`}
+                        >
+                          All ({ptExercises.length})
+                        </button>
+                        {PT_REGION_ORDER.filter((r) => r !== 'custom').map((r) => (
+                          <button
+                            key={r}
+                            type="button"
+                            onClick={() => setPtLibraryRegionFilter(r)}
+                            className={`px-2 py-0.5 rounded-lg text-[10px] font-bold border ${
+                              ptLibraryRegionFilter === r
+                                ? 'bg-[var(--blue)] border-[var(--blue)] text-white'
+                                : 'bg-[var(--bg-card)] border-[var(--border-subtle)] text-[var(--text-secondary)]'
+                            }`}
+                          >
+                            {PT_REGION_PRESETS[r].shortLabel}
+                          </button>
+                        ))}
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-72 overflow-y-auto pr-0.5">
+                        {ptExercises
+                          .filter(
+                            (ex) =>
+                              ptLibraryRegionFilter === 'all' ||
+                              PT_EXERCISE_REGIONS[ex.id] === ptLibraryRegionFilter
+                          )
+                          .map((ex) => {
+                            const added = ptConfig.exercises.some((e) => e.exerciseId === ex.id);
+                            const pose = getExercisePoseMedia(
+                              ex.id,
+                              settings.showExerciseImages ?? true
+                            );
+                            return (
+                              <button
+                                key={ex.id}
+                                type="button"
+                                onClick={() => handleTogglePtExerciseInPlan(ex)}
+                                className={`text-left rounded-xl border p-2 flex items-center justify-between gap-2 transition ${
+                                  added
+                                    ? 'border-[var(--blue)] bg-[var(--blue-soft)]/60'
+                                    : 'border-[var(--border-subtle)] bg-[var(--bg-card)] hover:border-[var(--blue)]/50'
+                                }`}
+                              >
+                                <div className="flex items-center gap-2 min-w-0">
+                                  {pose && (
+                                    <img
+                                      src={pose.src}
+                                      alt={pose.alt}
+                                      loading="lazy"
+                                      className="h-9 w-12 rounded-md object-cover border border-[var(--border-subtle)] bg-[#F4F6FA] shrink-0"
+                                    />
+                                  )}
+                                  <div className="min-w-0">
+                                    <div className="text-[11px] font-semibold truncate">
+                                      {ex.name}
+                                    </div>
+                                    <div className="text-[10px] text-[var(--text-muted)] truncate">
+                                      {PT_REGION_PRESETS[PT_EXERCISE_REGIONS[ex.id] ?? 'custom']
+                                        ?.shortLabel ?? 'PT'}
+                                    </div>
+                                  </div>
+                                </div>
+                                <span
+                                  className={`px-2 py-0.5 rounded-lg text-[10px] font-bold shrink-0 inline-flex items-center gap-0.5 ${
+                                    added
+                                      ? 'bg-[var(--blue)] text-white'
+                                      : 'bg-[var(--bg-surface)] text-[var(--text-secondary)]'
+                                  }`}
+                                >
+                                  {added ? (
+                                    <>
+                                      <Check className="h-3 w-3" /> Added
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Plus className="h-3 w-3" /> Add
+                                    </>
+                                  )}
+                                </span>
+                              </button>
+                            );
+                          })}
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Clinician Notes */}
+                <div className="space-y-1">
+                  <label className="text-[11px] font-semibold text-[var(--text-secondary)] block">
+                    Clinician Instructions / Precautions (Optional)
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={ptConfig.notes ?? ''}
+                    onChange={(e) => updatePtConfig({ notes: e.target.value })}
+                    placeholder="e.g. Keep pain below 2/10, slow 3-second lowering, ice 10 min after."
+                    className="w-full rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] px-3 py-2 text-xs resize-none"
+                  />
+                </div>
+
+                {onOpenPtInTrain && (
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => onOpenPtInTrain(false)}
+                      className="h-9 px-3.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs font-semibold text-[var(--text-primary)] inline-flex items-center gap-1.5"
+                    >
+                      <HeartPulse className="h-3.5 w-3.5 text-[var(--blue)]" />
+                      Open PT Workout
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onOpenPtInTrain(true)}
+                      className="h-9 px-3.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-sm"
+                    >
+                      <CalendarPlus className="h-3.5 w-3.5" />
+                      Schedule PT Plan
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
           </SettingsCard>
 
           <SettingsCard

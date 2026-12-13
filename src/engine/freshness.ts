@@ -1,5 +1,5 @@
 import { buildExerciseMap } from '../data/exercises';
-import { MOBILITY_DAY_KEY, MUSCLE_LABELS, SPLITS } from '../data/splits';
+import { MOBILITY_DAY_KEY, MUSCLE_LABELS, PT_DAY_KEY, SPLITS } from '../data/splits';
 import type { PlannedWorkout } from '../types/running';
 import type {
   ExerciseDef,
@@ -28,12 +28,14 @@ export interface HeatmapDay {
   liftCount: number;
   runCount: number;
   mobilityCount: number;
+  ptCount?: number;
   activities: HeatmapActivityKind[];
   workingSets: number;
   titles: string[];
   liftTitles: string[];
   runTitles: string[];
   mobilityTitles: string[];
+  ptTitles?: string[];
   runDistanceMeters: number;
   isToday: boolean;
   isFuture: boolean;
@@ -47,6 +49,7 @@ export interface ConsistencyStats {
   totalLifts: number;
   totalRuns: number;
   totalMobility: number;
+  totalPt?: number;
 }
 
 function toLocalDateKey(d: Date): string {
@@ -95,14 +98,20 @@ export function calculateMuscleFreshness(
     .sort((a, b) => new Date(b.completedAt!).getTime() - new Date(a.completedAt!).getTime());
 
   for (const w of completed) {
-    if (w.dayKey === MOBILITY_DAY_KEY) continue;
+    if (w.dayKey === MOBILITY_DAY_KEY || w.dayKey === PT_DAY_KEY) continue;
     const completedMs = new Date(w.completedAt!).getTime();
     const hoursAgo = Math.max(0, (nowMs - completedMs) / (1000 * 60 * 60));
     const isThisWeek = completedMs >= sevenDaysAgoMs;
 
     for (const ex of w.exercises) {
       const def = exerciseMap[ex.exerciseId];
-      if (!def || def.movementPattern === 'mobility') continue;
+      if (
+        !def ||
+        def.movementPattern === 'mobility' ||
+        def.movementPattern === 'physical_therapy'
+      ) {
+        continue;
+      }
 
       const workingSets = ex.sets.filter((s) => !s.isWarmup && s.completed).length;
       if (workingSets === 0) continue;
@@ -188,7 +197,12 @@ export function recommendNextDay(
   if (split.days.length <= 1) return split.days[0];
 
   const completed = workouts
-    .filter((w) => Boolean(w.completedAt) && w.dayKey !== MOBILITY_DAY_KEY)
+    .filter(
+      (w) =>
+        Boolean(w.completedAt) &&
+        w.dayKey !== MOBILITY_DAY_KEY &&
+        w.dayKey !== PT_DAY_KEY
+    )
     .sort((a, b) => new Date(b.completedAt!).getTime() - new Date(a.completedAt!).getTime());
 
   const lastMatchingSplit = completed.find((w) => w.splitId === splitId);
@@ -233,11 +247,13 @@ export function computeConsistencyStats(
     liftCount: number;
     runCount: number;
     mobilityCount: number;
+    ptCount: number;
     workingSets: number;
     titles: string[];
     liftTitles: string[];
     runTitles: string[];
     mobilityTitles: string[];
+    ptTitles: string[];
     runDistanceMeters: number;
   }
   const byDay = new Map<string, DayBucket>();
@@ -249,11 +265,13 @@ export function computeConsistencyStats(
         liftCount: 0,
         runCount: 0,
         mobilityCount: 0,
+        ptCount: 0,
         workingSets: 0,
         titles: [],
         liftTitles: [],
         runTitles: [],
         mobilityTitles: [],
+        ptTitles: [],
         runDistanceMeters: 0,
       };
       byDay.set(key, bucket);
@@ -267,6 +285,7 @@ export function computeConsistencyStats(
   let totalLifts = 0;
   let totalRuns = 0;
   let totalMobility = 0;
+  let totalPt = 0;
 
   for (const w of completed) {
     completedWorkoutIds.add(w.id);
@@ -284,6 +303,12 @@ export function computeConsistencyStats(
       totalMobility += 1;
       const title = w.title || 'Mobility';
       bucket.mobilityTitles.push(title);
+      bucket.titles.push(title);
+    } else if (w.dayKey === PT_DAY_KEY) {
+      bucket.ptCount += 1;
+      totalPt += 1;
+      const title = w.title || 'Physical Therapy';
+      bucket.ptTitles.push(title);
       bucket.titles.push(title);
     } else {
       const sets = w.exercises.reduce(
@@ -357,6 +382,22 @@ export function computeConsistencyStats(
       const title = pw.title || 'Mobility';
       bucket.mobilityTitles.push(title);
       bucket.titles.push(title);
+    } else if (pw.sport === 'physical_therapy') {
+      const existingPt = byDay.get(pw.scheduledDate)?.ptCount ?? 0;
+      if (
+        (pw.completedWorkoutId && completedWorkoutIds.has(pw.completedWorkoutId)) ||
+        existingPt > 0
+      ) {
+        continue;
+      }
+      activeWeekKeys.add(weekKey);
+      const bucket = getOrCreateDay(pw.scheduledDate);
+      bucket.count += 1;
+      bucket.ptCount += 1;
+      totalPt += 1;
+      const title = pw.title || 'Physical Therapy';
+      bucket.ptTitles.push(title);
+      bucket.titles.push(title);
     }
   }
 
@@ -377,10 +418,11 @@ export function computeConsistencyStats(
       const liftCount = info?.liftCount ?? 0;
       const runCount = info?.runCount ?? 0;
       const mobilityCount = info?.mobilityCount ?? 0;
+      const ptCount = info?.ptCount ?? 0;
       const activities: HeatmapActivityKind[] = [];
       if (liftCount > 0) activities.push('lift');
       if (runCount > 0) activities.push('run');
-      if (mobilityCount > 0) activities.push('mobility');
+      if (mobilityCount > 0 || ptCount > 0) activities.push('mobility');
 
       col.push({
         dateKey,
@@ -388,12 +430,14 @@ export function computeConsistencyStats(
         liftCount,
         runCount,
         mobilityCount,
+        ptCount,
         activities,
         workingSets: info?.workingSets ?? 0,
         titles: info?.titles ?? [],
         liftTitles: info?.liftTitles ?? [],
         runTitles: info?.runTitles ?? [],
         mobilityTitles: info?.mobilityTitles ?? [],
+        ptTitles: info?.ptTitles ?? [],
         runDistanceMeters: info?.runDistanceMeters ?? 0,
         isToday: dateKey === todayKey,
         isFuture: cellDate.getTime() > today.getTime() && dateKey !== todayKey,
@@ -441,5 +485,6 @@ export function computeConsistencyStats(
     totalLifts,
     totalRuns,
     totalMobility,
+    totalPt,
   };
 }

@@ -100,6 +100,7 @@ export function LiftDetailModal({
   const workingSets = workoutExercise.sets.filter((s) => !s.isWarmup);
   const firstWorking = workingSets[0];
   const isMobility = exercise.movementPattern === 'mobility';
+  const isPt = exercise.movementPattern === 'physical_therapy';
   const last = snapshot.lastSession;
 
   const deltaLabel = useMemo(() => {
@@ -163,12 +164,14 @@ export function LiftDetailModal({
                 className={`text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded ${
                   isMobility
                     ? 'bg-[var(--emerald-soft)] text-[var(--emerald)]'
+                    : isPt
+                    ? 'bg-[var(--blue-soft)] text-[var(--blue)]'
                     : exercise.category === 'compound'
                     ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
                     : 'bg-[var(--bg-surface)] text-[var(--text-secondary)]'
                 }`}
               >
-                {isMobility ? 'mobility' : exercise.category}
+                {isMobility ? 'mobility' : isPt ? 'PT' : exercise.category}
               </span>
               <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-[var(--bg-surface)] text-[var(--text-secondary)]">
                 {guide.patternLabel}

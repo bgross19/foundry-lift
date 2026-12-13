@@ -4,6 +4,7 @@ import {
   normalizeGymProfileEquipmentMap,
   normalizeSplitId,
 } from '../data/splits';
+import { normalizePhysicalTherapyConfig } from '../engine/physicalTherapy';
 import type { GarminStatus, IntervalsStatus, PlannedWorkout } from '../types/running';
 import type {
   ExerciseDef,
@@ -80,6 +81,10 @@ export function loadSettings(): UserSettings {
       ? stored.runnerFeaturesEnabled
       : activeSplit === 'runner' || stored.trainingModifier === 'pre_long_run';
   const gymProfileEquipment = normalizeGymProfileEquipmentMap(stored.gymProfileEquipment);
+  const physicalTherapy =
+    'physicalTherapy' in stored
+      ? normalizePhysicalTherapyConfig(stored.physicalTherapy)
+      : undefined;
   return {
     ...DEFAULT_SETTINGS,
     ...stored,
@@ -87,6 +92,7 @@ export function loadSettings(): UserSettings {
     runnerFeaturesEnabled,
     equipment: normalizeEquipmentMap(stored.equipment, DEFAULT_SETTINGS.equipment),
     ...(gymProfileEquipment ? { gymProfileEquipment } : {}),
+    ...(physicalTherapy !== undefined ? { physicalTherapy } : {}),
   };
 }
 

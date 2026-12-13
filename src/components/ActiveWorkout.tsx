@@ -1050,6 +1050,7 @@ export function ActiveWorkout({
           const firstWorkingWeight = workingSets[0]?.weight ?? settings.barbellWeight;
           const isBodyweightPlus = def.loadType === 'bodyweight_plus';
           const isMobilityEx = def.movementPattern === 'mobility';
+          const isPtEx = def.movementPattern === 'physical_therapy';
           const poseMedia = getExercisePoseMedia(
             def.id,
             settings.showExerciseImages ?? true
@@ -1230,6 +1231,8 @@ export function ActiveWorkout({
                         className={`text-[10px] font-semibold uppercase px-2 py-0.5 rounded ${
                           isMobilityEx
                             ? 'bg-[var(--emerald-soft)] text-[var(--emerald)]'
+                            : isPtEx
+                            ? 'bg-[var(--blue-soft)] text-[var(--blue)]'
                             : def.category === 'compound'
                             ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
                             : 'bg-[var(--bg-surface)] text-[var(--text-secondary)]'
@@ -1237,6 +1240,10 @@ export function ActiveWorkout({
                       >
                         {isMobilityEx
                           ? `mobility · ${exRow.targetRepMin}–${exRow.targetRepMax}s · ${formatRest(
+                              exRow.restSec
+                            )}`
+                          : isPtEx
+                          ? `PT · ${exRow.targetRepMin}${isTimed ? 's hold' : ' reps'} · ${formatRest(
                               exRow.restSec
                             )}`
                           : `${def.category} · ${exRow.targetRepMin}–${exRow.targetRepMax} reps · ${formatRest(

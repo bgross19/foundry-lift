@@ -1304,13 +1304,22 @@ export function PlanView({
                           {badge.label}
                         </span>
                       ) : (
-                        <span className="px-2 py-0.5 rounded-full bg-[var(--emerald-soft)] text-[var(--emerald)] font-bold text-[10px] uppercase">
-                          {pw.sport}
+                        <span
+                          className={`px-2 py-0.5 rounded-full font-bold text-[10px] uppercase ${
+                            pw.sport === 'physical_therapy'
+                              ? 'bg-[var(--blue-soft)] text-[var(--blue)]'
+                              : 'bg-[var(--emerald-soft)] text-[var(--emerald)]'
+                          }`}
+                        >
+                          {pw.sport === 'physical_therapy' ? 'PT' : pw.sport}
                         </span>
                       )}
                       {pw.strengthSnapshot?.exercises?.length ? (
                         <span className="px-2 py-0.5 rounded-full bg-[var(--bg-surface)] text-[var(--text-secondary)] font-semibold text-[10px]">
-                          {pw.strengthSnapshot.exercises.length} lifts
+                          {pw.strengthSnapshot.exercises.length}{' '}
+                          {pw.sport === 'mobility' || pw.sport === 'physical_therapy'
+                            ? 'drills'
+                            : 'lifts'}
                         </span>
                       ) : null}
                       {pw.reminderEnabled && (
