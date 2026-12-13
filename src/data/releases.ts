@@ -20,6 +20,16 @@ export const RELEASES: ReleaseNote[] = [
     ],
   },
   {
+    version: '2.37.0',
+    date: '2026-12-13',
+    title: 'Programmed Physical Therapy (PT) Mode, Rehab Library & Illustrations',
+    highlights: [
+      'Added an opt-in Programmed Physical Therapy (PT) workout setting in Settings → Training: configure your program name, focus region preset (Knee, Hip & Glute, Ankle & Foot, Shoulder, Low Back & Core, Neck, or Custom), weekly frequency (1×–Daily), duration (1–24 weeks), prescribed sets/reps, and clinician notes.',
+      'When enabled, a dedicated PT workout button appears right next to Mobility on Train with live weekly/program adherence tracking and recurring PT scheduling pre-filled to your prescribed frequency and duration.',
+      'Added a 14-exercise Physical Therapy library (clamshells, monster walks, straight leg raises, TKEs, eccentric step-downs, wall sit holds, heel drops, 4-way banded ankle drills, shoulder ER, wall slides, prone Y-T-Ws, bird-dogs, bridge marches, and cervical chin tucks) with alternating male/female pose illustrations.',
+    ],
+  },
+  {
     version: '2.36.0',
     date: '2026-12-12',
     title: 'Gift Accounts, Advanced Big-3 Starting Weights & Recurring Deload Schedules',

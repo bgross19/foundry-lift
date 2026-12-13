@@ -159,6 +159,7 @@ export function StartingWeightEstimatorForm({
           ex.loadType !== 'bodyweight_plus' &&
           ex.loadType !== 'band' &&
           ex.movementPattern !== 'mobility' &&
+          ex.movementPattern !== 'physical_therapy' &&
           ex.id !== 'bb_bench_press' &&
           ex.id !== 'bb_back_squat' &&
           ex.id !== 'bb_conventional_dl'
