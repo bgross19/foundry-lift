@@ -4,18 +4,26 @@ import type {
   CoachAthleteLink,
   CoachAthleteLinkStatus,
   CoachProfile,
+  CompletedExerciseDetail,
+  CompletedSetDetail,
+  LinkAccessScope,
   PlanTemplate,
   PlanTemplateItem,
+  PractitionerLinkType,
+  PractitionerRole,
   TrainingGroup,
 } from '../types/coach';
 import type {
   PlannedWorkout,
+  PlannedWorkoutSource,
   PlannedWorkoutSport,
   PlannedWorkoutStatus,
   RunCategory,
   RunPriority,
   RunWorkoutNode,
 } from '../types/running';
+import type { EffortRating, Workout } from '../types/workout';
+import { sanitizePainScore, sanitizeSessionRpe } from './effortRating';
 import { getSupabaseClient } from './supabase';
 
 function requireClient() {
@@ -32,6 +40,13 @@ function mapPlannedRow(row: Record<string, unknown>): PlannedWorkout {
     title: String(row.title ?? ''),
     notes: String(row.notes ?? ''),
     status: row.status as PlannedWorkoutStatus,
+    source:
+      row.source === 'tempohq' ||
+      row.source === 'plan' ||
+      row.source === 'coach' ||
+      row.source === 'manual'
+        ? (row.source as PlannedWorkoutSource)
+        : undefined,
     runCategory: (row.run_category as RunCategory | null) ?? undefined,
     priority: (row.priority as RunPriority | null) ?? undefined,
     estimatedDistanceMeters:
@@ -40,6 +55,10 @@ function mapPlannedRow(row: Record<string, unknown>): PlannedWorkout {
       row.estimated_duration_sec != null ? Number(row.estimated_duration_sec) : null,
     steps: Array.isArray(row.steps) ? (row.steps as RunWorkoutNode[]) : [],
     strengthDayKey: (row.strength_day_key as string | null) ?? undefined,
+    strengthSnapshot:
+      row.workout_snapshot && typeof row.workout_snapshot === 'object'
+        ? (row.workout_snapshot as Workout)
+        : null,
     completedWorkoutId: (row.completed_workout_id as string | null) ?? null,
     completedStravaActivityId:
       row.completed_strava_activity_id != null
@@ -68,6 +87,10 @@ export async function fetchCoachProfile(userId: string): Promise<CoachProfile | 
     displayName: data.display_name,
     organization: data.organization ?? '',
     bio: data.bio ?? '',
+    practitionerRole: (data.practitioner_role as PractitionerRole | undefined) ?? 'coach',
+    credentials: data.credentials ?? '',
+    clinicName: data.clinic_name ?? '',
+    contactEmail: data.contact_email ?? '',
     updatedAt: data.updated_at,
   };
 }
@@ -77,28 +100,44 @@ export async function upsertCoachProfile(
 ): Promise<CoachProfile> {
   const sb = requireClient();
   const now = new Date().toISOString();
-  const { data, error } = await sb
-    .from('coach_profiles')
-    .upsert({
-      user_id: profile.userId,
-      display_name: profile.displayName.trim() || 'Coach',
-      organization: profile.organization.trim(),
-      bio: profile.bio.trim(),
-      updated_at: now,
-    })
-    .select()
-    .single();
-  if (error) throw error;
+  const baseRow = {
+    user_id: profile.userId,
+    display_name: profile.displayName.trim() || 'Coach',
+    organization: profile.organization.trim(),
+    bio: profile.bio.trim(),
+    updated_at: now,
+  };
+  const extendedRow = {
+    ...baseRow,
+    ...(profile.practitionerRole ? { practitioner_role: profile.practitionerRole } : {}),
+    ...(profile.credentials !== undefined ? { credentials: profile.credentials.trim() } : {}),
+    ...(profile.clinicName !== undefined ? { clinic_name: profile.clinicName.trim() } : {}),
+    ...(profile.contactEmail !== undefined ? { contact_email: profile.contactEmail.trim() } : {}),
+  };
+
+  let res = await sb.from('coach_profiles').upsert(extendedRow).select().single();
+  if (res.error && (res.error.code === '42703' || res.error.code === 'PGRST204')) {
+    res = await sb.from('coach_profiles').upsert(baseRow).select().single();
+  }
+  if (res.error) throw res.error;
+  const data = res.data;
   return {
     userId: data.user_id,
     displayName: data.display_name,
     organization: data.organization ?? '',
     bio: data.bio ?? '',
+    practitionerRole: (data.practitioner_role as PractitionerRole | undefined) ?? 'coach',
+    credentials: data.credentials ?? '',
+    clinicName: data.clinic_name ?? '',
+    contactEmail: data.contact_email ?? '',
     updatedAt: data.updated_at,
   };
 }
 
-export async function fetchCoachLinks(userId: string): Promise<{
+export async function fetchCoachLinks(
+  userId: string,
+  linkTypeFilter?: PractitionerLinkType
+): Promise<{
   asCoach: CoachAthleteLink[];
   asAthlete: CoachAthleteLink[];
 }> {
@@ -111,24 +150,36 @@ export async function fetchCoachLinks(userId: string): Promise<{
     .order('created_at', { ascending: false });
   if (error) throw error;
 
-  const rows = data ?? [];
+  const rows = (data ?? []).filter((r) => {
+    if (!linkTypeFilter) return true;
+    const rowType: PractitionerLinkType = r.link_type === 'pt' ? 'pt' : 'coach';
+    return rowType === linkTypeFilter;
+  });
   const athleteSideCoachIds = Array.from(
     new Set(rows.filter((r) => r.athlete_id === userId).map((r) => r.coach_id as string))
   );
 
   const coachProfileMap = new Map<
     string,
-    Pick<CoachProfile, 'displayName' | 'organization'>
+    Pick<CoachProfile, 'displayName' | 'organization' | 'credentials' | 'clinicName'>
   >();
   if (athleteSideCoachIds.length > 0) {
-    const { data: profiles } = await sb
+    let profilesRes = await sb
       .from('coach_profiles')
-      .select('user_id, display_name, organization')
+      .select('user_id, display_name, organization, credentials, clinic_name')
       .in('user_id', athleteSideCoachIds);
-    for (const p of profiles ?? []) {
+    if (profilesRes.error && (profilesRes.error.code === '42703' || profilesRes.error.code === 'PGRST204')) {
+      profilesRes = (await sb
+        .from('coach_profiles')
+        .select('user_id, display_name, organization')
+        .in('user_id', athleteSideCoachIds)) as typeof profilesRes;
+    }
+    for (const p of profilesRes.data ?? []) {
       coachProfileMap.set(p.user_id, {
         displayName: p.display_name,
         organization: p.organization ?? '',
+        credentials: (p as { credentials?: string }).credentials ?? '',
+        clinicName: (p as { clinic_name?: string }).clinic_name ?? '',
       });
     }
   }
@@ -142,6 +193,10 @@ export async function fetchCoachLinks(userId: string): Promise<{
     athleteName: r.athlete_name ?? '',
     athleteEmail: r.athlete_email ?? '',
     status: r.status as CoachAthleteLinkStatus,
+    linkType: (r.link_type === 'pt' ? 'pt' : 'coach') as PractitionerLinkType,
+    accessScope: (r.access_scope === 'pt_patient_free'
+      ? 'pt_patient_free'
+      : 'standard') as LinkAccessScope,
     createdAt: r.created_at,
     acceptedAt: r.accepted_at ?? null,
     updatedAt: r.updated_at,
@@ -168,6 +223,8 @@ export async function createAthleteInvite(
         invite_code: code,
         invite_label: inviteLabel.trim(),
         status: 'pending',
+        link_type: 'coach',
+        access_scope: 'standard',
       })
       .select()
       .single();
@@ -182,6 +239,8 @@ export async function createAthleteInvite(
         athleteName: '',
         athleteEmail: '',
         status: data.status as CoachAthleteLinkStatus,
+        linkType: (data.link_type === 'pt' ? 'pt' : 'coach') as PractitionerLinkType,
+        accessScope: 'standard',
         createdAt: data.created_at,
         acceptedAt: null,
         updatedAt: data.updated_at,
@@ -392,7 +451,7 @@ export async function fetchRosterAthleteData(
   }
 
   const sb = requireClient();
-  const [plannedRes, workoutsRes, settingsRes] = await Promise.all([
+  const [plannedRes, workoutsPrimaryRes, settingsRes] = await Promise.all([
     sb
       .from('planned_workouts')
       .select('*')
@@ -402,7 +461,9 @@ export async function fetchRosterAthleteData(
       .order('scheduled_date', { ascending: true }),
     sb
       .from('workouts')
-      .select('id, user_id, title, day_key, split_id, completed_at, duration_sec, total_volume')
+      .select(
+        'id, user_id, title, day_key, split_id, completed_at, duration_sec, total_volume, notes, session_rpe, pain_score'
+      )
       .in('user_id', athleteIds)
       .not('completed_at', 'is', null)
       .gte('completed_at', `${fromDate}T00:00:00Z`)
@@ -413,9 +474,68 @@ export async function fetchRosterAthleteData(
       .in('user_id', athleteIds),
   ]);
 
+  let workoutsData = workoutsPrimaryRes.data as Array<Record<string, unknown>> | null;
+  let workoutsError = workoutsPrimaryRes.error;
+  if (workoutsError && (workoutsError.code === '42703' || workoutsError.code === 'PGRST204')) {
+    const fallbackRes = await sb
+      .from('workouts')
+      .select('id, user_id, title, day_key, split_id, completed_at, duration_sec, total_volume, notes')
+      .in('user_id', athleteIds)
+      .not('completed_at', 'is', null)
+      .gte('completed_at', `${fromDate}T00:00:00Z`)
+      .order('completed_at', { ascending: false });
+    workoutsData = fallbackRes.data as Array<Record<string, unknown>> | null;
+    workoutsError = fallbackRes.error;
+  }
+
   if (plannedRes.error) throw plannedRes.error;
-  if (workoutsRes.error) throw workoutsRes.error;
+  if (workoutsError) throw workoutsError;
   if (settingsRes.error) throw settingsRes.error;
+
+  const workoutIds = (workoutsData ?? []).map((w) => String(w.id));
+  const exercisesByWorkout = new Map<string, CompletedExerciseDetail[]>();
+  if (workoutIds.length > 0) {
+    const [exRes, setsRes] = await Promise.all([
+      sb
+        .from('workout_exercises')
+        .select('id, workout_id, exercise_id, order_index, effort_rating')
+        .in('workout_id', workoutIds)
+        .order('order_index', { ascending: true }),
+      sb
+        .from('workout_sets')
+        .select('workout_exercise_id, set_index, is_warmup, weight, reps, completed, is_pr')
+        .in('workout_id', workoutIds)
+        .order('set_index', { ascending: true }),
+    ]);
+
+    if (!exRes.error && !setsRes.error) {
+      const setsByEx = new Map<string, CompletedSetDetail[]>();
+      for (const s of setsRes.data ?? []) {
+        const list = setsByEx.get(s.workout_exercise_id) ?? [];
+        list.push({
+          setIndex: Number(s.set_index),
+          isWarmup: Boolean(s.is_warmup),
+          weight: Number(s.weight ?? 0),
+          reps: Number(s.reps ?? 0),
+          completed: Boolean(s.completed),
+          isPr: Boolean(s.is_pr),
+        });
+        setsByEx.set(s.workout_exercise_id, list);
+      }
+
+      for (const ex of exRes.data ?? []) {
+        const list = exercisesByWorkout.get(ex.workout_id) ?? [];
+        list.push({
+          id: ex.id,
+          exerciseId: ex.exercise_id,
+          orderIndex: Number(ex.order_index),
+          effortRating: (ex.effort_rating as EffortRating | null) ?? null,
+          sets: setsByEx.get(ex.id) ?? [],
+        });
+        exercisesByWorkout.set(ex.workout_id, list);
+      }
+    }
+  }
 
   for (const s of settingsRes.data ?? []) {
     const entry = result[s.user_id];
@@ -431,17 +551,23 @@ export async function fetchRosterAthleteData(
     result[uid].plannedWorkouts.push(mapPlannedRow(pw as Record<string, unknown>));
   }
 
-  for (const w of workoutsRes.data ?? []) {
-    const uid = w.user_id as string;
-    if (!result[uid] || !w.completed_at) continue;
+  for (const w of workoutsData ?? []) {
+    const uid = String(w.user_id);
+    const completedAt = w.completed_at ? String(w.completed_at) : null;
+    if (!result[uid] || !completedAt) continue;
+    const wId = String(w.id);
     result[uid].completedLifts.push({
-      id: w.id,
-      title: w.title,
-      dayKey: w.day_key,
-      splitId: w.split_id,
-      completedAt: w.completed_at,
+      id: wId,
+      title: String(w.title ?? ''),
+      dayKey: String(w.day_key ?? ''),
+      splitId: String(w.split_id ?? ''),
+      completedAt,
       durationSec: Number(w.duration_sec ?? 0),
       totalVolume: Number(w.total_volume ?? 0),
+      sessionRpe: sanitizeSessionRpe(w.session_rpe),
+      painScore: sanitizePainScore(w.pain_score),
+      notes: String(w.notes ?? ''),
+      exercises: exercisesByWorkout.get(wId) ?? [],
     });
   }
 
@@ -453,7 +579,7 @@ export async function prescribeWorkoutsToAthletes(
 ): Promise<void> {
   if (rows.length === 0) return;
   const sb = requireClient();
-  const payload = rows.map((pw) => ({
+  const basePayload = rows.map((pw) => ({
     id: pw.id,
     user_id: pw.userId,
     scheduled_date: pw.scheduledDate,
@@ -477,8 +603,21 @@ export async function prescribeWorkoutsToAthletes(
     updated_at: pw.updatedAt,
   }));
 
-  const { error } = await sb.from('planned_workouts').upsert(payload);
-  if (error) throw error;
+  const fullPayload = rows.map((pw, idx) => ({
+    ...basePayload[idx],
+    source: pw.source ?? 'coach',
+    workout_snapshot: pw.strengthSnapshot ?? null,
+  }));
+
+  const { error } = await sb.from('planned_workouts').upsert(fullPayload);
+  if (error) {
+    if (error.code === '42703' || error.code === 'PGRST204') {
+      const { error: fallbackErr } = await sb.from('planned_workouts').upsert(basePayload);
+      if (fallbackErr) throw fallbackErr;
+      return;
+    }
+    throw error;
+  }
 }
 
 export async function deletePrescribedWorkout(

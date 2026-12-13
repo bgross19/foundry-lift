@@ -3,6 +3,7 @@ import { EXERCISE_MAP } from '../../data/exercises';
 import type { AthleteRosterSummary } from '../../types/coach';
 import {
   buildWorkoutSnapshotFromPrescription,
+  expandCoachExerciseDates,
   summarizeAthleteExerciseProgress,
 } from '../coachPrescription';
 
@@ -109,5 +110,29 @@ describe('coachPrescription engine', () => {
     expect(summary.avgSessionRpe).toBe(7.5);
     expect(summary.sessions[0].workingSets).toHaveLength(1);
     expect(summary.sessions[1].workingSets).toHaveLength(2);
+  });
+
+  it('expands coach exercise schedules across selected weekdays and weeks cleanly', () => {
+    expect(
+      expandCoachExerciseDates({
+        startDate: '2026-12-14', // Mon
+        repeatWeekly: false,
+        weekdays: [1, 3, 5],
+        weeks: 4,
+      })
+    ).toEqual(['2026-12-14']);
+
+    const repeated = expandCoachExerciseDates({
+      startDate: '2026-12-14', // Mon
+      repeatWeekly: true,
+      weekdays: [1, 4], // Mon, Thu
+      weeks: 2,
+    });
+    expect(repeated).toEqual([
+      '2026-12-14',
+      '2026-12-17',
+      '2026-12-21',
+      '2026-12-24',
+    ]);
   });
 });

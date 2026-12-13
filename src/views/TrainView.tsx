@@ -1473,9 +1473,15 @@ export function TrainView({
               {scheduledStrengthToday && (
                 <div className="rounded-2xl border border-[var(--accent)]/40 bg-[var(--accent-soft)]/50 p-3.5 flex items-center justify-between gap-3 text-xs">
                   <div className="min-w-0">
-                    <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-[var(--accent)]">
+                    <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-[var(--accent)]">
                       <Calendar className="h-3 w-3" />
                       Scheduled for Today
+                      {(scheduledStrengthToday.coachId ||
+                        scheduledStrengthToday.source === 'coach') && (
+                        <span className="px-1.5 py-0.5 rounded-full bg-[var(--accent)] text-white text-[9px] font-extrabold">
+                          Assigned by Coach
+                        </span>
+                      )}
                       {scheduledStrengthToday.reminderEnabled && (
                         <span className="inline-flex items-center gap-0.5 ml-1">
                           <Bell className="h-3 w-3" />
@@ -1486,6 +1492,11 @@ export function TrainView({
                     <div className="font-bold text-sm text-[var(--text-primary)] truncate mt-0.5">
                       {scheduledStrengthToday.title}
                     </div>
+                    {(scheduledStrengthToday.coachComment || scheduledStrengthToday.notes) && (
+                      <div className="text-[11px] text-[var(--text-secondary)] truncate">
+                        {scheduledStrengthToday.coachComment || scheduledStrengthToday.notes}
+                      </div>
+                    )}
                   </div>
                   <div className="flex items-center gap-1.5 shrink-0">
                     <button
@@ -2000,9 +2011,15 @@ export function TrainView({
       {scheduledStrengthToday && (
           <div className="rounded-2xl border border-[var(--accent)]/40 bg-[var(--accent-soft)]/50 p-3.5 flex flex-wrap items-center justify-between gap-2.5 text-xs">
             <div className="min-w-0">
-              <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-[var(--accent)]">
+              <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-[var(--accent)]">
                 <Calendar className="h-3 w-3" />
                 Scheduled for Today
+                {(scheduledStrengthToday.coachId ||
+                  scheduledStrengthToday.source === 'coach') && (
+                  <span className="px-1.5 py-0.5 rounded-full bg-[var(--accent)] text-white text-[9px] font-extrabold">
+                    Assigned by Coach
+                  </span>
+                )}
                 {scheduledStrengthToday.reminderEnabled && (
                   <span className="inline-flex items-center gap-0.5 ml-1">
                     <Bell className="h-3 w-3" />
@@ -2013,9 +2030,9 @@ export function TrainView({
               <div className="font-bold text-sm text-[var(--text-primary)] truncate mt-0.5">
                 {scheduledStrengthToday.title}
               </div>
-              {scheduledStrengthToday.notes && (
+              {(scheduledStrengthToday.coachComment || scheduledStrengthToday.notes) && (
                 <div className="text-[11px] text-[var(--text-secondary)] truncate">
-                  {scheduledStrengthToday.notes}
+                  {scheduledStrengthToday.coachComment || scheduledStrengthToday.notes}
                 </div>
               )}
             </div>
