@@ -127,25 +127,41 @@ describe('exercise pose illustrations', () => {
     }
   });
 
-  it('resolves looping motion URLs only for opted-in or forceAnimated exercises', () => {
-    // Non-animated exercises return null by default to avoid 404 requests
+  it('resolves looping motion URLs for the 14 opted-in PT exercises while leaving non-animated lifts static', () => {
+    // Non-animated strength exercises remain null by default to avoid 404 requests
     expect(getExerciseMotionMedia('bb_back_squat', true)).toBeNull();
-    expect(getExerciseMotionMedia('pt_clamshell', false, { forceAnimated: true })).toBeNull();
+    expect(getExerciseMotionMedia('pt_clamshell', false)).toBeNull();
     expect(
       getExerciseMotionMedia('unknown_exercise', true, { forceAnimated: true })
     ).toBeNull();
 
-    const defaultForced = getExerciseMotionMedia('pt_clamshell', true, {
-      forceAnimated: true,
-    });
-    expect(defaultForced).not.toBeNull();
-    expect(defaultForced?.mp4Src).toContain('media/exercises/pt_clamshell.mp4');
-    expect(defaultForced?.posterSrc).toContain('exercises/pt_clamshell.jpg');
+    const ptPilotIds = [
+      'pt_clamshell',
+      'pt_monster_walk',
+      'pt_straight_leg_raise',
+      'pt_terminal_knee_extension',
+      'pt_step_down',
+      'pt_wall_sit_iso',
+      'pt_eccentric_heel_drop',
+      'pt_ankle_band_4way',
+      'pt_shoulder_ext_rotation',
+      'pt_scapular_wall_slide',
+      'pt_prone_ytw',
+      'pt_bird_dog',
+      'pt_glute_bridge_march',
+      'pt_chin_tuck',
+    ];
+    for (const id of ptPilotIds) {
+      const motion = getExerciseMotionMedia(id, true);
+      expect(motion).not.toBeNull();
+      expect(motion?.mp4Src).toContain(`media/exercises/${id}.mp4`);
+      expect(motion?.posterSrc).toContain(`exercises/${id}.jpg`);
+    }
 
-    const customBase = getExerciseMotionMedia('pt_clamshell', true, {
+    const customBase = getExerciseMotionMedia('bb_back_squat', true, {
       forceAnimated: true,
       baseUrl: 'https://cdn.foundrylift.com/exercises/',
     });
-    expect(customBase?.mp4Src).toBe('https://cdn.foundrylift.com/exercises/pt_clamshell.mp4');
+    expect(customBase?.mp4Src).toBe('https://cdn.foundrylift.com/exercises/bb_back_squat.mp4');
   });
 });

@@ -5,7 +5,22 @@ export const EXERCISE_MOTION_CACHE_NAME = 'foundry-exercise-motion-v1';
  * Explicit opt-in set of exercise IDs whose looping `.mp4` clips have been
  * uploaded to R2 (`foundry-exercise-media`), preventing 404 requests for static lifts.
  */
-export const ANIMATED_EXERCISE_IDS: ReadonlySet<string> = new Set<string>([]);
+export const ANIMATED_EXERCISE_IDS: ReadonlySet<string> = new Set<string>([
+  'pt_clamshell',
+  'pt_monster_walk',
+  'pt_straight_leg_raise',
+  'pt_terminal_knee_extension',
+  'pt_step_down',
+  'pt_wall_sit_iso',
+  'pt_eccentric_heel_drop',
+  'pt_ankle_band_4way',
+  'pt_shoulder_ext_rotation',
+  'pt_scapular_wall_slide',
+  'pt_prone_ytw',
+  'pt_bird_dog',
+  'pt_glute_bridge_march',
+  'pt_chin_tuck',
+]);
 
 export interface ExercisePoseMedia {
   id: string;

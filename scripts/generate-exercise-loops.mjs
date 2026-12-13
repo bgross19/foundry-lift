@@ -52,7 +52,7 @@ function parseArgs(argv) {
     duration: '3s',
     resolution: '720p',
     bucket: 'foundry-exercise-media',
-    outDir: path.join(REPO_ROOT, 'dist', 'exercise-motion'),
+    outDir: path.join(REPO_ROOT, '.motion-cache'),
   };
 
   for (let i = 0; i < argv.length; i += 1) {
@@ -113,12 +113,45 @@ function loadPoseCatalog() {
   return entries;
 }
 
+const MOTION_CUES_BY_ID = {
+  pt_clamshell:
+    'Keep both heels and feet pressed firmly together on the mat throughout the entire movement; only the top knee hinges smoothly upward against the mini band and lowers cleanly back down—never lift the top foot or roll the hips backward.',
+  pt_monster_walk:
+    'Hold a steady athletic quarter-squat with knees aligned over toes and take controlled lateral steps side to side against mini-band tension without letting the knees cave inward or the torso bob.',
+  pt_straight_leg_raise:
+    'Keep the working knee completely straight with quad contracted and lift the leg smoothly to opposite-knee height, then lower slowly toward the mat without lifting the lower back.',
+  pt_terminal_knee_extension:
+    'Stand tall with the foot flat on the floor and press the back of the knee straight against the resistance band behind the knee, squeezing the quad briefly before bending smoothly back to the start.',
+  pt_step_down:
+    'Stand atop the step with stance knee tracking straight over the second toe, slowly hinge the hips back for a controlled 3-second lowering until the free heel lightly grazes the floor, then press smoothly back up.',
+  pt_wall_sit_iso:
+    'Maintain a smooth, rock-steady isometric hold against the wall with visible subtle breathing and calm posture—zero knee wobble and spine planted flat.',
+  pt_eccentric_heel_drop:
+    'On the step edge, smoothly lower the heel below step height in a slow 3-second eccentric stretch while keeping the knee straight, then rise smoothly back to neutral height.',
+  pt_ankle_band_4way:
+    'Keeping the shin still, smoothly dorsiflex, invert, and evert the ankle cleanly against the anchored resistance band before returning slowly to the resting angle.',
+  pt_shoulder_ext_rotation:
+    'Keep the upper arm and elbow pinned firmly at 90 degrees against the ribs and towel roll; smoothly rotate only the forearm outward against band tension and control smoothly back in without shrugging.',
+  pt_scapular_wall_slide:
+    'Keep forearms and backs of wrists flush against the wall with lower ribs tucked down; glide both arms smoothly upward into a comfortable Y reach and pull elbows slowly down without arching the low back.',
+  pt_prone_ytw:
+    'Keep the forehead hovering calmly off the mat and thumbs pointing skyward; raise both straight arms smoothly into a controlled Y scapular squeeze without shrugging the shoulders toward the ears, then lower smoothly.',
+  pt_bird_dog:
+    'Keep the lumbar spine flat and pelvis completely level with no hip tilt; smoothly extend opposite arm forward and opposite leg straight backward to body height, pause briefly, and return smoothly to all fours.',
+  pt_glute_bridge_march:
+    'Hold full glute-bridge hip height evenly with pelvis completely level—no hip drop or lumbar hyperextension—and alternate lifting one bent knee smoothly up and back down to the mat.',
+  pt_chin_tuck:
+    'Seated tall with relaxed shoulders, glide the chin straight horizontally backward (without tilting the head up or down) to stack ears over shoulders, pause briefly, and release smoothly.',
+};
+
 function buildMotionPrompt(entry) {
+  const movementCue = MOTION_CUES_BY_ID[entry.id] ?? entry.caption;
   return [
     'Use the first image as the starting frame and the second image as the final frame for a seamless loop.',
     'Single unbroken continuous shot, zero camera movement, no scene cuts, no dialogue, no extra sound effects, no text overlays, no watermarks.',
+    'Keep any static directional arrow markings unobtrusive and never warp, stretch, or detach them across the frame.',
     `Maintain the exact flat minimalist fitness-illustration style, #F4F6FA light neutral background, and consistent ${entry.figure} athletic figure.`,
-    `Demonstrate 1 slow, anatomically accurate repetition: ${entry.caption}`,
+    `Demonstrate 1 slow, anatomically accurate repetition: ${movementCue}`,
   ].join(' ');
 }
 
@@ -323,6 +356,7 @@ function uploadToR2(bucket, objectKey, filePath) {
       'object',
       'put',
       `${bucket}/${objectKey}`,
+      '--remote',
       '--file',
       filePath,
       '--content-type',
@@ -378,7 +412,10 @@ async function main() {
   }
 
   const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) {
+  const needsGeneration = selected.some(
+    (entry) => !(opts.skipExisting && fs.existsSync(path.join(opts.outDir, `${entry.id}.mp4`)))
+  );
+  if (needsGeneration && !apiKey) {
     throw new Error('GEMINI_API_KEY is required when not running with --dry-run.');
   }
 
