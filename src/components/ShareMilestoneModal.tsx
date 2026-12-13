@@ -10,6 +10,7 @@ import {
   type MilestoneCardData,
   type MilestoneCardTheme,
 } from '../lib/shareCard';
+import { useBackHandler } from '../lib/useBackHandler';
 
 interface Props {
   data: MilestoneCardData;
@@ -28,6 +29,7 @@ export function ShareMilestoneModal({
   onCycleComparison,
   onClose,
 }: Props) {
+  useBackHandler(onClose);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [theme, setTheme] = useState<MilestoneCardTheme>('dark');
   const [busyAction, setBusyAction] = useState<'share' | 'download' | null>(null);

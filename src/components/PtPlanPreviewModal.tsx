@@ -16,6 +16,7 @@ import {
   claimPtPlanByToken,
   fetchPublicPtPlanPreview,
 } from '../lib/ptWorkspaceClient';
+import { useBackHandler } from '../lib/useBackHandler';
 import type { PtPrescriptionPreview } from '../types/ptWorkspace';
 import type { ExerciseDef } from '../types/workout';
 
@@ -40,6 +41,7 @@ export function PtPlanPreviewModal({
   onClaimSuccess,
   onClose,
 }: Props) {
+  useBackHandler(onClose);
   const [loading, setLoading] = useState(true);
   const [claiming, setClaiming] = useState(false);
   const [error, setError] = useState<string | null>(null);

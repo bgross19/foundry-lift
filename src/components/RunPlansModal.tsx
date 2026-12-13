@@ -26,6 +26,7 @@ import {
   shiftActiveRunPlanDates,
 } from '../engine/runPlans';
 import { KM_PER_MILE, RACE_DISTANCE_LABELS } from '../engine/runningZones';
+import { useBackHandler } from '../lib/useBackHandler';
 import type {
   ActiveRunPlanState,
   FoundryRunPlanV1,
@@ -77,6 +78,7 @@ export function RunPlansModal({
   onApplyBatch,
   onClose,
 }: Props) {
+  useBackHandler(onClose);
   const todayStr = toLocalDateString();
   const [tab, setTab] = useState<ModalTab>(
     initialTab ?? (activePlan ? 'active' : 'browse')

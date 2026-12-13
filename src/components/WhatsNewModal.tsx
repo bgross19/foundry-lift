@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react';
 import { Check, ChevronDown, ChevronUp, Sparkles, X } from 'lucide-react';
 import { LATEST_RELEASE, RELEASES } from '../data/releases';
+import { useBackHandler } from '../lib/useBackHandler';
 
 interface Props {
   onClose: () => void;
 }
 
 export function WhatsNewModal({ onClose }: Props) {
+  useBackHandler(onClose);
   const [showEarlier, setShowEarlier] = useState(false);
   const earlierReleases = RELEASES.slice(1);
 

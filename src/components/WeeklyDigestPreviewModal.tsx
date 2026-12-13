@@ -6,6 +6,7 @@ import {
   renderWeeklyDigestHtml,
 } from '../engine/weeklyDigest';
 import { sendTestWeeklyDigestEmail } from '../lib/digestClient';
+import { useBackHandler } from '../lib/useBackHandler';
 import type { PlannedWorkout } from '../types/running';
 import type {
   ExerciseDef,
@@ -36,6 +37,7 @@ export function WeeklyDigestPreviewModal({
   userEmail,
   onClose,
 }: Props) {
+  useBackHandler(onClose);
   const [sending, setSending] = useState(false);
   const [statusMsg, setStatusMsg] = useState<{ ok: boolean; text: string } | null>(null);
 

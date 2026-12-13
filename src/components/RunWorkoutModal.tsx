@@ -14,6 +14,7 @@ import {
   secPerKmToDisplaySec,
 } from '../engine/runningZones';
 import { formatDuration } from '../lib/format';
+import { useBackHandler } from '../lib/useBackHandler';
 import type {
   PaceZoneId,
   PlannedWorkout,
@@ -456,6 +457,7 @@ export function RunWorkoutModal({
   onSave,
   onClose,
 }: Props) {
+  useBackHandler(onClose);
   const defaultTemplate = RUN_WORKOUT_TEMPLATES[0];
   const [title, setTitle] = useState(initialWorkout?.title ?? defaultTemplate.title);
   const [scheduledDate, setScheduledDate] = useState(

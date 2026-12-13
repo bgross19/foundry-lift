@@ -54,6 +54,12 @@ import { getActivePlanProgress } from './engine/runPlans';
 import { getEffectiveRunUnit } from './engine/runningZones';
 import { deleteCurrentAccount } from './lib/accountClient';
 import {
+  handleBackAction,
+  installBrowserBackListener,
+  notifyBackStateChanged,
+  setRootBackFallback,
+} from './lib/backNavigation';
+import {
   claimReferralCode,
   DEFAULT_STRIPE_BILLING_CONFIG,
   fetchStripeBillingConfig,
@@ -119,6 +125,7 @@ import {
   closeExternalAuthBrowser,
   isNativePlatform,
   openExternalAuthUrl,
+  registerNativeBackButtonHandler,
   registerNativeDeepLinkHandler,
 } from './lib/nativePlatform';
 import {
@@ -999,6 +1006,44 @@ export function App() {
       document.removeEventListener('visibilitychange', onVisibility);
     };
   }, [userId, runSync]);
+
+  const navBackRef = useRef({
+    tab,
+    isWorkoutFullscreen: Boolean(activeDraft) && isWorkoutFullscreen,
+  });
+  navBackRef.current.tab = tab;
+  navBackRef.current.isWorkoutFullscreen = Boolean(activeDraft) && isWorkoutFullscreen;
+
+  useEffect(() => {
+    const clearFallback = setRootBackFallback({
+      canGoBack: () =>
+        navBackRef.current.isWorkoutFullscreen || navBackRef.current.tab !== 'train',
+      onBack: () => {
+        if (navBackRef.current.isWorkoutFullscreen) {
+          navBackRef.current.isWorkoutFullscreen = false;
+          setIsWorkoutFullscreen(false);
+          return true;
+        }
+        if (navBackRef.current.tab !== 'train') {
+          navBackRef.current.tab = 'train';
+          setTab('train');
+          return true;
+        }
+        return false;
+      },
+    });
+    const clearBrowser = installBrowserBackListener();
+    const clearNative = registerNativeBackButtonHandler(handleBackAction);
+    return () => {
+      clearFallback();
+      clearBrowser();
+      clearNative();
+    };
+  }, []);
+
+  useEffect(() => {
+    notifyBackStateChanged();
+  }, [tab, isWorkoutFullscreen, activeDraft]);
 
   const commitSettings = (next: UserSettings) => {
     const stamped = { ...next, updatedAt: new Date().toISOString() };

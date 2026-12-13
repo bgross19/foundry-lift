@@ -28,6 +28,7 @@ import {
   type TempoHqAdjustmentEligibility,
 } from '../lib/billingClient';
 import type { EntitlementAccess, UserEntitlements } from '../lib/entitlements';
+import { useBackHandler } from '../lib/useBackHandler';
 import { ReferralCard } from './ReferralCard';
 
 interface Props {
@@ -53,6 +54,7 @@ export function BillingModal({
   onOpenAccountSettings,
   onClose,
 }: Props) {
+  useBackHandler(onClose);
   const [syncCycle, setSyncCycle] = useState<'annual' | 'monthly'>('annual');
   const [includeFreeSyncMonth, setIncludeFreeSyncMonth] = useState(false);
   const [busyProduct, setBusyProduct] = useState<string | null>(null);

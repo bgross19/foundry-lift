@@ -3,6 +3,7 @@ import { CheckCircle2, Cloud, Download, Lock, Sparkles, X } from 'lucide-react';
 import { COPYRIGHT_NOTICE } from '../data/legal';
 import { signInWithGoogle } from '../lib/googleAuth';
 import { getSupabaseClient } from '../lib/supabase';
+import { useBackHandler } from '../lib/useBackHandler';
 import { GoogleSignInButton } from './GoogleSignInButton';
 
 interface Props {
@@ -22,6 +23,7 @@ export function TrialLockModal({
   onAuthenticated,
   onClose,
 }: Props) {
+  useBackHandler(onClose, !locked && Boolean(onClose));
   const [authMode, setAuthMode] = useState<'signup' | 'signin' | 'reset'>('signup');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');

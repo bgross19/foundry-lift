@@ -66,6 +66,7 @@ import {
   SPLITS,
 } from '../data/splits';
 import { acceptCoachInvite, revokeCoachLink } from '../lib/coachClient';
+import { useBackHandler } from '../lib/useBackHandler';
 import { GoogleSignInButton } from '../components/GoogleSignInButton';
 import { clearCachedExerciseImages, getExercisePoseMedia } from '../lib/exerciseMedia';
 import {
@@ -367,6 +368,7 @@ export function SettingsView({
   const [stravaErr, setStravaErr] = useState<string | null>(null);
   const [editingCustomEx, setEditingCustomEx] = useState<ExerciseDef | null | 'new'>(null);
   const [showEstimator, setShowEstimator] = useState(false);
+  useBackHandler(() => setShowEstimator(false), showEstimator);
   const [confirmDeleteAcct, setConfirmDeleteAcct] = useState(false);
   const [deleteConfirmText, setDeleteConfirmText] = useState('');
   const [deleteBusy, setDeleteBusy] = useState(false);

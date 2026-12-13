@@ -9,6 +9,7 @@ import {
   X,
 } from 'lucide-react';
 import { generateQrMatrix } from '../lib/qrSvg';
+import { useBackHandler } from '../lib/useBackHandler';
 
 const PWA_APP_URL = 'https://app.foundrylift.com/';
 
@@ -23,6 +24,7 @@ export function InstallPhoneModal({
   onTriggerNativeInstall,
   onClose,
 }: Props) {
+  useBackHandler(onClose);
   const [copied, setCopied] = useState(false);
   const [installNotice, setInstallNotice] = useState<string | null>(null);
 

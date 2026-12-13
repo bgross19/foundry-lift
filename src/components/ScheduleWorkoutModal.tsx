@@ -17,6 +17,7 @@ import {
   requestNotificationPermission,
   scheduleWorkoutReminderNotification,
 } from '../lib/notifications';
+import { useBackHandler } from '../lib/useBackHandler';
 import type { PlannedWorkout } from '../types/running';
 import type {
   ExerciseDef,
@@ -92,6 +93,7 @@ export function ScheduleWorkoutModal({
   onScheduleBatch,
   onClose,
 }: Props) {
+  useBackHandler(onClose);
   const todayYmd = useMemo(() => toLocalDateString(new Date()), []);
   const tomorrowYmd = useMemo(() => addDaysYmd(todayYmd, 1), [todayYmd]);
   const quickDates = useMemo(

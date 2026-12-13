@@ -22,6 +22,7 @@ import {
 } from '../engine/physicalTherapy';
 import { getExercisePoseMedia } from '../lib/exerciseMedia';
 import { isTimedExercise } from '../lib/liftDetail';
+import { useBackHandler } from '../lib/useBackHandler';
 import type {
   PtPrescription,
   PtPrescriptionDraft,
@@ -60,6 +61,7 @@ export function PtPlanBuilderModal({
   onSaveAndEmail,
   onClose,
 }: Props) {
+  useBackHandler(onClose);
   const exerciseMap = useMemo(() => buildExerciseMap(customExercises), [customExercises]);
   const allExercises = useMemo(() => getAllExercises(customExercises), [customExercises]);
 
