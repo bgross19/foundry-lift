@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Award, CheckCircle2, Clock, Flame, Wind, X } from 'lucide-react';
 import {
   getSessionRpeMeta,
+  sanitizePainScore,
   sanitizeSessionRpe,
   SESSION_RPE_VALUES,
 } from '../lib/effortRating';
@@ -19,12 +20,15 @@ interface Props {
   units: Units;
   initialNotes: string;
   initialSessionRpe?: number | null;
+  initialPainScore?: number | null;
   isMobilitySession?: boolean;
+  isPtSession?: boolean;
   soundEnabled: boolean;
   onConfirmSave: (
     notes: string,
     cooldownCompleted: boolean,
-    sessionRpe: number | null
+    sessionRpe: number | null,
+    painScore: number | null
   ) => void;
   onDiscardWorkout?: () => void;
   onCancel: () => void;
@@ -57,7 +61,9 @@ export function CooldownModal({
   units,
   initialNotes,
   initialSessionRpe = null,
+  initialPainScore = null,
   isMobilitySession = false,
+  isPtSession = false,
   soundEnabled,
   onConfirmSave,
   onDiscardWorkout,
@@ -66,6 +72,9 @@ export function CooldownModal({
   const [notes, setNotes] = useState(initialNotes);
   const [sessionRpe, setSessionRpe] = useState<number | null>(() =>
     sanitizeSessionRpe(initialSessionRpe)
+  );
+  const [painScore, setPainScore] = useState<number | null>(() =>
+    sanitizePainScore(initialPainScore)
   );
   const [step, setStep] = useState<'summary' | 'cooldown'>('summary');
   const [cooldownEndsAtMs, setCooldownEndsAtMs] = useState<number | null>(null);
@@ -244,6 +253,66 @@ export function CooldownModal({
               </div>
             </div>
 
+            {isPtSession && (
+              <div className="mb-4">
+                <div className="flex items-center justify-between gap-2 mb-2">
+                  <span className="text-xs font-medium text-[var(--text-secondary)]">
+                    Pain / Discomfort Check-In (0–10)
+                  </span>
+                  {painScore != null ? (
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[11px] font-bold tabular-nums ${
+                        painScore >= 6
+                          ? 'bg-red-500/20 text-red-400'
+                          : painScore >= 4
+                          ? 'bg-[var(--amber-soft)] text-[var(--amber)]'
+                          : painScore >= 1
+                          ? 'bg-[var(--blue-soft)] text-[var(--blue)]'
+                          : 'bg-[var(--emerald-soft)] text-[var(--emerald)]'
+                      }`}
+                    >
+                      Pain {painScore}/10
+                    </span>
+                  ) : (
+                    <span className="text-[11px] text-[var(--text-muted)]">Optional</span>
+                  )}
+                </div>
+                <div className="grid grid-cols-6 sm:grid-cols-11 gap-1">
+                  {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => {
+                    const active = painScore === n;
+                    const activeCls =
+                      n >= 7
+                        ? 'bg-red-500 text-white'
+                        : n >= 4
+                        ? 'bg-[var(--amber)] text-slate-950'
+                        : n >= 1
+                        ? 'bg-[var(--blue)] text-white'
+                        : 'bg-[var(--emerald)] text-white';
+                    return (
+                      <button
+                        key={n}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => setPainScore((prev) => (prev === n ? null : n))}
+                        className={`h-9 rounded-lg text-xs font-bold tabular-nums transition active:scale-95 ${
+                          active
+                            ? activeCls
+                            : 'bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                        }`}
+                      >
+                        {n}
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="flex items-center justify-between text-[10px] text-[var(--text-muted)] px-0.5 mt-1">
+                  <span>0 Pain-Free</span>
+                  <span>4–6 Moderate</span>
+                  <span>7–10 Notify PT</span>
+                </div>
+              </div>
+            )}
+
             <label className="block mb-4">
               <span className="text-xs font-medium text-[var(--text-secondary)] block mb-1.5">
                 Session Notes (optional)
@@ -266,7 +335,7 @@ export function CooldownModal({
                 3-Min Physiological Sigh Cooldown (Optional)
               </button>
               <button
-                onClick={() => onConfirmSave(notes, false, sessionRpe)}
+                onClick={() => onConfirmSave(notes, false, sessionRpe, painScore)}
                 className="w-full h-12 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white font-semibold text-sm active:scale-[0.99] transition"
               >
                 Save Workout
@@ -352,7 +421,12 @@ export function CooldownModal({
 
             <button
               onClick={() =>
-                onConfirmSave(notes, cooldownDone || remaining < COOLDOWN_TOTAL_SEC - 30, sessionRpe)
+                onConfirmSave(
+                  notes,
+                  cooldownDone || remaining < COOLDOWN_TOTAL_SEC - 30,
+                  sessionRpe,
+                  painScore
+                )
               }
               className="w-full h-12 rounded-xl bg-[var(--emerald)] text-white font-semibold text-sm active:scale-[0.99] transition"
             >

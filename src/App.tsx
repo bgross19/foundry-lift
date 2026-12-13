@@ -9,6 +9,7 @@ import {
   Dumbbell,
   Flag,
   Footprints,
+  HeartPulse,
   History,
   Moon,
   Play,
@@ -29,6 +30,7 @@ import {
 } from './components/OnboardingModal';
 import { PullToRefresh } from './components/PullToRefresh';
 import { TrialLockModal } from './components/TrialLockModal';
+import { PtPlanPreviewModal } from './components/PtPlanPreviewModal';
 import { WhatsNewModal } from './components/WhatsNewModal';
 import { buildExerciseMap } from './data/exercises';
 import { LATEST_RELEASE, shouldShowWhatsNew } from './data/releases';
@@ -44,6 +46,10 @@ import {
 } from './data/splits';
 import { buildRepeatWorkout } from './engine/generator';
 import { toLocalDateString } from './engine/hybridPlan';
+import {
+  buildPtScheduleFromPrescription,
+  prescriptionToPhysicalTherapyConfig,
+} from './engine/ptPrescription';
 import { getActivePlanProgress } from './engine/runPlans';
 import { getEffectiveRunUnit } from './engine/runningZones';
 import { deleteCurrentAccount } from './lib/accountClient';
@@ -77,11 +83,15 @@ import {
   capturePractitionerPreviewFromUrl,
   isCoachingFeaturesAvailable,
   isPractitionerPreviewEnabled,
+  isPtWorkspaceAvailable,
 } from './lib/featureFlags';
 import {
   captureCoachInviteFromUrl,
+  capturePtPlanTokenFromUrl,
   clearPendingCoachInviteCode,
+  clearPendingPtPlanToken,
   getPendingCoachInviteCode,
+  getPendingPtPlanToken,
 } from './lib/ptPlanLink';
 import {
   buildGarminRedirectUri,
@@ -216,6 +226,9 @@ const CoachView = lazy(() =>
 const HistoryView = lazy(() =>
   import('./views/HistoryView').then((m) => ({ default: m.HistoryView }))
 );
+const PtView = lazy(() =>
+  import('./views/PtView').then((m) => ({ default: m.PtView }))
+);
 const PlanView = lazy(() =>
   import('./views/PlanView').then((m) => ({ default: m.PlanView }))
 );
@@ -226,7 +239,7 @@ const SettingsView = lazy(() =>
   import('./views/SettingsView').then((m) => ({ default: m.SettingsView }))
 );
 
-type TabId = 'train' | 'plan' | 'history' | 'progress' | 'settings' | 'coach';
+type TabId = 'train' | 'plan' | 'history' | 'progress' | 'settings' | 'coach' | 'pt';
 
 const EMPTY_STRAVA_RUNS: StravaRunSummary[] = [];
 
@@ -254,6 +267,9 @@ export function App() {
     getPendingCoachInviteCode()
   );
   const [acceptingCoachInvite, setAcceptingCoachInvite] = useState(false);
+  const [activePtPlanToken, setActivePtPlanToken] = useState<string | null>(() =>
+    getPendingPtPlanToken()
+  );
   const [requestedTrainDayKey, setRequestedTrainDayKey] = useState<string | null>(null);
   const [requestedPlannedWorkoutId, setRequestedPlannedWorkoutId] = useState<string | null>(null);
   const [requestedOpenSchedule, setRequestedOpenSchedule] = useState(false);
@@ -464,6 +480,8 @@ export function App() {
     setPractitionerPreview(capturePractitionerPreviewFromUrl());
     const inviteCode = captureCoachInviteFromUrl();
     if (inviteCode) setPendingCoachInviteCode(inviteCode);
+    const ptToken = capturePtPlanTokenFromUrl();
+    if (ptToken) setActivePtPlanToken(ptToken);
   }, []);
 
   useEffect(() => {
@@ -762,9 +780,7 @@ export function App() {
           setCustomExercises(merged.customExercises);
           setPlannedWorkouts(merged.plannedWorkouts);
           refreshStravaData(uid, effectiveSettings.runnerFeaturesEnabled);
-          if (isCoachingFeaturesAvailable()) {
-            void loadAthleteCoachLinks(uid);
-          }
+          void loadAthleteCoachLinks(uid);
           if (effectiveSettings.runnerFeaturesEnabled) {
             void refreshIntervalsData(uid);
             void refreshGarminData(uid);
@@ -871,9 +887,14 @@ export function App() {
     nowMs: trialNowMs,
   });
 
+  const hasFreePtPatientLink = athleteCoachLinks.some(
+    (l) => l.accessScope === 'pt_patient_free' && l.status === 'active'
+  );
+
   const entitlementAccess = resolveEntitlementAccess({
     entitlements,
     trialStatus,
+    hasFreePtPatientLink,
   });
 
   const handleTriggerNativeInstall = async (): Promise<boolean> => {
@@ -1666,11 +1687,15 @@ export function App() {
     practitionerPreview || isCoachingFeaturesAvailable();
   const coachingEnabled =
     coachingFeatureAvailable && Boolean(settings.coachModeEnabled);
+  const ptFeatureAvailable = practitionerPreview || isPtWorkspaceAvailable();
+  const ptWorkspaceEnabled = ptFeatureAvailable && Boolean(settings.ptModeEnabled);
 
   const activeTab: TabId =
     !settings.runnerFeaturesEnabled && tab === 'plan'
       ? 'train'
       : !coachingEnabled && tab === 'coach'
+      ? 'train'
+      : !ptWorkspaceEnabled && tab === 'pt'
       ? 'train'
       : tab;
 
@@ -1709,6 +1734,7 @@ export function App() {
       ? [{ id: 'plan' as const, label: 'Run', icon: Footprints }]
       : []),
     ...(coachingEnabled ? [{ id: 'coach' as const, label: 'Coach', icon: Users }] : []),
+    ...(ptWorkspaceEnabled ? [{ id: 'pt' as const, label: 'PT', icon: HeartPulse }] : []),
     { id: 'history' as const, label: 'History', icon: History },
     { id: 'progress' as const, label: 'Progress', icon: Activity },
     { id: 'settings' as const, label: 'Settings', icon: SettingsIcon },
@@ -2237,6 +2263,15 @@ export function App() {
               />
             )}
 
+            {ptWorkspaceEnabled && activeTab === 'pt' && (
+              <PtView
+                userId={userId}
+                userEmail={userEmail}
+                customExercises={customExercises}
+                onGoToSettings={() => setTab('settings')}
+              />
+            )}
+
             {activeTab === 'history' && (
               <HistoryView
                 workouts={workouts}
@@ -2296,7 +2331,9 @@ export function App() {
                 onTriggerSync={() => userId && runSync(userId, true)}
                 onRefreshCoachLinks={() => loadAthleteCoachLinks(userId)}
                 coachingFeatureAvailable={coachingFeatureAvailable}
+                ptFeatureAvailable={ptFeatureAvailable}
                 onOpenCoachWorkspace={() => setTab('coach')}
+                onOpenPtWorkspace={() => setTab('pt')}
                 onSignOut={handleSignOut}
                 onDeleteAccount={handleDeleteAccount}
                 onConnectStrava={handleConnectStrava}
@@ -2417,6 +2454,60 @@ export function App() {
             </div>
           )}
         </div>
+      )}
+
+      {activePtPlanToken && !demoMode && (
+        <PtPlanPreviewModal
+          token={activePtPlanToken}
+          userId={userId}
+          userEmail={userEmail}
+          customExercises={customExercises}
+          onRequireSignIn={() => {
+            setShowOnboarding(false);
+            setShowTrialAuthModal(true);
+          }}
+          onClaimSuccess={async (claimed) => {
+            const ptConfig = prescriptionToPhysicalTherapyConfig(
+              claimed.prescription,
+              claimed.clinician
+            );
+            handleUpdateSettings({ physicalTherapy: ptConfig });
+
+            const exerciseMap = buildExerciseMap(customExercises);
+            const ptSchedule = buildPtScheduleFromPrescription({
+              prescription: {
+                clinicianId: claimed.prescription.clinicianId,
+                programName: claimed.prescription.programName,
+                sessionsPerWeek: claimed.prescription.sessionsPerWeek,
+                durationWeeks: claimed.prescription.durationWeeks,
+                weekdays: claimed.prescription.weekdays,
+                startDate: claimed.prescription.startDate,
+                clinicianNotes: claimed.prescription.clinicianNotes,
+                exercises: claimed.prescription.exercises,
+              },
+              exerciseMap,
+            });
+            if (ptSchedule.length > 0) {
+              handleBatchUpdatePlannedWorkouts(ptSchedule, []);
+            }
+
+            if (userId) {
+              await loadAthleteCoachLinks(userId);
+              await runSync(userId, false);
+            }
+            clearPendingPtPlanToken();
+            setActivePtPlanToken(null);
+            setRequestedTrainDayKey(PT_DAY_KEY);
+            setTab('train');
+            setStravaMessage(
+              `Imported "${claimed.prescription.programName}" (${ptSchedule.length} scheduled PT sessions)!`
+            );
+          }}
+          onClose={() => {
+            clearPendingPtPlanToken();
+            setActivePtPlanToken(null);
+          }}
+        />
       )}
 
       {showInstallPhoneModal && (

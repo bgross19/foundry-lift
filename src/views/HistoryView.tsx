@@ -683,6 +683,21 @@ export function HistoryView({
                           <div className="text-base font-bold mt-0.5">{w.title}</div>
                         </div>
                         <div className="flex items-center gap-1.5 shrink-0">
+                          {w.painScore != null && (
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-bold tabular-nums ${
+                                w.painScore >= 6
+                                  ? 'bg-red-500/20 text-red-400'
+                                  : w.painScore >= 4
+                                  ? 'bg-[var(--amber-soft)] text-[var(--amber)]'
+                                  : w.painScore >= 1
+                                  ? 'bg-[var(--blue-soft)] text-[var(--blue)]'
+                                  : 'bg-[var(--emerald-soft)] text-[var(--emerald)]'
+                              }`}
+                            >
+                              Pain {w.painScore}/10
+                            </span>
+                          )}
                           {(() => {
                             const rpeMeta = getSessionRpeMeta(w.sessionRpe);
                             if (!rpeMeta) return null;
@@ -947,6 +962,24 @@ export function HistoryView({
                           ? 'drills'
                           : 'exercises'}
                       </span>
+                      {previewWorkout.painScore != null && (
+                        <>
+                          <span>&middot;</span>
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                              previewWorkout.painScore >= 6
+                                ? 'bg-red-500/20 text-red-400'
+                                : previewWorkout.painScore >= 4
+                                ? 'bg-[var(--amber-soft)] text-[var(--amber)]'
+                                : previewWorkout.painScore >= 1
+                                ? 'bg-[var(--blue-soft)] text-[var(--blue)]'
+                                : 'bg-[var(--emerald-soft)] text-[var(--emerald)]'
+                            }`}
+                          >
+                            Pain {previewWorkout.painScore}/10
+                          </span>
+                        </>
+                      )}
                       {(() => {
                         const rpeMeta = getSessionRpeMeta(previewWorkout.sessionRpe);
                         if (!rpeMeta) return null;
