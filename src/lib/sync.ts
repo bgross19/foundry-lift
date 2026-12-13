@@ -98,6 +98,7 @@ export function extractExtendedSettings(s: UserSettings): Record<string, unknown
     gymProfileEquipment: s.gymProfileEquipment ?? {},
     weeklyDigest: s.weeklyDigest ?? null,
     physicalTherapy: s.physicalTherapy ?? null,
+    ptFullAppTrialStartedAt: s.ptFullAppTrialStartedAt ?? null,
   };
 }
 
@@ -131,6 +132,7 @@ export function mergeExtendedSettings(
   | 'gymProfileEquipment'
   | 'weeklyDigest'
   | 'physicalTherapy'
+  | 'ptFullAppTrialStartedAt'
 > {
   const ext =
     remoteJson && typeof remoteJson === 'object' && !Array.isArray(remoteJson)
@@ -237,6 +239,13 @@ export function mergeExtendedSettings(
       'physicalTherapy' in ext
         ? normalizePhysicalTherapyConfig(ext.physicalTherapy)
         : localSettings.physicalTherapy ?? null,
+    ptFullAppTrialStartedAt:
+      'ptFullAppTrialStartedAt' in ext
+        ? typeof ext.ptFullAppTrialStartedAt === 'string' &&
+          ext.ptFullAppTrialStartedAt.trim()
+          ? ext.ptFullAppTrialStartedAt
+          : null
+        : localSettings.ptFullAppTrialStartedAt ?? null,
   };
 }
 

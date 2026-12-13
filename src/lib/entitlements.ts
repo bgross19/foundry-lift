@@ -1,7 +1,9 @@
 import { MODEL_2_PRICING } from '../data/pricing';
+import type { PlannedWorkout } from '../types/running';
+import type { Workout } from '../types/workout';
 import { BILLING_ENFORCEMENT_ENABLED } from './featureFlags';
 import { getSupabaseClient } from './supabase';
-import type { TrialStatus } from './trial';
+import { TRIAL_DURATION_DAYS, TRIAL_DURATION_MS, type TrialStatus } from './trial';
 
 export type EntitlementSource = 'apple' | 'google' | 'stripe' | 'promo';
 export type SyncPassStatus = 'none' | 'active' | 'grace' | 'expired';
@@ -24,14 +26,75 @@ export interface UserEntitlements {
   cachedAt: string | null;
 }
 
+export type PtFullAppTrialMode = 'not_started' | 'active' | 'expired';
+
+export interface PtFullAppTrialStatus {
+  mode: PtFullAppTrialMode;
+  startedAt: string | null;
+  remainingMs: number;
+  remainingDaysCeil: number;
+  remainingHoursCeil: number;
+}
+
 export interface EntitlementAccess {
   canUseApp: boolean;
+  canUsePtWorkouts: boolean;
   canUseCloudSync: boolean;
   hasAppUnlock: boolean;
   hasActiveSyncPass: boolean;
   inOfflineGrace: boolean;
   billingEnforced: boolean;
   hasFreePtPatientAccess: boolean;
+  isPtOnlyMode: boolean;
+  canStartPtFullAppTrial: boolean;
+  ptFullAppTrial: PtFullAppTrialStatus;
+}
+
+export function computePtFullAppTrialStatus(
+  startedAt: string | null | undefined,
+  nowMs = Date.now()
+): PtFullAppTrialStatus {
+  const normalized = typeof startedAt === 'string' && startedAt.trim() ? startedAt : null;
+  const startMs = normalized ? new Date(normalized).getTime() : NaN;
+  if (!normalized || !Number.isFinite(startMs)) {
+    return {
+      mode: 'not_started',
+      startedAt: null,
+      remainingMs: TRIAL_DURATION_MS,
+      remainingDaysCeil: TRIAL_DURATION_DAYS,
+      remainingHoursCeil: TRIAL_DURATION_DAYS * 24,
+    };
+  }
+
+  const elapsedMs = Math.max(0, nowMs - startMs);
+  const remainingMs = Math.max(0, TRIAL_DURATION_MS - elapsedMs);
+  if (remainingMs <= 0) {
+    return {
+      mode: 'expired',
+      startedAt: normalized,
+      remainingMs: 0,
+      remainingDaysCeil: 0,
+      remainingHoursCeil: 0,
+    };
+  }
+
+  return {
+    mode: 'active',
+    startedAt: normalized,
+    remainingMs,
+    remainingDaysCeil: Math.max(1, Math.ceil(remainingMs / (24 * 60 * 60 * 1000))),
+    remainingHoursCeil: Math.max(1, Math.ceil(remainingMs / (60 * 60 * 1000))),
+  };
+}
+
+export function isPtOnlyWorkout(workout: Pick<Workout, 'dayKey'>): boolean {
+  return workout.dayKey === 'physical_therapy';
+}
+
+export function isPtOnlyPlannedWorkout(
+  item: Pick<PlannedWorkout, 'sport' | 'strengthDayKey'>
+): boolean {
+  return item.sport === 'physical_therapy' || item.strengthDayKey === 'physical_therapy';
 }
 
 export const SYNC_PASS_OFFLINE_GRACE_MS =
@@ -106,6 +169,7 @@ export function resolveEntitlementAccess(params: {
   trialStatus: TrialStatus;
   billingEnforced?: boolean;
   hasFreePtPatientLink?: boolean;
+  ptFullAppTrialStartedAt?: string | null;
   nowMs?: number;
 }): EntitlementAccess {
   const {
@@ -113,6 +177,7 @@ export function resolveEntitlementAccess(params: {
     trialStatus,
     billingEnforced = BILLING_ENFORCEMENT_ENABLED,
     hasFreePtPatientLink = false,
+    ptFullAppTrialStartedAt = null,
     nowMs = Date.now(),
   } = params;
 
@@ -142,16 +207,41 @@ export function resolveEntitlementAccess(params: {
   }
 
   const hasFreePtPatientAccess = Boolean(hasFreePtPatientLink);
+  const ptFullAppTrial = computePtFullAppTrialStatus(ptFullAppTrialStartedAt, nowMs);
+
+  // Scoped PT patient access: PT workouts & adherence sync stay free indefinitely,
+  // while Strength/Runs/Mobility use an on-demand 7-day trial or App Unlock.
+  if (hasFreePtPatientAccess && !hasAppUnlock && trialStatus.mode !== 'demo') {
+    const canUseApp = ptFullAppTrial.mode === 'active';
+    return {
+      canUseApp,
+      canUsePtWorkouts: true,
+      canUseCloudSync: true,
+      hasAppUnlock: false,
+      hasActiveSyncPass,
+      inOfflineGrace,
+      billingEnforced,
+      hasFreePtPatientAccess: true,
+      isPtOnlyMode: !canUseApp,
+      canStartPtFullAppTrial: ptFullAppTrial.mode === 'not_started',
+      ptFullAppTrial,
+    };
+  }
 
   if (!billingEnforced) {
+    const canUseApp = !trialStatus.isLocked;
     return {
-      canUseApp: !trialStatus.isLocked,
+      canUseApp,
+      canUsePtWorkouts: canUseApp || hasFreePtPatientAccess,
       canUseCloudSync: true,
       hasAppUnlock,
       hasActiveSyncPass,
       inOfflineGrace,
       billingEnforced: false,
       hasFreePtPatientAccess,
+      isPtOnlyMode: false,
+      canStartPtFullAppTrial: false,
+      ptFullAppTrial,
     };
   }
 
@@ -161,18 +251,22 @@ export function resolveEntitlementAccess(params: {
     trialStatus.mode === 'not_started' ||
     trialStatus.mode === 'active';
 
-  const canUseApp = inTrialOrLocal || hasAppUnlock || hasFreePtPatientAccess;
+  const canUseApp = inTrialOrLocal || hasAppUnlock;
   const canUseCloudSync =
     trialStatus.mode === 'active' || hasActiveSyncPass || hasFreePtPatientAccess;
 
   return {
     canUseApp,
+    canUsePtWorkouts: canUseApp || hasFreePtPatientAccess,
     canUseCloudSync,
     hasAppUnlock,
     hasActiveSyncPass,
     inOfflineGrace,
     billingEnforced: true,
     hasFreePtPatientAccess,
+    isPtOnlyMode: false,
+    canStartPtFullAppTrial: false,
+    ptFullAppTrial,
   };
 }
 

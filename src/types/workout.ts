@@ -218,6 +218,7 @@ export interface UserSettings {
   showExerciseImages?: boolean;
   weeklyDigest?: WeeklyDigestPreferences;
   physicalTherapy?: PhysicalTherapyConfig | null;
+  ptFullAppTrialStartedAt?: string | null;
   updatedAt: string;
 }
 
