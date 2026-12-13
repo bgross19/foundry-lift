@@ -8,6 +8,7 @@ import { handleRequest } from '../../../worker/index';
 import {
   BILLING_ENFORCEMENT_ENABLED,
   COACHING_FEATURES_ENABLED,
+  PT_WORKSPACE_ENABLED,
 } from '../featureFlags';
 
 describe('legal notices & Cloudflare hosting config', () => {
@@ -64,6 +65,7 @@ describe('legal notices & Cloudflare hosting config', () => {
     expect(landingHtml).not.toContain('Coach Workspace');
     expect(landingHtml).not.toContain('Coaches &amp; Clubs');
     expect(COACHING_FEATURES_ENABLED).toBe(false);
+    expect(PT_WORKSPACE_ENABLED).toBe(false);
     expect(BILLING_ENFORCEMENT_ENABLED).toBe(false);
 
     const termsHtml = fs.readFileSync(

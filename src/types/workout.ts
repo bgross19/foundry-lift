@@ -200,6 +200,7 @@ export interface UserSettings {
   lockScreenNotifications: boolean;
   runnerFeaturesEnabled: boolean;
   coachModeEnabled?: boolean;
+  ptModeEnabled?: boolean;
   runDistanceUnit?: RunDistanceUnit;
   runningPaceProfile?: RunningPaceProfile | null;
   activeRunPlan?: ActiveRunPlanState | null;
@@ -261,6 +262,7 @@ export interface Workout {
   notes: string;
   cooldownCompleted: boolean;
   sessionRpe?: number | null;
+  painScore?: number | null;
   stravaActivityId?: number | null;
   exercises: WorkoutExercise[];
   updatedAt: string;

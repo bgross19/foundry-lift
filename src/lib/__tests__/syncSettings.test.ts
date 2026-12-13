@@ -11,6 +11,7 @@ describe('extended settings cloud sync helpers', () => {
       lockScreenNotifications: true,
       runnerFeaturesEnabled: true,
       coachModeEnabled: true,
+      ptModeEnabled: true,
       runDistanceUnit: 'km',
       defaultLineupMode: 'repeat',
       isolationSetsPerLift: 3,
@@ -25,6 +26,7 @@ describe('extended settings cloud sync helpers', () => {
     expect(extracted).not.toHaveProperty('lockScreenNotifications');
     expect(extracted.runnerFeaturesEnabled).toBe(true);
     expect(extracted.coachModeEnabled).toBe(true);
+    expect(extracted.ptModeEnabled).toBe(true);
     expect(extracted.runDistanceUnit).toBe('km');
     expect(extracted.defaultLineupMode).toBe('repeat');
     expect(extracted.isolationSetsPerLift).toBe(3);
@@ -42,6 +44,7 @@ describe('extended settings cloud sync helpers', () => {
       ...DEFAULT_SETTINGS,
       runnerFeaturesEnabled: false,
       coachModeEnabled: true,
+      ptModeEnabled: true,
       defaultLineupMode: 'shuffle',
       weeklySessionGoal: 4,
     };
@@ -67,6 +70,7 @@ describe('extended settings cloud sync helpers', () => {
     expect(mergedFromRemote.weeklySessionGoal).toBe(6);
     expect(mergedFromRemote.showExerciseImages).toBe(false);
     expect(mergedFromRemote.coachModeEnabled).toBe(true);
+    expect(mergedFromRemote.ptModeEnabled).toBe(true);
     expect(mergedFromRemote.gymProfileEquipment?.home?.lat_pulldown).toBe(true);
     expect(mergedFromRemote.gymProfileEquipment?.home?.leg_press).toBe(false);
 

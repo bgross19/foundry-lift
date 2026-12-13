@@ -398,6 +398,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   lockScreenNotifications: false,
   runnerFeaturesEnabled: false,
   coachModeEnabled: false,
+  ptModeEnabled: false,
   lineupSwipeLeftAction: 'swap',
   lineupSwipeRightAction: 'remove',
   autoMinimizeCompletedLifts: true,

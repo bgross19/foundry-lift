@@ -105,6 +105,15 @@ export function sanitizeSessionRpe(value: unknown): number | null {
   return rounded;
 }
 
+export function sanitizePainScore(value: unknown): number | null {
+  if (value === null || value === undefined || value === '') return null;
+  const num = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(num)) return null;
+  const rounded = Math.round(num);
+  if (rounded < 0 || rounded > 10) return null;
+  return rounded;
+}
+
 export function getSessionRpeMeta(rpe: number | null | undefined): SessionRpeMeta | null {
   const valid = sanitizeSessionRpe(rpe);
   if (valid === null) return null;
