@@ -10,6 +10,16 @@ export interface ReleaseNote {
  */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '2.39.0',
+    date: '2026-12-13',
+    title: 'Pop-Out Hold Timer Dock, Mobility Feel Ratings & Session RPE Tracker',
+    highlights: [
+      'Added a floating bottom Hold Timer dock whenever a timed hold or stretch is running — matching the Rest Timer drawer with a live clock, progress bar, and an oversized Stop & Log Hold button.',
+      'Replaced strength RIR ratings during mobility workouts and drills with intuitive mobility feel feedback (Felt Loose, Good Stretch, Very Tight) while keeping 80/20 lifting effort metrics focused strictly on strength sets.',
+      'Added an Overall Session RPE (1–10) tracker to the Finish Workout summary modal, saved to cloud sync, Strava activity summaries, CSV exports, and History inspection/editing.',
+    ],
+  },
+  {
     version: '2.38.0',
     date: '2026-12-13',
     title: 'Shareable Milestone Cards, Day-5 Trial Recap Emails & Updated FoundryLift.com',

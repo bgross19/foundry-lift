@@ -1,5 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Award, CheckCircle2, Clock, Flame, Wind, X } from 'lucide-react';
+import {
+  getSessionRpeMeta,
+  sanitizeSessionRpe,
+  SESSION_RPE_VALUES,
+} from '../lib/effortRating';
 import { formatDuration, formatVolume } from '../lib/format';
 import { playSoftBreathCue } from '../lib/audio';
 import type { Units } from '../types/workout';
@@ -13,8 +18,14 @@ interface Props {
   prHighlights?: Array<{ exerciseName: string; summary: string }>;
   units: Units;
   initialNotes: string;
+  initialSessionRpe?: number | null;
+  isMobilitySession?: boolean;
   soundEnabled: boolean;
-  onConfirmSave: (notes: string, cooldownCompleted: boolean) => void;
+  onConfirmSave: (
+    notes: string,
+    cooldownCompleted: boolean,
+    sessionRpe: number | null
+  ) => void;
   onDiscardWorkout?: () => void;
   onCancel: () => void;
 }
@@ -45,12 +56,17 @@ export function CooldownModal({
   prHighlights = [],
   units,
   initialNotes,
+  initialSessionRpe = null,
+  isMobilitySession = false,
   soundEnabled,
   onConfirmSave,
   onDiscardWorkout,
   onCancel,
 }: Props) {
   const [notes, setNotes] = useState(initialNotes);
+  const [sessionRpe, setSessionRpe] = useState<number | null>(() =>
+    sanitizeSessionRpe(initialSessionRpe)
+  );
   const [step, setStep] = useState<'summary' | 'cooldown'>('summary');
   const [cooldownEndsAtMs, setCooldownEndsAtMs] = useState<number | null>(null);
   const [remaining, setRemaining] = useState(COOLDOWN_TOTAL_SEC);
@@ -106,6 +122,7 @@ export function CooldownModal({
   const breath = getBreathCue(elapsed);
   const durationMin = Math.round(durationSec / 60);
   const inOptimalWindow = durationMin >= 35 && durationMin <= 65;
+  const sessionRpeMeta = getSessionRpeMeta(sessionRpe);
 
   return (
     <div
@@ -182,6 +199,51 @@ export function CooldownModal({
               </div>
             )}
 
+            <div className="mb-4">
+              <div className="flex items-center justify-between gap-2 mb-2">
+                <span className="text-xs font-medium text-[var(--text-secondary)]">
+                  {isMobilitySession
+                    ? 'Overall Session Feel / RPE (1–10)'
+                    : 'Overall Session RPE (1–10)'}
+                </span>
+                {sessionRpeMeta ? (
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[11px] font-bold tabular-nums ${sessionRpeMeta.badgeClass}`}
+                  >
+                    RPE {sessionRpeMeta.value} · {sessionRpeMeta.label}
+                  </span>
+                ) : (
+                  <span className="text-[11px] text-[var(--text-muted)]">Optional</span>
+                )}
+              </div>
+              <div className="grid grid-cols-5 sm:grid-cols-10 gap-1.5">
+                {SESSION_RPE_VALUES.map((n) => {
+                  const active = sessionRpe === n;
+                  const meta = getSessionRpeMeta(n)!;
+                  return (
+                    <button
+                      key={n}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => setSessionRpe((prev) => (prev === n ? null : n))}
+                      className={`h-10 rounded-xl text-sm font-bold tabular-nums transition active:scale-95 ${
+                        active
+                          ? meta.activeClass
+                          : 'bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                      }`}
+                    >
+                      {n}
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="flex items-center justify-between text-[10px] text-[var(--text-muted)] px-0.5 mt-1.5">
+                <span>1–2 Very Light</span>
+                <span>5–6 Moderate</span>
+                <span>9–10 Max</span>
+              </div>
+            </div>
+
             <label className="block mb-4">
               <span className="text-xs font-medium text-[var(--text-secondary)] block mb-1.5">
                 Session Notes (optional)
@@ -204,7 +266,7 @@ export function CooldownModal({
                 3-Min Physiological Sigh Cooldown (Optional)
               </button>
               <button
-                onClick={() => onConfirmSave(notes, false)}
+                onClick={() => onConfirmSave(notes, false, sessionRpe)}
                 className="w-full h-12 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white font-semibold text-sm active:scale-[0.99] transition"
               >
                 Save Workout
@@ -289,7 +351,9 @@ export function CooldownModal({
             </div>
 
             <button
-              onClick={() => onConfirmSave(notes, cooldownDone || remaining < COOLDOWN_TOTAL_SEC - 30)}
+              onClick={() =>
+                onConfirmSave(notes, cooldownDone || remaining < COOLDOWN_TOTAL_SEC - 30, sessionRpe)
+              }
               className="w-full h-12 rounded-xl bg-[var(--emerald)] text-white font-semibold text-sm active:scale-[0.99] transition"
             >
               {cooldownDone ? 'Finish & Save Workout' : 'Done Breathing · Save Workout'}

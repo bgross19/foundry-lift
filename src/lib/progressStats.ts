@@ -1,3 +1,4 @@
+import { EXERCISE_MAP } from '../data/exercises';
 import type { RunDistanceUnit } from '../types/running';
 import type { ProgressStatId, StravaRunSummary, Units, Workout } from '../types/workout';
 
@@ -143,9 +144,14 @@ export function computeProgressMetrics(params: {
     }
 
     if (ts >= thirtyDaysAgo) {
+      const isMobilityWorkout = w.dayKey === 'mobility';
       for (const ex of w.exercises) {
-        if (ex.effortRating === 'hard') hard++;
-        else if (ex.effortRating === 'easy' || ex.effortRating === 'target') controlled++;
+        const isMobilityEx =
+          isMobilityWorkout || EXERCISE_MAP[ex.exerciseId]?.movementPattern === 'mobility';
+        if (!isMobilityEx) {
+          if (ex.effortRating === 'hard') hard++;
+          else if (ex.effortRating === 'easy' || ex.effortRating === 'target') controlled++;
+        }
         for (const s of ex.sets) {
           if (!s.isWarmup && s.completed && s.isPr) prs30d++;
         }
