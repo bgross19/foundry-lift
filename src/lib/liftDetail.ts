@@ -13,6 +13,7 @@ export const TIMED_EXERCISE_IDS = new Set([
   'weighted_plank',
   'trap_bar_farmers_carry',
   'suitcase_carry',
+  'pt_wall_sit_iso',
 ]);
 
 /**
@@ -40,6 +41,7 @@ export const MOVEMENT_PATTERN_LABELS: Record<MovementPattern, string> = {
   core: 'Core & Stability',
   neck: 'Neck',
   mobility: 'Mobility & Recovery',
+  physical_therapy: 'Physical Therapy & Rehab',
 };
 
 export interface LiftHowToGuide {
@@ -196,6 +198,15 @@ const PATTERN_TEMPLATES: Record<
       'Ease into the setup position slowly until you feel a mild-to-moderate, comfortable stretch without sharp pain.',
       'Hold or flow through end range while breathing slowly in through your nose and longer out through your mouth.',
       'Gently press into stability at the end range rather than forcing past your comfortable control.',
+    ],
+  },
+  physical_therapy: {
+    overview:
+      'Prescribed physical therapy rehabilitation drill focused on controlled joint alignment, tendon resilience, and pain-free activation.',
+    steps: [
+      'Set your starting alignment calmly and confirm the target joint feels supported before initiating tension.',
+      'Perform smooth, deliberate repetitions (or isometric holds) strictly within a comfortable, pain-free range of motion.',
+      'Pause briefly at end range without compensating or rushing, following your clinician’s tempo and breathing cues.',
     ],
   },
 };

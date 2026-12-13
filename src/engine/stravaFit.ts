@@ -229,7 +229,8 @@ export function encodeWorkoutToFitBytes(
   };
   encoder.onMesg(Profile.MesgNum.EVENT, stopEvent);
 
-  const isMobility = workout.dayKey === 'mobility';
+  const isMobility =
+    workout.dayKey === 'mobility' || workout.dayKey === 'physical_therapy';
   const fitSubSport = isMobility ? 'flexibilityTraining' : 'strengthTraining';
 
   const lapMesg: LapMesg = {

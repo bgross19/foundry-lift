@@ -43,7 +43,7 @@ export type RunWorkoutNode = RunLeafStep | RunRepeatBlock;
 
 export type RunCategory = 'easy' | 'workout' | 'tempo' | 'long_run' | 'race' | 'recovery';
 export type RunPriority = 'easy' | 'key' | 'long_run' | 'race';
-export type PlannedWorkoutSport = 'run' | 'strength' | 'mobility';
+export type PlannedWorkoutSport = 'run' | 'strength' | 'mobility' | 'physical_therapy';
 export type PlannedWorkoutStatus = 'planned' | 'completed' | 'skipped';
 export type PlannedWorkoutSource = 'manual' | 'plan' | 'coach' | 'tempohq';
 

@@ -228,7 +228,9 @@ export function ProgressView({
     () =>
       settings.runnerFeaturesEnabled
         ? plannedWorkouts
-        : plannedWorkouts.filter((p) => p.sport === 'mobility'),
+        : plannedWorkouts.filter(
+            (p) => p.sport === 'mobility' || p.sport === 'physical_therapy'
+          ),
     [plannedWorkouts, settings.runnerFeaturesEnabled]
   );
 

@@ -38,6 +38,7 @@ import {
   getGymProfileEquipment,
   GYM_PROFILE_PRESETS,
   MOBILITY_DAY_KEY,
+  PT_DAY_KEY,
   resetGymProfileToDefault,
   SPLITS,
 } from './data/splits';
@@ -198,6 +199,7 @@ import type {
   Workout,
 } from './types/workout';
 import { TrainView } from './views/TrainView';
+import type { DesktopSettingsSectionId } from './views/SettingsView';
 
 const CoachView = lazy(() =>
   import('./views/CoachView').then((m) => ({ default: m.CoachView }))
@@ -238,6 +240,9 @@ export function App() {
   const [athleteCoachLinks, setAthleteCoachLinks] = useState<CoachAthleteLink[]>([]);
   const [requestedTrainDayKey, setRequestedTrainDayKey] = useState<string | null>(null);
   const [requestedPlannedWorkoutId, setRequestedPlannedWorkoutId] = useState<string | null>(null);
+  const [requestedOpenSchedule, setRequestedOpenSchedule] = useState(false);
+  const [requestedSettingsSection, setRequestedSettingsSection] =
+    useState<DesktopSettingsSectionId | null>(null);
   const [dismissedReminderIds, setDismissedReminderIds] = useState<Set<string>>(() => new Set());
   const [reminderNowMs, setReminderNowMs] = useState<number>(() => Date.now());
   const [stravaStatus, setStravaStatus] = useState<StravaStatus>(() => loadStravaStatus());
@@ -1479,7 +1484,8 @@ export function App() {
         pw.sport !== 'run' &&
         pw.scheduledDate === todayStr &&
         (pw.strengthDayKey === finalWorkout.dayKey ||
-          (finalWorkout.dayKey === MOBILITY_DAY_KEY && pw.sport === 'mobility'))
+          (finalWorkout.dayKey === MOBILITY_DAY_KEY && pw.sport === 'mobility') ||
+          (finalWorkout.dayKey === PT_DAY_KEY && pw.sport === 'physical_therapy'))
     );
     if (matchingPlanned) {
       const updatedPlanned: PlannedWorkout = {
@@ -2075,8 +2081,14 @@ export function App() {
               isSignedIn={Boolean(userId)}
               requestedDayKey={requestedTrainDayKey}
               requestedPlannedWorkoutId={requestedPlannedWorkoutId}
+              requestedOpenSchedule={requestedOpenSchedule}
               onConsumeRequestedDay={() => setRequestedTrainDayKey(null)}
               onConsumeRequestedPlannedWorkout={() => setRequestedPlannedWorkoutId(null)}
+              onConsumeRequestedOpenSchedule={() => setRequestedOpenSchedule(false)}
+              onEditPtSettings={() => {
+                setRequestedSettingsSection('physical_therapy');
+                setTab('settings');
+              }}
               onSavePlannedWorkout={handleSavePlannedWorkout}
               onBatchSavePlannedWorkouts={(items) => handleBatchUpdatePlannedWorkouts(items, [])}
               onDeletePlannedWorkout={handleDeletePlannedWorkout}
@@ -2216,6 +2228,13 @@ export function App() {
                 onOpenInstallPhone={() => setShowInstallPhoneModal(true)}
                 onOpenBilling={() => setShowBillingModal(true)}
                 onApplyStartingWeights={handleApplyStartingWeights}
+                onOpenPtInTrain={(openSchedule = false) => {
+                  setRequestedTrainDayKey(PT_DAY_KEY);
+                  setRequestedOpenSchedule(openSchedule);
+                  setTab('train');
+                }}
+                requestedSection={requestedSettingsSection}
+                onConsumeRequestedSection={() => setRequestedSettingsSection(null)}
                 demoMode={demoMode}
                 onEnterDemoMode={enterDemoMode}
                 onExitDemoMode={exitDemoMode}

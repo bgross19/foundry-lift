@@ -1,11 +1,19 @@
 import { buildExerciseMap, getAllExercises } from '../data/exercises';
-import { MOBILITY_DAY_DEF, MOBILITY_DAY_KEY, MUSCLE_LABELS, SPLITS } from '../data/splits';
+import {
+  MOBILITY_DAY_DEF,
+  MOBILITY_DAY_KEY,
+  MUSCLE_LABELS,
+  PT_DAY_DEF,
+  PT_DAY_KEY,
+  SPLITS,
+} from '../data/splits';
 import type {
   EquipmentMap,
   ExerciseDef,
   ExercisePreference,
   MuscleFreshness,
   MuscleGroup,
+  PtExercisePrescription,
   SplitDayDef,
   SplitId,
   SplitSlot,
@@ -16,6 +24,7 @@ import type {
   WorkoutSet,
 } from '../types/workout';
 import { calculateMuscleFreshness, getLeastReadyMuscles } from './freshness';
+import { PT_REGION_PRESETS } from './physicalTherapy';
 import { generateWarmupSets, suggestExerciseTargets } from './progression';
 
 const LOWER_MUSCLES: MuscleGroup[] = ['quads', 'hamstrings', 'glutes', 'calves'];
@@ -417,6 +426,97 @@ export function generateWorkout(params: {
     };
   }
 
+  if (dayKey === PT_DAY_KEY) {
+    const ptCfg = settings.physicalTherapy;
+    const prescriptions =
+      ptCfg && ptCfg.exercises.length > 0
+        ? ptCfg.exercises
+        : PT_REGION_PRESETS[ptCfg?.focusRegion ?? 'knee'].defaultExercises;
+    const resolvedItems = prescriptions
+      .map((item) => ({ item, def: exerciseMap[item.exerciseId] }))
+      .filter(
+        (pair): pair is { item: (typeof prescriptions)[number]; def: ExerciseDef } =>
+          Boolean(pair.def) && !preferences[pair.def.id]?.excluded
+      );
+
+    const fallbackItems =
+      resolvedItems.length > 0
+        ? resolvedItems
+        : allExercises
+            .filter(
+              (ex) =>
+                ex.movementPattern === 'physical_therapy' &&
+                !preferences[ex.id]?.excluded
+            )
+            .slice(0, 5)
+            .map((def): { item: PtExercisePrescription; def: ExerciseDef } => ({
+              item: {
+                exerciseId: def.id,
+                sets: 3,
+                reps: def.id === 'pt_wall_sit_iso' ? 30 : 12,
+                restSec: 30,
+              },
+              def,
+            }));
+
+    const now = new Date().toISOString();
+    const workoutExercises: WorkoutExercise[] = fallbackItems.map(({ item, def }, idx) => {
+      const setCount = Math.max(1, Math.min(6, Math.round(item.sets || 3)));
+      const targetVal = Math.max(1, Math.min(180, Math.round(item.reps || 12)));
+      const restSec = Math.max(10, Math.min(180, Math.round(item.restSec ?? 30)));
+      const isHold =
+        def.id === 'pt_wall_sit_iso' ||
+        /\b(hold|wall sit|plank)\b/i.test(def.name);
+      const prescriptionLabel = isHold
+        ? `Prescribed PT · ${setCount}×${targetVal}s hold`
+        : `Prescribed PT · ${setCount}×${targetVal} reps`;
+      const note = item.note?.trim()
+        ? `${item.note.trim()} · ${setCount}×${targetVal}${isHold ? 's' : ''}`
+        : prescriptionLabel;
+
+      return {
+        id: createId(),
+        exerciseId: def.id,
+        orderIndex: idx,
+        supersetGroup: null,
+        targetRepMin: targetVal,
+        targetRepMax: targetVal,
+        restSec,
+        effortRating: null,
+        progressionNote: note,
+        progressionBadge: 'hold',
+        updatedAt: now,
+        sets: Array.from({ length: setCount }, (_, setIdx) => ({
+          id: createId(),
+          setIndex: setIdx,
+          isWarmup: false,
+          weight: 0,
+          reps: targetVal,
+          completed: false,
+          isPr: false,
+          completedAt: null,
+          updatedAt: now,
+        })),
+      };
+    });
+
+    return {
+      id: createId(),
+      splitId,
+      dayKey: PT_DAY_KEY,
+      title: ptCfg?.programName?.trim() || PT_DAY_DEF.label,
+      gymProfile: settings.activeGymProfile,
+      startedAt: now,
+      completedAt: null,
+      durationSec: 0,
+      totalVolume: 0,
+      notes: ptCfg?.notes?.trim() ?? '',
+      cooldownCompleted: false,
+      exercises: workoutExercises,
+      updatedAt: now,
+    };
+  }
+
   const split = SPLITS[splitId];
   const day: SplitDayDef =
     split.days.find((d) => d.key === dayKey) ?? split.days[0];
@@ -440,6 +540,7 @@ export function generateWorkout(params: {
   const available = allExercises.filter(
     (ex) =>
       ex.movementPattern !== 'mobility' &&
+      ex.movementPattern !== 'physical_therapy' &&
       isExerciseAvailable(ex, settings.equipment) &&
       !preferences[ex.id]?.excluded
   );
@@ -508,6 +609,7 @@ export function generateWorkout(params: {
         (item): item is { prev: WorkoutExercise; def: ExerciseDef } =>
           Boolean(item.def) &&
           item.def.movementPattern !== 'mobility' &&
+          item.def.movementPattern !== 'physical_therapy' &&
           isExerciseAvailable(item.def, settings.equipment) &&
           !preferences[item.def.id]?.excluded
       );
@@ -691,15 +793,25 @@ export function getSwapCandidates(
 
   const excluded = new Set(excludeIds);
   const isMobility = current.movementPattern === 'mobility';
+  const isPt = current.movementPattern === 'physical_therapy';
 
   return allExercises
     .filter((ex) => {
       if (ex.id === exerciseId || excluded.has(ex.id)) return false;
       if (preferences[ex.id]?.excluded) return false;
-      if (isMobility ? ex.movementPattern !== 'mobility' : ex.movementPattern === 'mobility') {
+      if (isMobility) {
+        if (ex.movementPattern !== 'mobility') return false;
+      } else if (isPt) {
+        if (ex.movementPattern !== 'physical_therapy') return false;
+      } else if (
+        ex.movementPattern === 'mobility' ||
+        ex.movementPattern === 'physical_therapy'
+      ) {
         return false;
       }
-      if (!includeUnavailable && !isExerciseAvailable(ex, settings.equipment)) return false;
+      if (!isPt && !includeUnavailable && !isExerciseAvailable(ex, settings.equipment)) {
+        return false;
+      }
       return true;
     })
     .sort((a, b) => {
