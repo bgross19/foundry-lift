@@ -127,4 +127,52 @@ describe('Strava integration engine', () => {
     expect(actual).toBe(expected);
     expect(actual.endsWith('Z')).toBe(false);
   });
+
+  it('includes overall session RPE and mobility feel labels in Strava descriptions', () => {
+    const mobilityWorkout: Workout = {
+      id: 'w-mob',
+      splitId: 'ppl',
+      dayKey: 'mobility',
+      title: 'Mobility Flow',
+      gymProfile: 'home',
+      startedAt: '2026-12-13T10:00:00.000Z',
+      completedAt: '2026-12-13T10:20:00.000Z',
+      durationSec: 1200,
+      totalVolume: 0,
+      notes: '',
+      cooldownCompleted: true,
+      sessionRpe: 4,
+      updatedAt: '2026-12-13T10:20:00.000Z',
+      exercises: [
+        {
+          id: 'e-mob-1',
+          exerciseId: 'world_greatest_stretch',
+          orderIndex: 0,
+          supersetGroup: null,
+          targetRepMin: 45,
+          targetRepMax: 60,
+          restSec: 30,
+          effortRating: 'hard',
+          updatedAt: '2026-12-13T10:10:00.000Z',
+          sets: [
+            {
+              id: 's-mob-1',
+              setIndex: 0,
+              isWarmup: false,
+              weight: 0,
+              reps: 45,
+              completed: true,
+              isPr: false,
+              completedAt: '2026-12-13T10:10:00.000Z',
+              updatedAt: '2026-12-13T10:10:00.000Z',
+            },
+          ],
+        },
+      ],
+    };
+
+    const formatted = formatWorkoutForStrava(mobilityWorkout, EXERCISE_MAP, 'lbs');
+    expect(formatted.description).toContain('RPE: 4/10');
+    expect(formatted.description).toContain('[Very Tight]');
+  });
 });

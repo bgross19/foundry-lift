@@ -1486,6 +1486,7 @@ export function App() {
         ...matchingPlanned,
         status: 'completed',
         completedWorkoutId: finalWorkout.id,
+        athleteRpe: finalWorkout.sessionRpe ?? matchingPlanned.athleteRpe ?? null,
         updatedAt: new Date().toISOString(),
       };
       const nextPlanned = plannedWorkouts.map((p) =>

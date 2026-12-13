@@ -27,6 +27,12 @@ import { formatGymProfileLabel } from '../data/splits';
 import { getDumbbellMode } from '../engine/progression';
 import { formatDistanceMeters, formatPace } from '../engine/runningZones';
 import {
+  getEffortRatingMeta,
+  getSessionRpeMeta,
+  isMobilityContext,
+  SESSION_RPE_VALUES,
+} from '../lib/effortRating';
+import {
   computeWorkoutVolume,
   downloadBinaryFile,
   formatDateShort,
@@ -656,6 +662,17 @@ export function HistoryView({
                           <div className="text-base font-bold mt-0.5">{w.title}</div>
                         </div>
                         <div className="flex items-center gap-1.5 shrink-0">
+                          {(() => {
+                            const rpeMeta = getSessionRpeMeta(w.sessionRpe);
+                            if (!rpeMeta) return null;
+                            return (
+                              <span
+                                className={`px-2 py-0.5 rounded-full text-[10px] font-bold tabular-nums ${rpeMeta.badgeClass}`}
+                              >
+                                RPE {rpeMeta.value}
+                              </span>
+                            );
+                          })()}
                           {isSelectedOnDesktop && (
                             <span className="hidden lg:inline-flex items-center px-2 py-0.5 rounded-full bg-[var(--accent)] text-white text-[10px] font-bold uppercase tracking-wide">
                               Selected
@@ -886,7 +903,7 @@ export function HistoryView({
                         : formatGymProfileLabel(previewWorkout.gymProfile)}
                     </div>
                     <h3 className="text-lg font-extrabold mt-0.5">{previewWorkout.title}</h3>
-                    <div className="flex items-center gap-3 text-xs text-[var(--text-secondary)] mt-1 tabular-nums">
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--text-secondary)] mt-1 tabular-nums">
                       <span>{formatDuration(previewWorkout.durationSec)}</span>
                       {previewItem.kind === 'lift' && (
                         <>
@@ -899,6 +916,20 @@ export function HistoryView({
                         {previewWorkout.exercises.length}{' '}
                         {previewItem.kind === 'mobility' ? 'drills' : 'exercises'}
                       </span>
+                      {(() => {
+                        const rpeMeta = getSessionRpeMeta(previewWorkout.sessionRpe);
+                        if (!rpeMeta) return null;
+                        return (
+                          <>
+                            <span>&middot;</span>
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${rpeMeta.badgeClass}`}
+                            >
+                              RPE {rpeMeta.value}/10 ({rpeMeta.label})
+                            </span>
+                          </>
+                        );
+                      })()}
                     </div>
                   </div>
                   <div className="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
@@ -939,11 +970,20 @@ export function HistoryView({
                       >
                         <div className="flex items-center justify-between gap-2">
                           <span className="font-bold text-xs">{def?.name ?? exRow.exerciseId}</span>
-                          {exRow.effortRating && (
-                            <span className="px-2 py-0.5 rounded-full bg-[var(--bg-card)] text-[10px] font-semibold text-[var(--text-secondary)] uppercase">
-                              {exRow.effortRating.replace('_', ' ')}
-                            </span>
-                          )}
+                          {(() => {
+                            const ratingMeta = getEffortRatingMeta(
+                              exRow.effortRating,
+                              isMobilityContext(def, previewWorkout.dayKey)
+                            );
+                            if (!ratingMeta) return null;
+                            return (
+                              <span
+                                className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${ratingMeta.badgeClass}`}
+                              >
+                                {ratingMeta.label}
+                              </span>
+                            );
+                          })()}
                         </div>
                         <div className="flex flex-wrap gap-1.5 text-[11px] tabular-nums">
                           {workingSets.map((s, sIdx) => (
@@ -1146,6 +1186,52 @@ export function HistoryView({
                 {fitDownloadStatus && (
                   <p className="text-xs text-[var(--emerald)] px-1">{fitDownloadStatus}</p>
                 )}
+              </div>
+
+              <div className="rounded-xl bg-[var(--bg-surface)] p-3">
+                <div className="flex items-center justify-between gap-2 mb-2">
+                  <span className="text-[11px] font-medium text-[var(--text-secondary)]">
+                    Overall Session RPE (1–10)
+                  </span>
+                  {(() => {
+                    const rpeMeta = getSessionRpeMeta(editing.sessionRpe);
+                    return rpeMeta ? (
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold tabular-nums ${rpeMeta.badgeClass}`}
+                      >
+                        RPE {rpeMeta.value} · {rpeMeta.label}
+                      </span>
+                    ) : (
+                      <span className="text-[10px] text-[var(--text-muted)]">Not set</span>
+                    );
+                  })()}
+                </div>
+                <div className="grid grid-cols-5 sm:grid-cols-10 gap-1">
+                  {SESSION_RPE_VALUES.map((n) => {
+                    const active = editing.sessionRpe === n;
+                    const meta = getSessionRpeMeta(n)!;
+                    return (
+                      <button
+                        key={n}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() =>
+                          setEditing({
+                            ...editing,
+                            sessionRpe: editing.sessionRpe === n ? null : n,
+                          })
+                        }
+                        className={`h-8 rounded-lg text-xs font-bold tabular-nums transition ${
+                          active
+                            ? meta.activeClass
+                            : 'bg-[var(--bg-card)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                        }`}
+                      >
+                        {n}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
               <div className="rounded-xl bg-[var(--bg-surface)] p-3">

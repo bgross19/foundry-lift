@@ -79,6 +79,7 @@ export function workoutsToCsv(
     'completed',
     'is_pr',
     'effort',
+    'session_rpe',
   ];
   const rows: string[] = [headers.join(',')];
 
@@ -106,6 +107,7 @@ export function workoutsToCsv(
             s.completed ? 'true' : 'false',
             s.isPr ? 'true' : 'false',
             ex.effortRating ?? '',
+            w.sessionRpe ?? '',
           ].join(',')
         );
       }

@@ -40,6 +40,7 @@ import type {
   WorkoutExercise,
   WorkoutSet,
 } from '../types/workout';
+import { sanitizeSessionRpe } from './effortRating';
 import {
   loadCustomExercises,
   loadPlannedWorkouts,
@@ -497,7 +498,7 @@ async function applyOpToCloud(userId: string, op: SyncOp): Promise<void> {
 
   if (op.type === 'upsert_workout') {
     const w = op.payload;
-    const { error: wErr } = await sb.from('workouts').upsert({
+    const baseWorkoutRow = {
       id: w.id,
       user_id: userId,
       split_id: w.splitId,
@@ -512,8 +513,19 @@ async function applyOpToCloud(userId: string, op: SyncOp): Promise<void> {
       cooldown_completed: w.cooldownCompleted,
       strava_activity_id: w.stravaActivityId ?? null,
       updated_at: w.updatedAt,
+    };
+    const { error: wErr } = await sb.from('workouts').upsert({
+      ...baseWorkoutRow,
+      session_rpe: sanitizeSessionRpe(w.sessionRpe),
     });
-    if (wErr) throw wErr;
+    if (wErr) {
+      if (wErr.code === '42703' || wErr.code === 'PGRST204') {
+        const { error: fallbackErr } = await sb.from('workouts').upsert(baseWorkoutRow);
+        if (fallbackErr) throw fallbackErr;
+      } else {
+        throw wErr;
+      }
+    }
 
     const { error: delSetsErr } = await sb
       .from('workout_sets')
@@ -826,6 +838,7 @@ export async function pullAndMergeCloud(userId: string): Promise<{
     totalVolume: Number(w.total_volume),
     notes: w.notes ?? '',
     cooldownCompleted: Boolean(w.cooldown_completed),
+    sessionRpe: sanitizeSessionRpe((w as { session_rpe?: unknown }).session_rpe),
     stravaActivityId: w.strava_activity_id != null ? Number(w.strava_activity_id) : null,
     exercises: (exByWorkout.get(w.id) ?? []).sort((a, b) => a.orderIndex - b.orderIndex),
     updatedAt: w.updated_at,

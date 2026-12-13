@@ -113,4 +113,59 @@ describe('progressStats helpers', () => {
       totalRated: 3,
     });
   });
+
+  it('excludes mobility workouts and mobility drills from 80/20 strength effort tracking', () => {
+    const nowMs = new Date('2026-12-04T18:00:00Z').getTime();
+    const strengthWorkout = makeCompletedWorkout('strength-1', 1, nowMs, 'target', false);
+    const mobilityWorkout: Workout = {
+      ...makeCompletedWorkout('mobility-1', 1, nowMs, 'hard', false),
+      dayKey: 'mobility',
+      title: 'Mobility Flow',
+      totalVolume: 0,
+      exercises: [
+        {
+          id: 'mob-ex-1',
+          exerciseId: 'world_greatest_stretch',
+          orderIndex: 0,
+          supersetGroup: null,
+          targetRepMin: 45,
+          targetRepMax: 60,
+          restSec: 30,
+          effortRating: 'hard',
+          sets: [
+            {
+              id: 'mob-s-1',
+              setIndex: 0,
+              isWarmup: false,
+              weight: 0,
+              reps: 45,
+              completed: true,
+              isPr: false,
+              completedAt: new Date(nowMs).toISOString(),
+              updatedAt: new Date(nowMs).toISOString(),
+            },
+          ],
+          updatedAt: new Date(nowMs).toISOString(),
+        },
+      ],
+    };
+
+    const summary = computeProgressMetrics({
+      workouts: [strengthWorkout, mobilityWorkout],
+      stravaRuns: [],
+      currentWeeklyStreak: 1,
+      units: 'lbs',
+      runUnit: 'mi',
+      weeklySessionGoal: 4,
+      nowMs,
+    });
+
+    expect(summary.sessions7d).toBe(2);
+    expect(summary.effort30d).toEqual({
+      pct: 100,
+      controlled: 1,
+      hard: 0,
+      totalRated: 1,
+    });
+  });
 });

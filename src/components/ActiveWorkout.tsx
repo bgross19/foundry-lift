@@ -44,6 +44,12 @@ import {
   triggerPrHaptic,
   triggerSetCheckHaptic,
 } from '../lib/audio';
+import {
+  getEffortPromptLabel,
+  getEffortRatingMeta,
+  getEffortRatingOptions,
+  isMobilityContext,
+} from '../lib/effortRating';
 import { computeWorkoutVolume, formatDuration, formatRest } from '../lib/format';
 import { isTimedExercise } from '../lib/liftDetail';
 import { getExercisePoseMedia } from '../lib/exerciseMedia';
@@ -579,6 +585,7 @@ export function ActiveWorkout({
     const now = Date.now();
     const holdStartAtMs = now + HOLD_COUNTDOWN_SEC * 1000;
     setNowMs(now);
+    setRestTimer(null);
     playCountdownTickCue(settings.soundEnabled);
     holdCueStateRef.current = {
       startedAtMs: holdStartAtMs,
@@ -591,6 +598,11 @@ export function ActiveWorkout({
       startedAtMs: holdStartAtMs,
       targetSec: Math.max(5, targetSec),
     });
+  };
+
+  const handleCancelHoldTimer = () => {
+    holdCueStateRef.current = null;
+    setHoldTimer(null);
   };
 
   const handleSkipHoldCountdown = () => {
@@ -862,8 +874,16 @@ export function ActiveWorkout({
     : null;
   const detailExDef = detailExRow ? exerciseMap[detailExRow.exerciseId] ?? null : null;
 
+  const activeHoldExRow = holdTimer
+    ? workout.exercises.find((e) => e.id === holdTimer.exRowId) ?? null
+    : null;
+  const activeHoldDef = activeHoldExRow ? exerciseMap[activeHoldExRow.exerciseId] : undefined;
+  const activeHoldSnapshot = holdTimer
+    ? computeHoldTimerSnapshot(holdTimer.startedAtMs, holdTimer.targetSec, nowMs)
+    : null;
+
   return (
-    <div className="min-h-screen pb-40">
+    <div className="min-h-screen pb-44">
       {/* Sticky Active Workout Header */}
       <header className="sticky top-0 z-30 border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)]/95 backdrop-blur-md safe-top">
         <div className="max-w-xl mx-auto px-4 py-2.5 flex items-center justify-between gap-2">
@@ -1070,14 +1090,10 @@ export function ActiveWorkout({
           const summary = isMinimized
             ? summarizeCompletedExercise(exRow, def, settings.units, isTimed)
             : null;
-          const effortLabel =
-            exRow.effortRating === 'easy'
-              ? 'Easy'
-              : exRow.effortRating === 'target'
-              ? '1–2 RIR'
-              : exRow.effortRating === 'hard'
-              ? 'Hard'
-              : null;
+          const isMobilityRating = isMobilityContext(def, workout.dayKey);
+          const ratingOptions = getEffortRatingOptions(isMobilityRating);
+          const ratingMeta = getEffortRatingMeta(exRow.effortRating, isMobilityRating);
+          const effortLabel = ratingMeta?.label ?? null;
 
           if (isMinimized && summary) {
             return (
@@ -1145,33 +1161,15 @@ export function ActiveWorkout({
                 {!exRow.effortRating && (
                   <div className="mt-2 pt-2 border-t border-[var(--border-subtle)]/60 flex items-center justify-between gap-2">
                     <span className="text-[10px] font-medium text-[var(--text-muted)]">
-                      Rate effort:
+                      {getEffortPromptLabel(isMobilityRating)}:
                     </span>
                     <div className="flex items-center gap-1">
-                      {(
-                        [
-                          {
-                            key: 'easy',
-                            label: 'Easy',
-                            cls: 'hover:bg-[var(--blue-soft)] hover:text-[var(--blue)]',
-                          },
-                          {
-                            key: 'target',
-                            label: '1–2 RIR',
-                            cls: 'hover:bg-[var(--emerald-soft)] hover:text-[var(--emerald)]',
-                          },
-                          {
-                            key: 'hard',
-                            label: 'Hard',
-                            cls: 'hover:bg-[var(--accent-soft)] hover:text-[var(--accent)]',
-                          },
-                        ] as const
-                      ).map((item) => (
+                      {ratingOptions.map((item) => (
                         <button
                           key={item.key}
                           type="button"
                           onClick={() => handleSetEffort(exRow.id, item.key)}
-                          className={`h-6 px-2 rounded-md bg-[var(--bg-surface)] text-[10px] font-semibold text-[var(--text-secondary)] transition ${item.cls}`}
+                          className={`h-6 px-2 rounded-md bg-[var(--bg-surface)] text-[10px] font-semibold text-[var(--text-secondary)] transition ${item.hoverClass}`}
                         >
                           {item.label}
                         </button>
@@ -1465,7 +1463,7 @@ export function ActiveWorkout({
                         <span className="font-bold">
                           {formatRest(holdElapsedSec)}{' '}
                           <span className="text-[var(--text-muted)] font-normal">
-                            / {holdTimer.targetSec}s target
+                            / {holdTimer.targetSec}s target · see timer below
                           </span>
                         </span>
                       )
@@ -1487,10 +1485,7 @@ export function ActiveWorkout({
                             Start Now
                           </button>
                           <button
-                            onClick={() => {
-                              holdCueStateRef.current = null;
-                              setHoldTimer(null);
-                            }}
+                            onClick={handleCancelHoldTimer}
                             className="h-7 px-2 rounded-lg bg-[var(--bg-surface)] text-[11px] text-[var(--text-secondary)]"
                           >
                             Cancel
@@ -1506,10 +1501,7 @@ export function ActiveWorkout({
                             Log {Math.max(1, holdElapsedSec)}s
                           </button>
                           <button
-                            onClick={() => {
-                              holdCueStateRef.current = null;
-                              setHoldTimer(null);
-                            }}
+                            onClick={handleCancelHoldTimer}
                             className="h-7 px-2 rounded-lg bg-[var(--bg-surface)] text-[11px] text-[var(--text-secondary)]"
                           >
                             Cancel
@@ -1771,14 +1763,10 @@ export function ActiveWorkout({
                 </div>
 
                 <div className="flex items-center gap-1">
-                  <span className="text-[10px] text-[var(--text-muted)] mr-1">Effort:</span>
-                  {(
-                    [
-                      { key: 'easy', label: 'Easy' },
-                      { key: 'target', label: '1–2 RIR' },
-                      { key: 'hard', label: 'Hard' },
-                    ] as const
-                  ).map((item) => {
+                  <span className="text-[10px] text-[var(--text-muted)] mr-1">
+                    {getEffortPromptLabel(isMobilityRating)}:
+                  </span>
+                  {ratingOptions.map((item) => {
                     const active = exRow.effortRating === item.key;
                     return (
                       <button
@@ -1786,11 +1774,7 @@ export function ActiveWorkout({
                         onClick={() => handleSetEffort(exRow.id, item.key)}
                         className={`h-7 px-2.5 rounded-lg text-[11px] font-semibold transition ${
                           active
-                            ? item.key === 'hard'
-                              ? 'bg-[var(--accent)] text-white'
-                              : item.key === 'target'
-                              ? 'bg-[var(--emerald)] text-white'
-                              : 'bg-[var(--blue)] text-white'
+                            ? item.activeClass
                             : 'bg-[var(--bg-surface)] text-[var(--text-secondary)]'
                         }`}
                       >
@@ -1855,8 +1839,167 @@ export function ActiveWorkout({
         </div>
       </main>
 
+      {/* Floating Timed Hold Timer Dock */}
+      {holdTimer && activeHoldSnapshot && (
+        <div
+          role="region"
+          aria-label="Active hold timer"
+          className={`fixed bottom-4 left-1/2 -translate-x-1/2 z-40 w-[calc(100%-2rem)] max-w-md rounded-2xl border bg-[var(--bg-card)]/95 backdrop-blur-md p-3.5 shadow-2xl ${
+            activeHoldSnapshot.phase === 'countdown'
+              ? 'border-[var(--amber)]/50'
+              : activeHoldSnapshot.phase === 'target_reached'
+              ? 'border-[var(--emerald)]/50'
+              : 'border-[var(--accent)]/50'
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2 mb-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <Timer
+                className={`h-4 w-4 shrink-0 ${
+                  activeHoldSnapshot.phase === 'countdown'
+                    ? 'text-[var(--amber)] animate-pulse'
+                    : activeHoldSnapshot.phase === 'target_reached'
+                    ? 'text-[var(--emerald)]'
+                    : 'text-[var(--accent)] animate-pulse'
+                }`}
+              />
+              <span className="text-xs font-semibold text-[var(--text-secondary)] truncate">
+                Hold · {activeHoldDef?.name ?? 'Timed Hold'}
+              </span>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <span
+                className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
+                  activeHoldSnapshot.phase === 'countdown'
+                    ? 'bg-[var(--amber-soft)] text-[var(--amber)]'
+                    : activeHoldSnapshot.phase === 'target_reached'
+                    ? 'bg-[var(--emerald-soft)] text-[var(--emerald)]'
+                    : 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                }`}
+              >
+                {activeHoldSnapshot.phase === 'countdown'
+                  ? 'Get Ready'
+                  : activeHoldSnapshot.phase === 'target_reached'
+                  ? 'Target Hit!'
+                  : `Target ${holdTimer.targetSec}s`}
+              </span>
+              <button
+                type="button"
+                onClick={onToggleSound}
+                className="h-7 w-7 rounded-lg bg-[var(--bg-surface)] flex items-center justify-center text-[var(--text-secondary)]"
+                aria-label="Toggle chime sound"
+              >
+                {settings.soundEnabled ? (
+                  <Volume2 className="h-3.5 w-3.5" />
+                ) : (
+                  <VolumeX className="h-3.5 w-3.5" />
+                )}
+              </button>
+            </div>
+          </div>
+
+          <div className="flex items-baseline justify-between gap-2 mb-3">
+            {activeHoldSnapshot.phase === 'countdown' ? (
+              <div className="text-3xl font-extrabold tabular-nums text-[var(--amber)]">
+                Get ready… {activeHoldSnapshot.countdownRemainingSec}
+              </div>
+            ) : (
+              <div
+                className={`text-3xl font-extrabold tabular-nums ${
+                  activeHoldSnapshot.phase === 'target_reached'
+                    ? 'text-[var(--emerald)]'
+                    : 'text-[var(--accent)]'
+                }`}
+              >
+                {formatRest(activeHoldSnapshot.elapsedSec)}
+              </div>
+            )}
+            <span className="text-xs font-semibold text-[var(--text-muted)] tabular-nums">
+              / {holdTimer.targetSec}s target
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {activeHoldSnapshot.phase === 'countdown' ? (
+              <>
+                <button
+                  type="button"
+                  onClick={handleSkipHoldCountdown}
+                  className="flex-1 h-12 rounded-xl bg-[var(--accent)] text-white text-sm font-bold flex items-center justify-center gap-1.5 shadow-lg active:scale-[0.98] transition"
+                >
+                  <Play className="h-4 w-4 fill-current" />
+                  Start Now
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCancelHoldTimer}
+                  className="h-12 px-4 rounded-xl bg-[var(--bg-surface)] text-xs font-semibold text-[var(--text-secondary)]"
+                >
+                  Cancel
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={handleStopAndLogHoldTimer}
+                  className={`flex-1 h-14 rounded-xl text-base font-extrabold text-white flex items-center justify-center gap-2 shadow-lg active:scale-[0.98] transition ${
+                    activeHoldSnapshot.phase === 'target_reached'
+                      ? 'bg-[var(--emerald)]'
+                      : 'bg-[var(--accent)]'
+                  }`}
+                >
+                  <Square className="h-4 w-4 fill-current" />
+                  Stop &amp; Log {Math.max(1, activeHoldSnapshot.elapsedSec)}s
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCancelHoldTimer}
+                  className="h-14 px-4 rounded-xl bg-[var(--bg-surface)] text-xs font-semibold text-[var(--text-secondary)]"
+                >
+                  Cancel
+                </button>
+              </>
+            )}
+          </div>
+
+          <div className="mt-2.5 h-1.5 rounded-full bg-[var(--bg-surface)] overflow-hidden">
+            <div
+              className={`h-full transition-all duration-150 ${
+                activeHoldSnapshot.phase === 'countdown'
+                  ? 'bg-[var(--amber)]'
+                  : activeHoldSnapshot.phase === 'target_reached'
+                  ? 'bg-[var(--emerald)]'
+                  : 'bg-[var(--accent)]'
+              }`}
+              style={{
+                width: `${
+                  activeHoldSnapshot.phase === 'countdown'
+                    ? Math.min(
+                        100,
+                        Math.max(
+                          0,
+                          ((HOLD_COUNTDOWN_SEC - activeHoldSnapshot.countdownRemainingSec) /
+                            HOLD_COUNTDOWN_SEC) *
+                            100
+                        )
+                      )
+                    : Math.min(
+                        100,
+                        Math.max(
+                          0,
+                          (activeHoldSnapshot.elapsedSec / Math.max(1, holdTimer.targetSec)) * 100
+                        )
+                      )
+                }%`,
+              }}
+            />
+          </div>
+        </div>
+      )}
+
       {/* Wall-Clock Floating Rest Timer Dock */}
-      {restTimer && (
+      {restTimer && !holdTimer && (
         <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-40 w-[calc(100%-2rem)] max-w-md rounded-2xl border border-[var(--accent)]/40 bg-[var(--bg-card)]/95 backdrop-blur-md p-3 shadow-2xl">
           <div className="flex items-center justify-between gap-2 mb-2">
             <div className="flex items-center gap-2 min-w-0">
@@ -1931,7 +2074,7 @@ export function ActiveWorkout({
         </div>
       )}
 
-      {!restTimer && (
+      {!restTimer && !holdTimer && (
         <button
           onClick={() => {
             const currentNow = Date.now();
@@ -2019,19 +2162,22 @@ export function ActiveWorkout({
           prHighlights={prHighlights}
           units={settings.units}
           initialNotes={workout.notes}
+          initialSessionRpe={workout.sessionRpe ?? null}
+          isMobilitySession={workout.dayKey === 'mobility'}
           soundEnabled={settings.soundEnabled}
           onCancel={() => setShowFinishModal(false)}
           onDiscardWorkout={() => {
             clearWorkoutNotifications();
             onDiscardWorkout();
           }}
-          onConfirmSave={(notes, cooldownCompleted) => {
+          onConfirmSave={(notes, cooldownCompleted, sessionRpe) => {
             clearWorkoutNotifications();
             const now = new Date().toISOString();
             onFinishWorkout({
               ...workout,
               notes,
               cooldownCompleted,
+              sessionRpe,
               completedAt: now,
               durationSec: elapsedSec,
               totalVolume: stats.totalVolume,

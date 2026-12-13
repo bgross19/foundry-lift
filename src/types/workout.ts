@@ -228,6 +228,7 @@ export interface Workout {
   totalVolume: number;
   notes: string;
   cooldownCompleted: boolean;
+  sessionRpe?: number | null;
   stravaActivityId?: number | null;
   exercises: WorkoutExercise[];
   updatedAt: string;

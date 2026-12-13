@@ -13,11 +13,11 @@ import {
 } from 'lucide-react';
 import { EQUIPMENT_LABELS, MUSCLE_LABELS } from '../data/splits';
 import { formatWeightDisplay } from '../engine/progression';
+import { getEffortRatingMeta } from '../lib/effortRating';
 import { formatRest, formatVolume } from '../lib/format';
 import { buildLiftHistorySnapshot, buildLiftHowToGuide } from '../lib/liftDetail';
 import { getExercisePoseMedia } from '../lib/exerciseMedia';
 import type {
-  EffortRating,
   ExerciseDef,
   ExercisePreference,
   UserSettings,
@@ -36,21 +36,6 @@ interface Props {
   onRemove?: () => void;
   onClose: () => void;
 }
-
-const EFFORT_BADGE: Record<EffortRating, { label: string; className: string }> = {
-  easy: {
-    label: 'Easy',
-    className: 'bg-[var(--blue-soft)] text-[var(--blue)]',
-  },
-  target: {
-    label: '1–2 RIR',
-    className: 'bg-[var(--emerald-soft)] text-[var(--emerald)]',
-  },
-  hard: {
-    label: 'Hard',
-    className: 'bg-[var(--accent-soft)] text-[var(--accent)]',
-  },
-};
 
 export function LiftDetailModal({
   exercise,
@@ -369,15 +354,17 @@ export function LiftDetailModal({
                           PR
                         </span>
                       )}
-                      {last.effortRating && (
-                        <span
-                          className={`text-[10px] font-semibold px-1.5 py-0.5 rounded ${
-                            EFFORT_BADGE[last.effortRating].className
-                          }`}
-                        >
-                          {EFFORT_BADGE[last.effortRating].label}
-                        </span>
-                      )}
+                      {last.effortRating && (() => {
+                        const badge = getEffortRatingMeta(last.effortRating, isMobility);
+                        if (!badge) return null;
+                        return (
+                          <span
+                            className={`text-[10px] font-semibold px-1.5 py-0.5 rounded ${badge.badgeClass}`}
+                          >
+                            {badge.label}
+                          </span>
+                        );
+                      })()}
                     </div>
                   </div>
 
@@ -481,15 +468,17 @@ export function LiftDetailModal({
                             {session.setSummary}
                           </div>
                         </div>
-                        {session.effortRating && (
-                          <span
-                            className={`text-[10px] font-semibold px-1.5 py-0.5 rounded shrink-0 ${
-                              EFFORT_BADGE[session.effortRating].className
-                            }`}
-                          >
-                            {EFFORT_BADGE[session.effortRating].label}
-                          </span>
-                        )}
+                        {session.effortRating && (() => {
+                          const badge = getEffortRatingMeta(session.effortRating, isMobility);
+                          if (!badge) return null;
+                          return (
+                            <span
+                              className={`text-[10px] font-semibold px-1.5 py-0.5 rounded shrink-0 ${badge.badgeClass}`}
+                            >
+                              {badge.label}
+                            </span>
+                          );
+                        })()}
                       </div>
                     ))}
                   </div>

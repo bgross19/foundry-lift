@@ -1,3 +1,7 @@
+import {
+  getEffortRatingMeta,
+  isMobilityContext,
+} from '../lib/effortRating';
 import { formatDuration, formatVolume } from '../lib/format';
 import type {
   ExerciseDef,
@@ -52,6 +56,7 @@ export function formatWorkoutForStrava(
     `Duration: ${formatDuration(workout.durationSec)}`,
     `Volume: ${formatVolume(workout.totalVolume, units)}`,
   ];
+  if (workout.sessionRpe != null) summaryBits.push(`RPE: ${workout.sessionRpe}/10`);
   if (prCount > 0) summaryBits.push(`PRs: ${prCount}`);
   lines.push(summaryBits.join(' · '));
   lines.push('');
@@ -67,14 +72,11 @@ export function formatWorkoutForStrava(
       return `${wLabel} × ${s.reps}${s.isPr ? ' 🏆' : ''}`;
     });
 
-    const effortLabel =
-      ex.effortRating === 'easy'
-        ? ' [Easy]'
-        : ex.effortRating === 'target'
-        ? ' [1–2 RIR]'
-        : ex.effortRating === 'hard'
-        ? ' [Hard]'
-        : '';
+    const effortMeta = getEffortRatingMeta(
+      ex.effortRating,
+      isMobilityContext(def, workout.dayKey)
+    );
+    const effortLabel = effortMeta ? ` [${effortMeta.label}]` : '';
 
     lines.push(`${idx + 1}. ${name}${effortLabel}`);
     lines.push(`   ${setStrings.join(' · ')}`);
