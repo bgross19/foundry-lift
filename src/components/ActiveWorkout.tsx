@@ -29,6 +29,7 @@ import {
   X,
 } from 'lucide-react';
 import { buildExerciseMap } from '../data/exercises';
+import { PT_DAY_KEY } from '../data/splits';
 import { buildWorkoutExercise } from '../engine/generator';
 import {
   detectSetPR,
@@ -2170,14 +2171,16 @@ export function ActiveWorkout({
           units={settings.units}
           initialNotes={workout.notes}
           initialSessionRpe={workout.sessionRpe ?? null}
+          initialPainScore={workout.painScore ?? null}
           isMobilitySession={workout.dayKey === 'mobility'}
+          isPtSession={workout.dayKey === PT_DAY_KEY}
           soundEnabled={settings.soundEnabled}
           onCancel={() => setShowFinishModal(false)}
           onDiscardWorkout={() => {
             clearWorkoutNotifications();
             onDiscardWorkout();
           }}
-          onConfirmSave={(notes, cooldownCompleted, sessionRpe) => {
+          onConfirmSave={(notes, cooldownCompleted, sessionRpe, painScore) => {
             clearWorkoutNotifications();
             const now = new Date().toISOString();
             onFinishWorkout({
@@ -2185,6 +2188,7 @@ export function ActiveWorkout({
               notes,
               cooldownCompleted,
               sessionRpe,
+              painScore,
               completedAt: now,
               durationSec: elapsedSec,
               totalVolume: stats.totalVolume,
