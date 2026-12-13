@@ -9,6 +9,7 @@ import {
   HelpCircle,
   RefreshCw,
   Search,
+  Share2,
   SlidersHorizontal,
   TrendingUp,
 } from 'lucide-react';
@@ -52,6 +53,7 @@ import type {
 } from '../types/workout';
 import { ConsistencyHeatmap } from '../components/ConsistencyHeatmap';
 import { MuscleMapSvg } from '../components/MuscleMapSvg';
+import { ShareMilestoneModal } from '../components/ShareMilestoneModal';
 
 interface Props {
   workouts: Workout[];
@@ -204,6 +206,7 @@ export function ProgressView({
   const [showEffortInfo, setShowEffortInfo] = useState(false);
   const [showStatPicker, setShowStatPicker] = useState(false);
   const [equivOffset, setEquivOffset] = useState(0);
+  const [showShareMilestone, setShowShareMilestone] = useState(false);
 
   const exerciseMap = useMemo(
     () => buildExerciseMap(customExercises),
@@ -603,15 +606,26 @@ export function ProgressView({
           </div>
 
           {cumulativeVolume > 0 && (
-            <button
-              type="button"
-              onClick={() => setEquivOffset((prev) => prev + 1)}
-              className="self-start lg:self-center h-9 px-3 rounded-xl bg-[var(--bg-card)] hover:border-[var(--accent)] border border-[var(--border-subtle)] text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] inline-flex items-center gap-1.5 shrink-0 transition"
-              title="Cycle through fun weight comparisons"
-            >
-              <RefreshCw className="h-3.5 w-3.5 text-[var(--accent)]" />
-              Another comparison
-            </button>
+            <div className="flex flex-wrap items-center gap-2 self-start lg:self-center shrink-0">
+              <button
+                type="button"
+                onClick={() => setEquivOffset((prev) => prev + 1)}
+                className="h-9 px-3 rounded-xl bg-[var(--bg-card)] hover:border-[var(--accent)] border border-[var(--border-subtle)] text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] inline-flex items-center gap-1.5 transition"
+                title="Cycle through fun weight comparisons"
+              >
+                <RefreshCw className="h-3.5 w-3.5 text-[var(--accent)]" />
+                Another comparison
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowShareMilestone(true)}
+                className="h-9 px-3.5 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-sm transition"
+                title="Generate a 1080x1350 shareable PNG card"
+              >
+                <Share2 className="h-3.5 w-3.5" />
+                Share Card
+              </button>
+            </div>
           )}
         </div>
       </section>
@@ -1014,6 +1028,23 @@ export function ProgressView({
           </div>
         )}
       </section>
+
+      {showShareMilestone && (
+        <ShareMilestoneModal
+          data={{
+            headline: volumeEquiv.headline,
+            emoji: volumeEquiv.emoji,
+            totalVolumeLabel: formatVolume(cumulativeVolume, units),
+            totalLbs: volumeEquiv.totalLbs,
+            sessionsCount: completed.length,
+            weeklyStreak: consistency.currentWeeklyStreak,
+            prs30d: metrics.prs30d,
+            units,
+          }}
+          onCycleComparison={() => setEquivOffset((prev) => prev + 1)}
+          onClose={() => setShowShareMilestone(false)}
+        />
+      )}
     </div>
   );
 }

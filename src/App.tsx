@@ -553,7 +553,7 @@ export function App() {
     } else if (billingStatus === 'switch-annual') {
       setBillingModalAction('switch-annual');
       setShowBillingModal(true);
-    } else if (billingStatus === 'manage') {
+    } else if (billingStatus === 'manage' || billingStatus === 'unlock') {
       setBillingModalAction(null);
       setShowBillingModal(true);
     } else if (billingStatus === 'gift') {
