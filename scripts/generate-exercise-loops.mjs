@@ -2,14 +2,16 @@
 /**
  * Foundry Exercise Loop Generator & Cloudflare R2 Uploader
  *
- * Generates compact muted MP4 movement loops (using the existing static
- * `public/exercises/<id>.jpg` pose illustration as the starting frame) and
- * uploads them to Cloudflare R2 (`foundry-exercise-media`) under `exercises/<id>.mp4`.
+ * Generates compact muted MP4 movement loops via Gemini Omni 1.2 Flash
+ * (`gemini-omni-1.2-flash` on the Interactions API, using the existing static
+ * `public/exercises/<id>.jpg` pose illustration as both the start and end frame
+ * for seamless looping), compresses via ffmpeg, and uploads to Cloudflare R2
+ * (`foundry-exercise-media`) under `exercises/<id>.mp4`.
  *
  * Usage examples:
  *   node scripts/generate-exercise-loops.mjs --pilot --dry-run
+ *   GEMINI_API_KEY=... node scripts/generate-exercise-loops.mjs --ids pt_clamshell --skip-upload
  *   GEMINI_API_KEY=... node scripts/generate-exercise-loops.mjs --pilot
- *   GEMINI_API_KEY=... node scripts/generate-exercise-loops.mjs --ids pt_clamshell,pt_bird_dog
  */
 
 import { execFileSync } from 'node:child_process';
@@ -20,6 +22,24 @@ import { fileURLToPath } from 'node:url';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const REPO_ROOT = path.resolve(__dirname, '..');
+const INTERACTIONS_ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/interactions';
+
+function normalizeDuration(raw) {
+  const cleaned = String(raw ?? '3s').trim().toLowerCase();
+  const num = Number(cleaned.endsWith('s') ? cleaned.slice(0, -1) : cleaned);
+  if (!Number.isInteger(num) || num < 3 || num > 10) {
+    throw new Error(`Invalid --duration "${raw}". First+last frame loops require an integer 3s..10s.`);
+  }
+  return `${num}s`;
+}
+
+function normalizeResolution(raw) {
+  const cleaned = String(raw ?? '720p').trim().toLowerCase();
+  if (!['360p', '720p', '1080p'].includes(cleaned)) {
+    throw new Error(`Invalid --resolution "${raw}". Supported values: 360p, 720p, 1080p.`);
+  }
+  return cleaned;
+}
 
 function parseArgs(argv) {
   const opts = {
@@ -27,7 +47,10 @@ function parseArgs(argv) {
     ids: [],
     dryRun: false,
     skipUpload: false,
-    model: 'veo-3.1-generate-preview',
+    skipExisting: false,
+    model: 'gemini-omni-1.2-flash',
+    duration: '3s',
+    resolution: '720p',
     bucket: 'foundry-exercise-media',
     outDir: path.join(REPO_ROOT, 'dist', 'exercise-motion'),
   };
@@ -49,8 +72,16 @@ function parseArgs(argv) {
       opts.dryRun = true;
     } else if (arg === '--skip-upload') {
       opts.skipUpload = true;
+    } else if (arg === '--skip-existing') {
+      opts.skipExisting = true;
     } else if (arg === '--model' && argv[i + 1]) {
       opts.model = argv[i + 1];
+      i += 1;
+    } else if (arg === '--duration' && argv[i + 1]) {
+      opts.duration = normalizeDuration(argv[i + 1]);
+      i += 1;
+    } else if (arg === '--resolution' && argv[i + 1]) {
+      opts.resolution = normalizeResolution(argv[i + 1]);
       i += 1;
     } else if (arg === '--bucket' && argv[i + 1]) {
       opts.bucket = argv[i + 1];
@@ -84,11 +115,61 @@ function loadPoseCatalog() {
 
 function buildMotionPrompt(entry) {
   return [
-    `Smooth, anatomically accurate 3-second seamless instructional movement loop starting directly from the provided clean studio illustration.`,
-    `Maintain exact flat minimalist fitness-illustration style, #F4F6FA light neutral background, and consistent ${entry.figure} athletic figure.`,
-    `Demonstrate 1 slow controlled repetition: ${entry.caption}`,
-    `Zero camera movement, no text overlays, no watermarks, crisp joints and smooth return to starting posture.`,
+    'Use the first image as the starting frame and the second image as the final frame for a seamless loop.',
+    'Single unbroken continuous shot, zero camera movement, no scene cuts, no dialogue, no extra sound effects, no text overlays, no watermarks.',
+    `Maintain the exact flat minimalist fitness-illustration style, #F4F6FA light neutral background, and consistent ${entry.figure} athletic figure.`,
+    `Demonstrate 1 slow, anatomically accurate repetition: ${entry.caption}`,
   ].join(' ');
+}
+
+function sanitizeErrorText(text, apiKey) {
+  let msg = String(text ?? '');
+  if (apiKey && apiKey.length >= 8) {
+    msg = msg.replaceAll(apiKey, '[REDACTED_KEY]');
+  }
+  return msg.replace(/AIza[0-9A-Za-z_-]{20,}/g, '[REDACTED_KEY]');
+}
+
+function findVideoOutput(node) {
+  if (!node || typeof node !== 'object') return null;
+  if (Array.isArray(node)) {
+    for (const item of node) {
+      const found = findVideoOutput(item);
+      if (found) return found;
+    }
+    return null;
+  }
+
+  const rec = node;
+  if (
+    (rec.type === 'video' ||
+      (typeof rec.mime_type === 'string' && rec.mime_type.startsWith('video/'))) &&
+    (typeof rec.data === 'string' || typeof rec.uri === 'string')
+  ) {
+    return rec;
+  }
+
+  for (const key of ['output_video', 'outputs', 'steps', 'content']) {
+    if (key in rec) {
+      const found = findVideoOutput(rec[key]);
+      if (found) return found;
+    }
+  }
+  return null;
+}
+
+function resolveDownloadUrl(uri) {
+  const fileMatch = /files\/([a-zA-Z0-9_-]+)/.exec(uri);
+  if (
+    fileMatch &&
+    !uri.includes(':download') &&
+    (!uri.startsWith('http') ||
+      uri.includes('googleapis.com/v1beta/files/') ||
+      uri.includes('googleapis.com/files/'))
+  ) {
+    return `https://generativelanguage.googleapis.com/v1beta/files/${fileMatch[1]}:download?alt=media`;
+  }
+  return uri;
 }
 
 function hasCommand(cmd) {
@@ -100,73 +181,111 @@ function hasCommand(cmd) {
   }
 }
 
-async function generateClipWithGemini({ apiKey, model, imagePath, prompt, rawOutPath }) {
+async function generateClipWithGemini({
+  apiKey,
+  model,
+  duration,
+  resolution,
+  imagePath,
+  prompt,
+  rawOutPath,
+}) {
   const imageBytes = fs.readFileSync(imagePath).toString('base64');
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-    model
-  )}:predictLongRunning?key=${encodeURIComponent(apiKey)}`;
 
-  const startRes = await fetch(endpoint, {
+  const createRes = await fetch(INTERACTIONS_ENDPOINT, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      'x-goog-api-key': apiKey,
+    },
     body: JSON.stringify({
-      instances: [
-        {
-          prompt,
-          image: {
-            bytesBase64Encoded: imageBytes,
-            mimeType: 'image/jpeg',
-          },
-        },
+      model,
+      input: [
+        { type: 'image', data: imageBytes, mime_type: 'image/jpeg' },
+        { type: 'image', data: imageBytes, mime_type: 'image/jpeg' },
+        { type: 'text', text: prompt },
       ],
-      parameters: {
-        aspectRatio: '16:9',
-        durationSeconds: 4,
+      response_format: {
+        type: 'video',
+        aspect_ratio: '16:9',
+        duration,
+        resolution,
       },
     }),
   });
 
-  if (!startRes.ok) {
-    throw new Error(`Gemini API start failed (${startRes.status}): ${await startRes.text()}`);
-  }
-  const op = await startRes.json();
-  const opName = op.name;
-  if (!opName) {
-    throw new Error('Gemini API did not return a long-running operation name.');
+  if (!createRes.ok) {
+    const bodyText = sanitizeErrorText(await createRes.text(), apiKey);
+    throw new Error(`Gemini Interactions API failed (${createRes.status}): ${bodyText}`);
   }
 
-  for (let attempt = 0; attempt < 45; attempt += 1) {
-    await new Promise((r) => setTimeout(r, 4000));
-    const pollRes = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/${opName}?key=${encodeURIComponent(
+  let interaction = await createRes.json();
+  const status = String(interaction.status ?? '').toLowerCase();
+
+  if ((status === 'in_progress' || status === 'pending' || status === 'running') && interaction.id) {
+    for (let attempt = 0; attempt < 90; attempt += 1) {
+      await new Promise((r) => setTimeout(r, 4000));
+      const pollRes = await fetch(
+        `${INTERACTIONS_ENDPOINT}/${encodeURIComponent(interaction.id)}`,
+        {
+          method: 'GET',
+          headers: { 'x-goog-api-key': apiKey },
+        }
+      );
+      if (!pollRes.ok) {
+        const bodyText = sanitizeErrorText(await pollRes.text(), apiKey);
+        throw new Error(`Interaction poll failed (${pollRes.status}): ${bodyText}`);
+      }
+      interaction = await pollRes.json();
+      const pollStatus = String(interaction.status ?? '').toLowerCase();
+      if (pollStatus === 'completed') break;
+      if (pollStatus === 'failed' || pollStatus === 'cancelled') {
+        throw new Error(
+          `Interaction ${pollStatus}: ${sanitizeErrorText(
+            JSON.stringify(interaction.errors ?? interaction),
+            apiKey
+          )}`
+        );
+      }
+    }
+  }
+
+  if (String(interaction.status ?? '').toLowerCase() === 'failed') {
+    throw new Error(
+      `Interaction failed: ${sanitizeErrorText(
+        JSON.stringify(interaction.errors ?? interaction),
         apiKey
       )}`
     );
-    if (!pollRes.ok) {
-      throw new Error(`Operation poll failed (${pollRes.status}): ${await pollRes.text()}`);
-    }
-    const pollJson = await pollRes.json();
-    if (!pollJson.done) continue;
-    if (pollJson.error) {
-      throw new Error(`Generation failed: ${JSON.stringify(pollJson.error)}`);
-    }
+  }
 
-    const videoUri =
-      pollJson.response?.generateVideoResponse?.generatedSamples?.[0]?.video?.uri;
-    if (!videoUri) {
-      throw new Error(`No generated video URI returned for operation ${opName}`);
-    }
-    const sep = videoUri.includes('?') ? '&' : '?';
-    const dlRes = await fetch(`${videoUri}${sep}key=${encodeURIComponent(apiKey)}`);
+  const videoOut = findVideoOutput(interaction);
+  if (!videoOut) {
+    throw new Error(
+      `No video output found in interaction response (status=${interaction.status ?? 'unknown'}).`
+    );
+  }
+
+  if (typeof videoOut.data === 'string' && videoOut.data.length > 0) {
+    fs.writeFileSync(rawOutPath, Buffer.from(videoOut.data, 'base64'));
+    return;
+  }
+
+  if (typeof videoOut.uri === 'string' && videoOut.uri.length > 0) {
+    const dlUrl = resolveDownloadUrl(videoOut.uri);
+    const dlRes = await fetch(dlUrl, {
+      headers: { 'x-goog-api-key': apiKey },
+    });
     if (!dlRes.ok) {
-      throw new Error(`Video download failed (${dlRes.status})`);
+      const bodyText = sanitizeErrorText(await dlRes.text(), apiKey);
+      throw new Error(`Video download failed (${dlRes.status}): ${bodyText}`);
     }
     const buffer = Buffer.from(await dlRes.arrayBuffer());
     fs.writeFileSync(rawOutPath, buffer);
     return;
   }
 
-  throw new Error(`Timed out waiting for Gemini video operation ${opName}`);
+  throw new Error('Video output block had neither inline base64 data nor a download URI.');
 }
 
 function transcodeClip(rawPath, finalPath) {
@@ -236,7 +355,7 @@ async function main() {
   }
 
   console.log(
-    `[foundry-motion] mode=${opts.mode} count=${selected.length} model=${opts.model} bucket=${opts.bucket} dryRun=${opts.dryRun}`
+    `[foundry-motion] mode=${opts.mode} count=${selected.length} model=${opts.model} duration=${opts.duration} resolution=${opts.resolution} bucket=${opts.bucket} dryRun=${opts.dryRun}`
   );
 
   if (opts.dryRun) {
@@ -276,20 +395,26 @@ async function main() {
     const finalPath = path.join(opts.outDir, `${entry.id}.mp4`);
     const prompt = buildMotionPrompt(entry);
 
-    console.log(`[foundry-motion] Generating ${entry.id}...`);
-    await generateClipWithGemini({
-      apiKey,
-      model: opts.model,
-      imagePath,
-      prompt,
-      rawOutPath: rawPath,
-    });
-
-    if (ffmpegAvailable) {
-      transcodeClip(rawPath, finalPath);
-      fs.unlinkSync(rawPath);
+    if (opts.skipExisting && fs.existsSync(finalPath)) {
+      console.log(`[foundry-motion] Skipping generation (exists): ${finalPath}`);
     } else {
-      fs.renameSync(rawPath, finalPath);
+      console.log(`[foundry-motion] Generating ${entry.id}...`);
+      await generateClipWithGemini({
+        apiKey,
+        model: opts.model,
+        duration: opts.duration,
+        resolution: opts.resolution,
+        imagePath,
+        prompt,
+        rawOutPath: rawPath,
+      });
+
+      if (ffmpegAvailable) {
+        transcodeClip(rawPath, finalPath);
+        fs.unlinkSync(rawPath);
+      } else {
+        fs.renameSync(rawPath, finalPath);
+      }
     }
 
     if (!opts.skipUpload) {
@@ -303,6 +428,7 @@ async function main() {
 }
 
 main().catch((err) => {
-  console.error('[foundry-motion] ERROR:', err.message);
+  const apiKey = process.env.GEMINI_API_KEY;
+  console.error('[foundry-motion] ERROR:', sanitizeErrorText(err?.message ?? err, apiKey));
   process.exit(1);
 });
