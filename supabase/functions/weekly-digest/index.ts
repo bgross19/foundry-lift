@@ -565,6 +565,132 @@ function buildReminderEmailPayload(params: {
   return { html, text: textLines.join("\n") };
 }
 
+function buildTrialDay5EmailPayload(params: {
+  workoutsCount: number;
+  workingSets: number;
+  totalVolume: number;
+  units: string;
+  prCount: number;
+  equivalencyHeadline: string | null;
+  unlockUrl: string;
+  unsubscribeUrl: string;
+}): { subject: string; html: string; text: string } {
+  const {
+    workoutsCount,
+    workingSets,
+    totalVolume,
+    units,
+    prCount,
+    equivalencyHeadline,
+    unlockUrl,
+    unsubscribeUrl,
+  } = params;
+
+  const subject =
+    workoutsCount > 0
+      ? `Your first 5 days on Foundry (${workoutsCount} workout${
+          workoutsCount === 1 ? "" : "s"
+        } logged)`
+      : "2 days left in your Foundry 7-day trial — lock in $19.99 once";
+
+  const statsHtml =
+    workoutsCount > 0
+      ? `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:14px 0 18px;border-collapse:separate;border-spacing:8px 0;">
+          <tr>
+            <td style="width:33%;background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:12px;text-align:center;">
+              <div style="font-size:10px;text-transform:uppercase;color:#64748b;font-weight:700;">Workouts</div>
+              <div style="font-size:20px;font-weight:800;color:#0f172a;margin-top:2px;">${workoutsCount}</div>
+            </td>
+            <td style="width:33%;background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:12px;text-align:center;">
+              <div style="font-size:10px;text-transform:uppercase;color:#64748b;font-weight:700;">Working Sets</div>
+              <div style="font-size:20px;font-weight:800;color:#0f172a;margin-top:2px;">${workingSets}</div>
+            </td>
+            <td style="width:33%;background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:12px;text-align:center;">
+              <div style="font-size:10px;text-transform:uppercase;color:#64748b;font-weight:700;">${
+                prCount > 0 ? "PRs Set" : "Volume"
+              }</div>
+              <div style="font-size:20px;font-weight:800;color:#0f172a;margin-top:2px;">${
+                prCount > 0
+                  ? prCount
+                  : `${Math.round(totalVolume).toLocaleString()} ${escapeHtml(units)}`
+              }</div>
+            </td>
+          </tr>
+        </table>
+        ${
+          equivalencyHeadline
+            ? `<div style="margin:0 0 16px;padding:12px 14px;border-radius:12px;background:#fff7ed;border:1px solid #fed7aa;font-size:13px;color:#9a3412;font-weight:600;">${escapeHtml(
+                equivalencyHeadline
+              )}</div>`
+            : ""
+        }`
+      : `<div style="margin:12px 0 16px;padding:14px;border-radius:12px;background:#f8fafc;border:1px solid #e2e8f0;font-size:13px;color:#334155;line-height:1.5;">
+          Your 7-day trial has <strong>2 days remaining</strong>. Open Foundry today to test progressive overload splits, readiness-driven mobility, or prescribed PT tracking before your trial window closes.
+        </div>`;
+
+  const html = `<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /></head>
+<body style="margin:0;padding:0;background:#f8fafc;color:#0f172a;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f8fafc;padding:24px 12px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:560px;background:#ffffff;border:1px solid #e2e8f0;border-radius:16px;padding:24px;">
+          <tr>
+            <td>
+              <div style="font-size:11px;font-weight:800;letter-spacing:0.12em;text-transform:uppercase;color:#ea580c;">FOUNDRY · DAY 5 TRIAL RECAP</div>
+              <h1 style="margin:8px 0 6px;font-size:21px;color:#0f172a;">Keep your momentum — zero monthly app trap</h1>
+              <p style="margin:0 0 8px;font-size:14px;color:#334155;line-height:1.55;">
+                ${
+                  workoutsCount > 0
+                    ? `Nice work during your first 5 days on Foundry. You already put real training data on the board—and your history, plate math, and readiness curve stay 100% yours.`
+                    : `You're on Day 5 of your 7-day Foundry trial.`
+                }
+              </p>
+              ${statsHtml}
+              <div style="margin:0 0 18px;padding:14px 16px;border-radius:12px;background:#ecfdf5;border:1px solid #a7f3d0;">
+                <div style="font-size:11px;font-weight:800;letter-spacing:0.06em;text-transform:uppercase;color:#047857;">FOUNDING MEMBER LAUNCH RATE</div>
+                <div style="font-size:15px;font-weight:800;color:#064e3b;margin-top:4px;">Unlock Foundry Forever for $19.99 once <span style="font-weight:500;color:#047857;font-size:13px;">(Reg. $24.99)</span></div>
+                <p style="margin:6px 0 0;font-size:13px;color:#065f46;line-height:1.5;">
+                  One flat payment owns every strength split, Physical Therapy mode, mobility flow, and offline export forever. Optionally bundle the 1st-month-free Cloud &amp; Watch Sync Pass—or skip sync anytime and keep the app 100% yours.
+                </p>
+              </div>
+              <a href="${escapeHtml(unlockUrl)}" style="display:inline-block;padding:12px 24px;border-radius:12px;background:#ea580c;color:#ffffff;font-size:14px;font-weight:700;text-decoration:none;">Unlock Lifetime Access ($19.99) &rarr;</a>
+              <p style="margin:18px 0 0;font-size:11px;color:#64748b;line-height:1.5;">
+                Foundry by Bebop Solutions LLC &middot; Questions? Reply to support@foundrylift.com
+                <br />
+                <a href="${escapeHtml(unsubscribeUrl)}" style="color:#64748b;text-decoration:underline;">Unsubscribe from trial reminders</a>
+              </p>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+
+  const textLines = [
+    "FOUNDRY — DAY 5 TRIAL RECAP",
+    "",
+    workoutsCount > 0
+      ? `Nice work! Over your first 5 days on Foundry you logged ${workoutsCount} workout(s), ${workingSets} working sets, and ${Math.round(
+          totalVolume
+        ).toLocaleString()} ${units} of total volume${prCount > 0 ? ` (${prCount} PRs)` : ""}.`
+      : "You have 2 days remaining in your 7-day Foundry trial.",
+    ...(equivalencyHeadline ? [equivalencyHeadline] : []),
+    "",
+    "FOUNDING MEMBER RATE: $19.99 ONE-TIME (Reg. $24.99)",
+    "Own Foundry offline forever with zero recurring app subscriptions.",
+    "",
+    `Unlock Lifetime Access: ${unlockUrl}`,
+    `Unsubscribe: ${unsubscribeUrl}`,
+    "Bebop Solutions LLC",
+  ];
+
+  return { subject, html, text: textLines.join("\n") };
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
@@ -592,10 +718,16 @@ Deno.serve(async (req: Request) => {
     const admin = createClient(supabaseUrl, serviceRoleKey, {
       auth: { autoRefreshToken: false, persistSession: false },
     });
-    await admin
-      .from("user_email_preferences")
-      .update({ weekly_digest_enabled: false, updated_at: new Date().toISOString() })
-      .eq("unsubscribe_token", unsubToken);
+    await Promise.all([
+      admin
+        .from("user_email_preferences")
+        .update({ weekly_digest_enabled: false, updated_at: new Date().toISOString() })
+        .eq("unsubscribe_token", unsubToken),
+      admin
+        .from("trial_lifecycle_emails")
+        .update({ opted_out: true, updated_at: new Date().toISOString() })
+        .eq("unsubscribe_token", unsubToken),
+    ]);
 
     if (req.method === "POST") {
       return jsonResponse({ ok: true, unsubscribed: true });
@@ -640,6 +772,7 @@ Deno.serve(async (req: Request) => {
       const nowIso = now.toISOString();
       let digestsSent = 0;
       let remindersSent = 0;
+      let trialDay5Sent = 0;
       let skipped = 0;
       const errors: string[] = [];
 
@@ -778,7 +911,167 @@ Deno.serve(async (req: Request) => {
         }
       }
 
-      return jsonResponse({ ok: true, digestsSent, remindersSent, skipped, errors });
+      // 3. Day-5 Trial Conversion Emails (108h..156h since signup, unpaid accounts only)
+      const minTrialAgeMs = 108 * 3600 * 1000;
+      const maxTrialAgeMs = 156 * 3600 * 1000;
+      const candidateUsers: Array<{ id: string; email: string }> = [];
+      let page = 1;
+      while (page <= 10) {
+        const { data: usersPage, error: usersErr } = await admin.auth.admin.listUsers({
+          page,
+          perPage: 1000,
+        });
+        if (usersErr || !usersPage?.users?.length) break;
+        for (const u of usersPage.users) {
+          if (!u.email || !u.created_at) continue;
+          const ageMs = now.getTime() - new Date(u.created_at).getTime();
+          if (ageMs >= minTrialAgeMs && ageMs <= maxTrialAgeMs) {
+            candidateUsers.push({ id: u.id, email: u.email });
+          }
+        }
+        if (usersPage.users.length < 1000) break;
+        page += 1;
+      }
+
+      if (candidateUsers.length > 0) {
+        const candidateIds = candidateUsers.map((u) => u.id);
+        const [{ data: entRows }, { data: trialEmailRows }] = await Promise.all([
+          admin
+            .from("user_entitlements")
+            .select("user_id, app_unlocked")
+            .in("user_id", candidateIds),
+          admin
+            .from("trial_lifecycle_emails")
+            .select("user_id, day5_sent_at, opted_out, unsubscribe_token")
+            .in("user_id", candidateIds),
+        ]);
+
+        const unlockedSet = new Set(
+          (entRows ?? [])
+            .filter((r) => Boolean(r.app_unlocked))
+            .map((r) => String(r.user_id))
+        );
+        const trialRowMap = new Map(
+          (trialEmailRows ?? []).map((r) => [String(r.user_id), r])
+        );
+
+        for (const cand of candidateUsers) {
+          if (unlockedSet.has(cand.id)) {
+            skipped += 1;
+            continue;
+          }
+          const existingTrialRow = trialRowMap.get(cand.id);
+          if (existingTrialRow?.day5_sent_at || existingTrialRow?.opted_out) {
+            skipped += 1;
+            continue;
+          }
+
+          let unsubToken = existingTrialRow?.unsubscribe_token
+            ? String(existingTrialRow.unsubscribe_token)
+            : "";
+          if (!unsubToken) {
+            const { data: insertedRow } = await admin
+              .from("trial_lifecycle_emails")
+              .upsert(
+                { user_id: cand.id, updated_at: nowIso },
+                { onConflict: "user_id" }
+              )
+              .select("unsubscribe_token")
+              .maybeSingle();
+            unsubToken = insertedRow?.unsubscribe_token
+              ? String(insertedRow.unsubscribe_token)
+              : "";
+          }
+
+          const [uSettingsRes, uWorkoutsRes] = await Promise.all([
+            admin
+              .from("user_settings")
+              .select("units")
+              .eq("user_id", cand.id)
+              .maybeSingle(),
+            admin
+              .from("workouts")
+              .select("id, total_volume, completed_at")
+              .eq("user_id", cand.id)
+              .not("completed_at", "is", null),
+          ]);
+
+          const units = String(uSettingsRes.data?.units ?? "lbs");
+          const wRows = uWorkoutsRes.data ?? [];
+          const workoutIds = wRows.map((w) => String(w.id));
+          let workingSets = 0;
+          let prCount = 0;
+          if (workoutIds.length > 0) {
+            const { data: setRows } = await admin
+              .from("workout_sets")
+              .select("completed, is_warmup, is_pr")
+              .in("workout_id", workoutIds)
+              .eq("completed", true)
+              .eq("is_warmup", false);
+            workingSets = (setRows ?? []).length;
+            prCount = (setRows ?? []).filter((s) => Boolean(s.is_pr)).length;
+          }
+
+          const totalVolume = wRows.reduce(
+            (sum, w) => sum + (Number(w.total_volume ?? 0) || 0),
+            0
+          );
+          const unsubUrl = unsubToken
+            ? `${unsubscribeBaseUrl}?token=${encodeURIComponent(unsubToken)}`
+            : publicAppUrl;
+
+          const day5Payload = buildTrialDay5EmailPayload({
+            workoutsCount: wRows.length,
+            workingSets,
+            totalVolume,
+            units,
+            prCount,
+            equivalencyHeadline: computeVolumeEquivalencyHeadline(totalVolume, units),
+            unlockUrl: `${publicAppUrl}?billing=unlock`,
+            unsubscribeUrl: unsubUrl,
+          });
+
+          const sent = await sendResendEmail({
+            apiKey: resendApiKey,
+            from: fromEmail,
+            to: cand.email,
+            subject: day5Payload.subject,
+            html: day5Payload.html,
+            text: day5Payload.text,
+            headers: unsubToken
+              ? {
+                  "List-Unsubscribe": `<${unsubUrl}>`,
+                  "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+                }
+              : undefined,
+          });
+
+          if (sent.ok) {
+            trialDay5Sent += 1;
+            await admin
+              .from("trial_lifecycle_emails")
+              .upsert(
+                {
+                  user_id: cand.id,
+                  day5_sent_at: nowIso,
+                  updated_at: nowIso,
+                },
+                { onConflict: "user_id" }
+              );
+          } else if (sent.error) {
+            errors.push(`trial_day5(${cand.id}): ${sent.error}`);
+          }
+        }
+      }
+
+      return jsonResponse({
+        ok: true,
+        digestsSent,
+        remindersSent,
+        trialDay5Sent,
+        skipped,
+        errors,
+      });
     }
 
     // Authenticated user requests
@@ -922,6 +1215,80 @@ Deno.serve(async (req: Request) => {
       return jsonResponse({
         ok: true,
         message: `Weekly progress email sent to ${user.email}.`,
+      });
+    }
+
+    if (action === "send_test_day5") {
+      if (!resendApiKey) {
+        return jsonResponse({ error: "RESEND_API_KEY is not configured yet." }, 400);
+      }
+      if (!user.email) {
+        return jsonResponse({ error: "No email address on this account." }, 400);
+      }
+
+      const admin = createClient(supabaseUrl, serviceRoleKey, {
+        auth: { autoRefreshToken: false, persistSession: false },
+      });
+      const appUrl =
+        typeof payload?.appUrl === "string" && payload.appUrl.startsWith("https://")
+          ? payload.appUrl
+          : publicAppUrl;
+
+      const [uSettingsRes, uWorkoutsRes] = await Promise.all([
+        admin.from("user_settings").select("units").eq("user_id", user.id).maybeSingle(),
+        admin
+          .from("workouts")
+          .select("id, total_volume, completed_at")
+          .eq("user_id", user.id)
+          .not("completed_at", "is", null),
+      ]);
+
+      const units = String(uSettingsRes.data?.units ?? "lbs");
+      const wRows = uWorkoutsRes.data ?? [];
+      const workoutIds = wRows.map((w) => String(w.id));
+      let workingSets = 0;
+      let prCount = 0;
+      if (workoutIds.length > 0) {
+        const { data: setRows } = await admin
+          .from("workout_sets")
+          .select("completed, is_warmup, is_pr")
+          .in("workout_id", workoutIds)
+          .eq("completed", true)
+          .eq("is_warmup", false);
+        workingSets = (setRows ?? []).length;
+        prCount = (setRows ?? []).filter((s) => Boolean(s.is_pr)).length;
+      }
+
+      const totalVolume = wRows.reduce(
+        (sum, w) => sum + (Number(w.total_volume ?? 0) || 0),
+        0
+      );
+      const day5Payload = buildTrialDay5EmailPayload({
+        workoutsCount: wRows.length,
+        workingSets,
+        totalVolume,
+        units,
+        prCount,
+        equivalencyHeadline: computeVolumeEquivalencyHeadline(totalVolume, units),
+        unlockUrl: `${appUrl.replace(/\/$/, "")}/?billing=unlock`,
+        unsubscribeUrl: appUrl,
+      });
+
+      const sent = await sendResendEmail({
+        apiKey: resendApiKey,
+        from: fromEmail,
+        to: user.email,
+        subject: day5Payload.subject,
+        html: day5Payload.html,
+        text: day5Payload.text,
+      });
+
+      if (!sent.ok) {
+        return jsonResponse({ error: sent.error ?? "Failed to send test Day-5 email." }, 400);
+      }
+      return jsonResponse({
+        ok: true,
+        message: `Day-5 trial recap email sent to ${user.email}.`,
       });
     }
 

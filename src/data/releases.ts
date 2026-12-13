@@ -10,6 +10,16 @@ export interface ReleaseNote {
  */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '2.38.0',
+    date: '2026-12-13',
+    title: 'Shareable Milestone Cards, Day-5 Trial Recap Emails & Updated FoundryLift.com',
+    highlights: [
+      'Added a 1-tap Shareable Milestone Card generator on the Progress tab (1080×1350 PNG with Dark, Ember, and Light themes) celebrating your Lifetime Weight Moved equivalency, streak, and recent PRs with native Web Share and caption copy.',
+      'Added an automated Day-5 Trial Conversion Email in the Resend lifecycle pipeline summarizing workouts, working sets, and volume logged with a 1-click Founding Member unlock link (?billing=unlock) and 1-click unsubscribe.',
+      'Upgraded foundrylift.com with Programmed PT highlights, Gift Accounts & Refer-a-Friend breakdowns, expanded FAQ coverage, SEO/OpenGraph tags, plus a complete Founding Member Launch Kit in docs/LAUNCH_KIT.md.',
+    ],
+  },
+  {
     version: '2.37.0',
     date: '2026-12-13',
     title: 'Programmed Physical Therapy (PT) Mode, Rehab Library & Illustrations',
