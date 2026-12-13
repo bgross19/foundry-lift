@@ -37,17 +37,23 @@ Foundry keeps workout execution cards fast and lightweight using static `.jpg` i
    ```
 
 ### Step 2: Generate & Upload the 14 PT Pilot Clips
+The generator uses **`gemini-omni-1.2-flash`** via the **Gemini Interactions API** (`/v1beta/interactions`), passing each static `.jpg` as both the start and end keyframe for seamless 3-second looping.
+
 1. Install `ffmpeg` (for `480p` / `24fps` muted H.264 `+faststart` compression) and set `GEMINI_API_KEY`:
    ```bash
-   brew install ffmpeg
+   pixi global install ffmpeg   # or: brew install ffmpeg
    export GEMINI_API_KEY="your-key-here"
    ```
 2. Preview the pilot batch first (no API calls):
    ```bash
    node scripts/generate-exercise-loops.mjs --pilot --dry-run
    ```
-3. Generate, compress, and upload the 14 PT loops to R2:
+3. Generate and inspect **1 single clip** locally first before running the full pilot:
+   ```bash
+   node scripts/generate-exercise-loops.mjs --ids pt_clamshell --skip-upload
+   ```
+4. Generate, compress, and upload the 14 PT loops to R2 (passing `--skip-existing` to reuse any already-generated clip):
    ```bash
    node scripts/generate-exercise-loops.mjs --pilot
    ```
-4. Copy the printed IDs into `ANIMATED_EXERCISE_IDS` in `src/lib/exerciseMedia.ts` and deploy.
+5. Copy the printed IDs into `ANIMATED_EXERCISE_IDS` in `src/lib/exerciseMedia.ts` and deploy.
