@@ -1,3 +1,4 @@
+import { addDaysToDateString } from './hybridPlan';
 import { isTimedExercise } from '../lib/liftDetail';
 import type { AthleteRosterSummary, PrescribedExerciseDraft } from '../types/coach';
 import type {
@@ -8,6 +9,38 @@ import type {
   WorkoutExercise,
   WorkoutSet,
 } from '../types/workout';
+
+/**
+ * Generates an ordered list of YYYY-MM-DD dates from a start date, optional weekly recurrence,
+ * weekdays (0=Sun..6=Sat), and week count (1..12).
+ */
+export function expandCoachExerciseDates(params: {
+  startDate: string;
+  repeatWeekly: boolean;
+  weekdays: number[];
+  weeks: number;
+}): string[] {
+  const { startDate, repeatWeekly, weekdays, weeks } = params;
+  if (!repeatWeekly) return [startDate];
+
+  const clampedWeeks = Math.max(1, Math.min(12, Math.round(weeks || 1)));
+  const startDow = new Date(`${startDate}T12:00:00`).getDay();
+  const validDays = weekdays
+    .map(Number)
+    .filter((d) => Number.isInteger(d) && d >= 0 && d <= 6);
+  const daySet = new Set(validDays.length > 0 ? validDays : [startDow]);
+
+  const out: string[] = [];
+  const totalDays = clampedWeeks * 7;
+  for (let i = 0; i < totalDays; i++) {
+    const dStr = addDaysToDateString(startDate, i);
+    const dow = new Date(`${dStr}T12:00:00`).getDay();
+    if (daySet.has(dow)) {
+      out.push(dStr);
+    }
+  }
+  return out.length > 0 ? out : [startDate];
+}
 
 function makeLocalId(prefix: string): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {

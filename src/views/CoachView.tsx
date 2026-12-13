@@ -9,6 +9,7 @@ import {
   Dumbbell,
   Footprints,
   Layers,
+  Mail,
   MessageSquare,
   Pencil,
   Plus,
@@ -53,6 +54,7 @@ import {
   upsertPlanTemplate,
 } from '../lib/coachClient';
 import { formatDuration } from '../lib/format';
+import { sendCoachInviteEmail } from '../lib/ptWorkspaceClient';
 import type { DemoCoachData } from '../lib/demoData';
 import type {
   AthleteRosterSummary,
@@ -62,7 +64,8 @@ import type {
   TrainingGroup,
 } from '../types/coach';
 import type { PlannedWorkout } from '../types/running';
-import type { UserSettings } from '../types/workout';
+import type { ExerciseDef, UserSettings } from '../types/workout';
+import { CoachAthleteTrackerModal } from '../components/CoachAthleteTrackerModal';
 import { PlanTemplateModal } from '../components/PlanTemplateModal';
 import { PrescribeStrengthModal } from '../components/PrescribeStrengthModal';
 import { RunWorkoutModal } from '../components/RunWorkoutModal';
@@ -71,6 +74,7 @@ interface Props {
   userId: string | null;
   userEmail: string | null;
   settings: UserSettings;
+  customExercises?: ExerciseDef[];
   demoCoachData?: DemoCoachData | null;
   onGoToSettings: () => void;
   onLinksUpdated?: () => void;
@@ -93,6 +97,7 @@ export function CoachView({
   userId,
   userEmail,
   settings,
+  customExercises = [],
   demoCoachData,
   onGoToSettings,
   onLinksUpdated,
@@ -133,6 +138,9 @@ export function CoachView({
     athleteId: string;
   } | null>(null);
   const [showStrengthModal, setShowStrengthModal] = useState(false);
+  const [trackingAthleteId, setTrackingAthleteId] = useState<string | null>(null);
+  const [inviteEmailDrafts, setInviteEmailDrafts] = useState<Record<string, string>>({});
+  const [sendingInviteId, setSendingInviteId] = useState<string | null>(null);
   const [editingCommentKey, setEditingCommentKey] = useState<string | null>(null);
   const [commentDraft, setCommentDraft] = useState('');
 
@@ -144,11 +152,14 @@ export function CoachView({
   const [applyTarget, setApplyTarget] = useState<AssignTarget | null>(null);
 
   const activeAthletes = useMemo(
-    () => coachLinks.filter((l) => l.status === 'active' && Boolean(l.athleteId)),
+    () =>
+      coachLinks.filter(
+        (l) => l.status === 'active' && Boolean(l.athleteId) && l.linkType !== 'pt'
+      ),
     [coachLinks]
   );
   const pendingInvites = useMemo(
-    () => coachLinks.filter((l) => l.status === 'pending'),
+    () => coachLinks.filter((l) => l.status === 'pending' && l.linkType !== 'pt'),
     [coachLinks]
   );
 
@@ -159,7 +170,7 @@ export function CoachView({
     try {
       const [prof, linksRes, grpRes, tplRes] = await Promise.all([
         fetchCoachProfile(userId),
-        fetchCoachLinks(userId),
+        fetchCoachLinks(userId, 'coach'),
         fetchTrainingGroups(userId),
         fetchPlanTemplates(userId),
       ]);
@@ -585,50 +596,100 @@ export function CoachView({
                   {pendingInvites.map((inv) => (
                     <div
                       key={inv.id}
-                      className="rounded-xl bg-[var(--bg-surface)] px-3 py-2 flex items-center justify-between gap-2"
+                      className="rounded-xl bg-[var(--bg-surface)] px-3 py-2 space-y-2"
                     >
-                      <div className="min-w-0">
-                        <div className="font-mono font-bold text-xs tracking-wider">
-                          {inv.inviteCode}
-                        </div>
-                        {inv.inviteLabel && (
-                          <div className="text-[10px] text-[var(--text-muted)] truncate">
-                            {inv.inviteLabel}
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="font-mono font-bold text-xs tracking-wider">
+                            {inv.inviteCode}
                           </div>
-                        )}
-                      </div>
-                      <div className="flex items-center gap-1 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            void navigator.clipboard?.writeText(inv.inviteCode);
-                            setCopiedCode(inv.inviteCode);
-                            setTimeout(() => setCopiedCode(null), 2000);
-                          }}
-                          className="h-7 px-2 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[11px] font-semibold flex items-center gap-1"
-                        >
-                          {copiedCode === inv.inviteCode ? (
-                            <Check className="h-3 w-3 text-[var(--emerald)]" />
-                          ) : (
-                            <Copy className="h-3 w-3" />
+                          {inv.inviteLabel && (
+                            <div className="text-[10px] text-[var(--text-muted)] truncate">
+                              {inv.inviteLabel}
+                            </div>
                           )}
-                          {copiedCode === inv.inviteCode ? 'Copied' : 'Copy'}
-                        </button>
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              void navigator.clipboard?.writeText(inv.inviteCode);
+                              setCopiedCode(inv.inviteCode);
+                              setTimeout(() => setCopiedCode(null), 2000);
+                            }}
+                            className="h-7 px-2 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[11px] font-semibold flex items-center gap-1"
+                          >
+                            {copiedCode === inv.inviteCode ? (
+                              <Check className="h-3 w-3 text-[var(--emerald)]" />
+                            ) : (
+                              <Copy className="h-3 w-3" />
+                            )}
+                            {copiedCode === inv.inviteCode ? 'Copied' : 'Copy'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (isDemo || !userId) {
+                                setBannerMsg('Demo preview is read-only.');
+                                return;
+                              }
+                              void deletePendingInvite(inv.id).then(() =>
+                                setCoachLinks(coachLinks.filter((l) => l.id !== inv.id))
+                              );
+                            }}
+                            className="h-7 w-7 rounded-lg bg-[var(--bg-card)] flex items-center justify-center text-[var(--text-muted)] hover:text-red-400"
+                            aria-label="Delete invite"
+                          >
+                            <Trash2 className="h-3 w-3" />
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="email"
+                          value={inviteEmailDrafts[inv.id] ?? inv.athleteEmail ?? ''}
+                          onChange={(e) =>
+                            setInviteEmailDrafts((prev) => ({
+                              ...prev,
+                              [inv.id]: e.target.value,
+                            }))
+                          }
+                          placeholder="Email athlete invite link..."
+                          className="flex-1 h-7 px-2 rounded-lg bg-[var(--bg-input)] border border-[var(--border-subtle)] text-[11px]"
+                        />
                         <button
                           type="button"
-                          onClick={() => {
+                          disabled={sendingInviteId === inv.id}
+                          onClick={async () => {
                             if (isDemo || !userId) {
-                              setBannerMsg('Demo preview is read-only.');
+                              setBannerMsg('Demo preview is read-only — sign in to send email invites.');
                               return;
                             }
-                            void deletePendingInvite(inv.id).then(() =>
-                              setCoachLinks(coachLinks.filter((l) => l.id !== inv.id))
-                            );
+                            const emailVal = (
+                              inviteEmailDrafts[inv.id] ?? inv.athleteEmail ?? ''
+                            ).trim();
+                            if (!emailVal || !emailVal.includes('@')) {
+                              setErrorMsg('Enter a valid athlete email address.');
+                              return;
+                            }
+                            setSendingInviteId(inv.id);
+                            setErrorMsg(null);
+                            try {
+                              await sendCoachInviteEmail(inv.id, emailVal, inv.inviteLabel);
+                              setBannerMsg(`Sent coach invite email to ${emailVal}.`);
+                            } catch (err) {
+                              setErrorMsg(
+                                err instanceof Error ? err.message : 'Failed sending invite email'
+                              );
+                            } finally {
+                              setSendingInviteId(null);
+                            }
                           }}
-                          className="h-7 w-7 rounded-lg bg-[var(--bg-card)] flex items-center justify-center text-[var(--text-muted)] hover:text-red-400"
-                          aria-label="Delete invite"
+                          className="h-7 px-2.5 rounded-lg bg-[var(--accent)] text-white text-[11px] font-semibold flex items-center gap-1 disabled:opacity-50 shrink-0"
                         >
-                          <Trash2 className="h-3 w-3" />
+                          <Mail className="h-3 w-3" />
+                          {sendingInviteId === inv.id ? 'Sending…' : 'Email'}
                         </button>
                       </div>
                     </div>
@@ -671,10 +732,19 @@ export function CoachView({
                               : a.athleteEmail}
                           </div>
                           <div className="text-[11px] text-[var(--text-secondary)] mt-0.5 tabular-nums">
-                            14d: {comp.completedRuns}/{comp.plannedRuns} runs · {comp.completedLifts} lifts
+                            {settings.runnerFeaturesEnabled
+                              ? `14d: ${comp.completedLifts} lifts · ${comp.completedRuns}/${comp.plannedRuns} runs`
+                              : `14d: ${comp.completedLifts} lifts logged`}
                           </div>
                         </div>
                         <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => setTrackingAthleteId(a.athleteId!)}
+                            className="h-8 px-2.5 rounded-lg bg-[var(--accent)] text-white font-semibold"
+                          >
+                            Track Lifts
+                          </button>
                           <button
                             type="button"
                             onClick={() => {
@@ -854,24 +924,26 @@ export function CoachView({
                     <button
                       type="button"
                       disabled={targetAthleteIds.length === 0}
-                      onClick={() => {
-                        setEditingCalendarRun(null);
-                        setShowRunModal(true);
-                      }}
+                      onClick={() => setShowStrengthModal(true)}
                       className="h-9 px-3 rounded-xl bg-[var(--accent)] text-white text-xs font-bold flex items-center gap-1 disabled:opacity-45"
                     >
-                      <Footprints className="h-3.5 w-3.5" />
-                      + Run
+                      <Dumbbell className="h-3.5 w-3.5" />
+                      + Prescribe Exercises
                     </button>
-                    <button
-                      type="button"
-                      disabled={targetAthleteIds.length === 0}
-                      onClick={() => setShowStrengthModal(true)}
-                      className="h-9 px-3 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs font-bold flex items-center gap-1 disabled:opacity-45"
-                    >
-                      <Dumbbell className="h-3.5 w-3.5 text-[var(--accent)]" />
-                      + Strength
-                    </button>
+                    {settings.runnerFeaturesEnabled && (
+                      <button
+                        type="button"
+                        disabled={targetAthleteIds.length === 0}
+                        onClick={() => {
+                          setEditingCalendarRun(null);
+                          setShowRunModal(true);
+                        }}
+                        className="h-9 px-3 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs font-bold flex items-center gap-1 disabled:opacity-45"
+                      >
+                        <Footprints className="h-3.5 w-3.5 text-[var(--accent)]" />
+                        + Run
+                      </button>
+                    )}
                   </div>
                 </div>
 
@@ -999,6 +1071,12 @@ export function CoachView({
                             )}
                           </div>
                           <h4 className="text-sm font-bold mt-1">{pw.title}</h4>
+                          {pw.strengthSnapshot?.exercises?.length ? (
+                            <div className="text-[11px] text-[var(--text-secondary)]">
+                              {pw.strengthSnapshot.exercises.length} prescribed{' '}
+                              {pw.strengthSnapshot.exercises.length === 1 ? 'exercise' : 'exercises'}
+                            </div>
+                          ) : null}
                           {pw.estimatedDistanceMeters != null && pw.estimatedDurationSec != null && (
                             <div className="text-[11px] text-[var(--text-secondary)] tabular-nums">
                               ~{formatDistanceMeters(pw.estimatedDistanceMeters, unit)} ·{' '}
@@ -1348,16 +1426,25 @@ export function CoachView({
                         {stats.completedLifts} strength sessions in last 14d
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setTarget({ kind: 'athlete', id: link.athleteId! });
-                        setSubTab('calendar');
-                      }}
-                      className="h-8 px-2.5 rounded-lg bg-[var(--bg-surface)] font-semibold"
-                    >
-                      Open Calendar
-                    </button>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setTrackingAthleteId(link.athleteId!)}
+                        className="h-8 px-2.5 rounded-lg bg-[var(--accent)] text-white font-semibold"
+                      >
+                        Track Lifts
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTarget({ kind: 'athlete', id: link.athleteId! });
+                          setSubTab('calendar');
+                        }}
+                        className="h-8 px-2.5 rounded-lg bg-[var(--bg-surface)] font-semibold"
+                      >
+                        Open Calendar
+                      </button>
+                    </div>
                   </div>
 
                   {feedbackItems.length > 0 && (
@@ -1443,31 +1530,40 @@ export function CoachView({
         <PrescribeStrengthModal
           targetLabel={getTargetLabel(target)}
           defaultDate={selectedDate}
-          onSave={async (payload) => {
+          units={inspectedSummary?.units ?? settings.units}
+          customExercises={customExercises}
+          onSave={async ({ sessions }) => {
             if (isDemo || !userId) {
-              setBannerMsg('Demo preview is read-only — sign in to prescribe strength days.');
+              setBannerMsg('Demo preview is read-only — sign in to prescribe exercises.');
               setShowStrengthModal(false);
               return;
             }
             try {
               const now = new Date().toISOString();
-              const rows = targetAthleteIds.map((aid, idx) => ({
-                id: makeCoachWorkoutId(idx),
-                userId: aid,
-                scheduledDate: payload.scheduledDate,
-                sport: payload.sport,
-                title: payload.title,
-                notes: payload.coachComment,
-                status: 'planned' as const,
-                strengthDayKey: payload.strengthDayKey,
-                coachId: userId,
-                groupId: target?.kind === 'group' ? target.id : null,
-                coachComment: payload.coachComment,
-                updatedAt: now,
-              }));
+              let seq = 0;
+              const rows = targetAthleteIds.flatMap((aid) =>
+                sessions.map((s) => ({
+                  id: makeCoachWorkoutId(seq++),
+                  userId: aid,
+                  scheduledDate: s.scheduledDate,
+                  sport: s.sport,
+                  title: s.title,
+                  notes: s.coachComment,
+                  status: 'planned' as const,
+                  source: 'coach' as const,
+                  strengthDayKey: s.strengthDayKey,
+                  strengthSnapshot: s.strengthSnapshot ?? null,
+                  coachId: userId,
+                  groupId: target?.kind === 'group' ? target.id : null,
+                  coachComment: s.coachComment,
+                  updatedAt: now,
+                }))
+              );
               await prescribeWorkoutsToAthletes(rows);
               setShowStrengthModal(false);
-              setBannerMsg(`Prescribed "${payload.title}" to ${getTargetLabel(target)}.`);
+              setBannerMsg(
+                `Prescribed ${sessions.length} session${sessions.length === 1 ? '' : 's'} to ${getTargetLabel(target)}.`
+              );
               await refreshCoachWorkspace();
             } catch (err) {
               setErrorMsg(err instanceof Error ? err.message : 'Failed prescribing session');
@@ -1476,6 +1572,24 @@ export function CoachView({
           onClose={() => setShowStrengthModal(false)}
         />
       )}
+
+      {trackingAthleteId && (() => {
+        const athleteLink = activeAthletes.find((a) => a.athleteId === trackingAthleteId);
+        return (
+          <CoachAthleteTrackerModal
+            athleteName={athleteLink?.athleteName ?? ''}
+            athleteEmail={athleteLink?.athleteEmail ?? ''}
+            summary={rosterData[trackingAthleteId]}
+            customExercises={customExercises}
+            onPrescribe={() => {
+              setTarget({ kind: 'athlete', id: trackingAthleteId });
+              setTrackingAthleteId(null);
+              setShowStrengthModal(true);
+            }}
+            onClose={() => setTrackingAthleteId(null)}
+          />
+        );
+      })()}
 
       {editingTemplate && activeCoachUserId && (
         <PlanTemplateModal

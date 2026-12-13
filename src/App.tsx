@@ -64,7 +64,7 @@ import {
   clearPendingReferralCode,
   getPendingReferralCode,
 } from './lib/referral';
-import { fetchCoachLinks } from './lib/coachClient';
+import { acceptCoachInvite, fetchCoachLinks } from './lib/coachClient';
 import { buildInvestorDemoDataset, type DemoCoachData } from './lib/demoData';
 import {
   DEFAULT_ENTITLEMENTS,
@@ -73,7 +73,16 @@ import {
   resolveEntitlementAccess,
   type UserEntitlements,
 } from './lib/entitlements';
-import { COACHING_FEATURES_ENABLED } from './lib/featureFlags';
+import {
+  capturePractitionerPreviewFromUrl,
+  isCoachingFeaturesAvailable,
+  isPractitionerPreviewEnabled,
+} from './lib/featureFlags';
+import {
+  captureCoachInviteFromUrl,
+  clearPendingCoachInviteCode,
+  getPendingCoachInviteCode,
+} from './lib/ptPlanLink';
 import {
   buildGarminRedirectUri,
   DEFAULT_GARMIN_STATUS,
@@ -238,6 +247,13 @@ export function App() {
     loadPlannedWorkouts()
   );
   const [athleteCoachLinks, setAthleteCoachLinks] = useState<CoachAthleteLink[]>([]);
+  const [practitionerPreview, setPractitionerPreview] = useState<boolean>(() =>
+    isPractitionerPreviewEnabled()
+  );
+  const [pendingCoachInviteCode, setPendingCoachInviteCode] = useState<string | null>(() =>
+    getPendingCoachInviteCode()
+  );
+  const [acceptingCoachInvite, setAcceptingCoachInvite] = useState(false);
   const [requestedTrainDayKey, setRequestedTrainDayKey] = useState<string | null>(null);
   const [requestedPlannedWorkoutId, setRequestedPlannedWorkoutId] = useState<string | null>(null);
   const [requestedOpenSchedule, setRequestedOpenSchedule] = useState(false);
@@ -445,6 +461,9 @@ export function App() {
   useEffect(() => {
     captureReferralCodeFromUrl();
     captureGiftCodeFromUrl();
+    setPractitionerPreview(capturePractitionerPreviewFromUrl());
+    const inviteCode = captureCoachInviteFromUrl();
+    if (inviteCode) setPendingCoachInviteCode(inviteCode);
   }, []);
 
   useEffect(() => {
@@ -743,7 +762,7 @@ export function App() {
           setCustomExercises(merged.customExercises);
           setPlannedWorkouts(merged.plannedWorkouts);
           refreshStravaData(uid, effectiveSettings.runnerFeaturesEnabled);
-          if (COACHING_FEATURES_ENABLED) {
+          if (isCoachingFeaturesAvailable()) {
             void loadAthleteCoachLinks(uid);
           }
           if (effectiveSettings.runnerFeaturesEnabled) {
@@ -1643,8 +1662,10 @@ export function App() {
     if (userId) runSync(userId, false);
   }, [settings.runnerFeaturesEnabled, effectiveStravaRuns, plannedWorkouts, userId, runSync]);
 
+  const coachingFeatureAvailable =
+    practitionerPreview || isCoachingFeaturesAvailable();
   const coachingEnabled =
-    COACHING_FEATURES_ENABLED && Boolean(settings.coachModeEnabled);
+    coachingFeatureAvailable && Boolean(settings.coachModeEnabled);
 
   const activeTab: TabId =
     !settings.runnerFeaturesEnabled && tab === 'plan'
@@ -1682,20 +1703,16 @@ export function App() {
     );
   }
 
-  const desktopNavItems = settings.runnerFeaturesEnabled
-    ? ([
-        { id: 'train', label: 'Train', icon: Dumbbell },
-        { id: 'plan', label: 'Run', icon: Footprints },
-        { id: 'history', label: 'History', icon: History },
-        { id: 'progress', label: 'Progress', icon: Activity },
-        { id: 'settings', label: 'Settings', icon: SettingsIcon },
-      ] as const)
-    : ([
-        { id: 'train', label: 'Train', icon: Dumbbell },
-        { id: 'history', label: 'History', icon: History },
-        { id: 'progress', label: 'Progress', icon: Activity },
-        { id: 'settings', label: 'Settings', icon: SettingsIcon },
-      ] as const);
+  const desktopNavItems = [
+    { id: 'train' as const, label: 'Train', icon: Dumbbell },
+    ...(settings.runnerFeaturesEnabled
+      ? [{ id: 'plan' as const, label: 'Run', icon: Footprints }]
+      : []),
+    ...(coachingEnabled ? [{ id: 'coach' as const, label: 'Coach', icon: Users }] : []),
+    { id: 'history' as const, label: 'History', icon: History },
+    { id: 'progress' as const, label: 'Progress', icon: Activity },
+    { id: 'settings' as const, label: 'Settings', icon: SettingsIcon },
+  ];
 
   const activeRaceProgress =
     settings.runnerFeaturesEnabled && settings.activeRunPlan
@@ -1920,6 +1937,71 @@ export function App() {
         </div>
       </header>
 
+      {pendingCoachInviteCode && !demoMode && (
+        <div className="max-w-xl lg:max-w-6xl w-full mx-auto px-4 pt-3">
+          <div className="rounded-xl bg-[var(--accent-soft)] border border-[var(--accent)]/40 px-3 py-2 text-xs font-medium flex items-center justify-between gap-2">
+            <span className="flex items-center gap-1.5 text-[var(--text-primary)] truncate">
+              <Users className="h-3.5 w-3.5 text-[var(--accent)] shrink-0" />
+              <span className="truncate">
+                Coach Invite Ready (<strong>{pendingCoachInviteCode}</strong>)
+              </span>
+            </span>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {userId ? (
+                <button
+                  type="button"
+                  disabled={acceptingCoachInvite}
+                  onClick={async () => {
+                    setAcceptingCoachInvite(true);
+                    try {
+                      await acceptCoachInvite(
+                        pendingCoachInviteCode,
+                        userEmail?.split('@')[0] ?? ''
+                      );
+                      clearPendingCoachInviteCode();
+                      setPendingCoachInviteCode(null);
+                      await loadAthleteCoachLinks(userId);
+                      await runSync(userId, true);
+                      setStravaMessage(
+                        'Connected to your coach! Assigned workouts will appear on Train & Run.'
+                      );
+                    } catch (err) {
+                      setStravaMessage(
+                        err instanceof Error ? err.message : 'Could not accept coach invite'
+                      );
+                    } finally {
+                      setAcceptingCoachInvite(false);
+                    }
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-[var(--accent)] text-white font-bold text-[11px] disabled:opacity-50"
+                >
+                  {acceptingCoachInvite ? 'Connecting…' : 'Accept Invite'}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setShowTrialAuthModal(true)}
+                  className="px-2.5 py-1 rounded-lg bg-[var(--accent)] text-white font-bold text-[11px]"
+                >
+                  Sign In to Accept
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  clearPendingCoachInviteCode();
+                  setPendingCoachInviteCode(null);
+                }}
+                className="h-6 w-6 rounded-md flex items-center justify-center text-[var(--text-muted)]"
+                aria-label="Dismiss coach invite banner"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {hasPendingTempoHqToken && !userId && (
         <div className="max-w-xl lg:max-w-6xl w-full mx-auto px-4 pt-3">
           <div className="rounded-xl bg-[var(--emerald-soft)] border border-[var(--emerald)]/40 px-3 py-2 text-xs font-medium flex items-center justify-between gap-2">
@@ -2120,7 +2202,7 @@ export function App() {
                 settings={settings}
                 plannedWorkouts={plannedWorkouts}
                 completedWorkouts={workouts}
-                activeCoaches={COACHING_FEATURES_ENABLED ? athleteCoachLinks : []}
+                activeCoaches={coachingFeatureAvailable ? athleteCoachLinks : []}
                 intervalsConnected={intervalsStatus.connected}
                 garminConnected={garminStatus.connected}
                 tempoHqConnected={tempoHqStatus.connected}
@@ -2148,6 +2230,7 @@ export function App() {
                 userId={userId}
                 userEmail={userEmail}
                 settings={settings}
+                customExercises={customExercises}
                 demoCoachData={demoMode ? demoCoachData : null}
                 onGoToSettings={() => setTab('settings')}
                 onLinksUpdated={handleCoachLinksUpdated}
@@ -2212,6 +2295,7 @@ export function App() {
                 onDeleteCustomExercise={handleDeleteCustomExercise}
                 onTriggerSync={() => userId && runSync(userId, true)}
                 onRefreshCoachLinks={() => loadAthleteCoachLinks(userId)}
+                coachingFeatureAvailable={coachingFeatureAvailable}
                 onOpenCoachWorkspace={() => setTab('coach')}
                 onSignOut={handleSignOut}
                 onDeleteAccount={handleDeleteAccount}
@@ -2367,25 +2451,12 @@ export function App() {
 
       <nav className="lg:hidden fixed bottom-0 inset-x-0 z-30 border-t border-[var(--border-subtle)] bg-[var(--bg-canvas)]/95 backdrop-blur-md safe-bottom">
         <div
-          className={`max-w-xl mx-auto grid ${
-            settings.runnerFeaturesEnabled ? 'grid-cols-5' : 'grid-cols-4'
-          } h-16`}
+          className="max-w-xl mx-auto grid h-16"
+          style={{
+            gridTemplateColumns: `repeat(${desktopNavItems.length}, minmax(0, 1fr))`,
+          }}
         >
-          {(settings.runnerFeaturesEnabled
-            ? ([
-                { id: 'train', label: 'Train', icon: Dumbbell },
-                { id: 'plan', label: 'Run', icon: Footprints },
-                { id: 'history', label: 'History', icon: History },
-                { id: 'progress', label: 'Progress', icon: Activity },
-                { id: 'settings', label: 'Settings', icon: SettingsIcon },
-              ] as const)
-            : ([
-                { id: 'train', label: 'Train', icon: Dumbbell },
-                { id: 'history', label: 'History', icon: History },
-                { id: 'progress', label: 'Progress', icon: Activity },
-                { id: 'settings', label: 'Settings', icon: SettingsIcon },
-              ] as const)
-          ).map((item) => {
+          {desktopNavItems.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
             return (

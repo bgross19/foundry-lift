@@ -73,7 +73,7 @@ import {
   saveEmailDigestPreferences,
   sendTestWeeklyDigestEmail,
 } from '../lib/digestClient';
-import { COACHING_FEATURES_ENABLED } from '../lib/featureFlags';
+import { isCoachingFeaturesAvailable } from '../lib/featureFlags';
 import { downloadFile, workoutsToCsv } from '../lib/format';
 import { signInWithGoogle } from '../lib/googleAuth';
 import {
@@ -154,6 +154,7 @@ interface Props {
   onDeleteCustomExercise: (exerciseId: string) => void;
   onTriggerSync: () => void;
   onRefreshCoachLinks: () => Promise<void>;
+  coachingFeatureAvailable?: boolean;
   onOpenCoachWorkspace: () => void;
   onSignOut: () => Promise<void>;
   onDeleteAccount: () => Promise<void>;
@@ -304,6 +305,7 @@ export function SettingsView({
   onDeleteCustomExercise,
   onTriggerSync,
   onRefreshCoachLinks,
+  coachingFeatureAvailable = isCoachingFeaturesAvailable(),
   onOpenCoachWorkspace,
   onSignOut,
   onDeleteAccount,
@@ -789,7 +791,7 @@ export function SettingsView({
           label: 'Strava',
           icon: <Activity className="h-4 w-4 shrink-0" />,
         },
-        ...(COACHING_FEATURES_ENABLED
+        ...(coachingFeatureAvailable
           ? [
               {
                 id: 'coach' as const,
@@ -3008,16 +3010,16 @@ export function SettingsView({
             {stravaErr && <p className="text-xs text-[var(--amber)]">{stravaErr}</p>}
           </SettingsCard>
 
-          {COACHING_FEATURES_ENABLED && (
+          {coachingFeatureAvailable && (
             <SettingsCard
               wrapperClassName={getCardWrapperClass(showIntegrations, 'coach')}
               title="Coaching & Team"
               subtitle={
                 settings.coachModeEnabled
-                  ? 'Coach workspace enabled'
+                  ? 'Strength & Exercise coaching workspace enabled'
                   : athleteCoachLinks.length > 0
                   ? `${athleteCoachLinks.length} connected coach`
-                  : 'Coach rosters & athlete invite codes'
+                  : 'Assign exercises, track athlete sets & invite links'
               }
               icon={<Users className="h-4 w-4 text-[var(--accent)]" />}
               rightAction={
@@ -3038,7 +3040,7 @@ export function SettingsView({
                 <div>
                   <div className="font-medium">Enable Coach Workspace</div>
                   <div className="text-[11px] text-[var(--text-muted)]">
-                    Manage athlete rosters, squads, multi-week hybrid templates &amp; compliance
+                    Assign exact exercises, track athlete sets &amp; RPE, and manage rosters
                   </div>
                 </div>
                 <input
