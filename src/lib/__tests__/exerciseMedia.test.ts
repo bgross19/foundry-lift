@@ -4,6 +4,8 @@ import {
   ALL_EXERCISE_POSE_MEDIA,
   clearCachedExerciseImages,
   EXERCISE_IMAGE_CACHE_NAME,
+  EXERCISE_MOTION_CACHE_NAME,
+  getExerciseMotionMedia,
   getExercisePoseMedia,
 } from '../exerciseMedia';
 
@@ -68,6 +70,10 @@ describe('exercise pose illustrations', () => {
         ]),
       ],
       [
+        EXERCISE_MOTION_CACHE_NAME,
+        new Set(['https://app.example/media/exercises/pt_clamshell.mp4']),
+      ],
+      [
         'workbox-precache-v2',
         new Set([
           'https://app.example/foundry-lift/index.html',
@@ -101,8 +107,9 @@ describe('exercise pose illustrations', () => {
 
     try {
       const removed = await clearCachedExerciseImages();
-      expect(removed).toBe(3);
+      expect(removed).toBe(4);
       expect(store.has(EXERCISE_IMAGE_CACHE_NAME)).toBe(false);
+      expect(store.has(EXERCISE_MOTION_CACHE_NAME)).toBe(false);
       expect(
         store.get('workbox-precache-v2')?.has('https://app.example/foundry-lift/index.html')
       ).toBe(true);
@@ -118,5 +125,27 @@ describe('exercise pose illustrations', () => {
         (globalThis as Record<string, unknown>).window = originalWindow;
       }
     }
+  });
+
+  it('resolves looping motion URLs only for opted-in or forceAnimated exercises', () => {
+    // Non-animated exercises return null by default to avoid 404 requests
+    expect(getExerciseMotionMedia('bb_back_squat', true)).toBeNull();
+    expect(getExerciseMotionMedia('pt_clamshell', false, { forceAnimated: true })).toBeNull();
+    expect(
+      getExerciseMotionMedia('unknown_exercise', true, { forceAnimated: true })
+    ).toBeNull();
+
+    const defaultForced = getExerciseMotionMedia('pt_clamshell', true, {
+      forceAnimated: true,
+    });
+    expect(defaultForced).not.toBeNull();
+    expect(defaultForced?.mp4Src).toContain('media/exercises/pt_clamshell.mp4');
+    expect(defaultForced?.posterSrc).toContain('exercises/pt_clamshell.jpg');
+
+    const customBase = getExerciseMotionMedia('pt_clamshell', true, {
+      forceAnimated: true,
+      baseUrl: 'https://cdn.foundrylift.com/exercises/',
+    });
+    expect(customBase?.mp4Src).toBe('https://cdn.foundrylift.com/exercises/pt_clamshell.mp4');
   });
 });

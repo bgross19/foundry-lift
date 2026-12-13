@@ -78,6 +78,22 @@ export default defineConfig({
               },
             },
           },
+          {
+            urlPattern: ({ url }) =>
+              url.pathname.includes('/media/exercises/') &&
+              (url.pathname.endsWith('.mp4') || url.pathname.endsWith('.webm')),
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'foundry-exercise-motion-v1',
+              expiration: {
+                maxEntries: 60,
+                maxAgeSeconds: 60 * 60 * 24 * 90,
+              },
+              cacheableResponse: {
+                statuses: [0, 200],
+              },
+            },
+          },
         ],
       },
     }),
