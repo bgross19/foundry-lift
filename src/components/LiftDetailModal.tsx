@@ -16,8 +16,9 @@ import { formatWeightDisplay } from '../engine/progression';
 import { getEffortRatingMeta } from '../lib/effortRating';
 import { formatRest, formatVolume } from '../lib/format';
 import { buildLiftHistorySnapshot, buildLiftHowToGuide } from '../lib/liftDetail';
-import { getExercisePoseMedia } from '../lib/exerciseMedia';
+import { getExerciseMotionMedia, getExercisePoseMedia } from '../lib/exerciseMedia';
 import { useBackHandler } from '../lib/useBackHandler';
+import { ExerciseMotionPreview } from './ExerciseMotionPreview';
 import type {
   ExerciseDef,
   ExercisePreference,
@@ -141,6 +142,10 @@ export function LiftDetailModal({
     .map((eq) => EQUIPMENT_LABELS[eq] ?? eq)
     .join(', ');
   const poseMedia = getExercisePoseMedia(
+    exercise.id,
+    settings.showExerciseImages ?? true
+  );
+  const motionMedia = getExerciseMotionMedia(
     exercise.id,
     settings.showExerciseImages ?? true
   );
@@ -290,19 +295,14 @@ export function LiftDetailModal({
             )}
           </div>
 
-          {/* Reference Pose Illustration */}
+          {/* Reference Pose Illustration / Movement Loop */}
           {poseMedia && (
-            <figure className="rounded-xl overflow-hidden border border-[var(--border-subtle)] bg-[#F4F6FA]">
-              <img
-                src={poseMedia.src}
-                alt={poseMedia.alt}
-                loading="lazy"
-                className="w-full aspect-[3/2] object-cover block"
-              />
-              <figcaption className="px-3 py-1.5 text-[11px] text-slate-600 bg-[#F4F6FA] border-t border-slate-200/70">
-                {poseMedia.caption}
-              </figcaption>
-            </figure>
+            <ExerciseMotionPreview
+              posterSrc={poseMedia.src}
+              motionSrc={motionMedia?.mp4Src ?? null}
+              alt={poseMedia.alt}
+              caption={poseMedia.caption}
+            />
           )}
 
           {/* How to Perform */}

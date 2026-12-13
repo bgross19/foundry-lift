@@ -16,8 +16,15 @@
     "directory": "./dist",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/", "/index.html", "/landing", "/landing.html", "/app", "/app/*", "/unsubscribe"]
+    "run_worker_first": ["/", "/index.html", "/landing", "/landing.html", "/app", "/app/*", "/unsubscribe", "/media/exercises/*"]
   },
+  // Uncomment once Cloudflare R2 is enabled and the `foundry-exercise-media` bucket exists:
+  // "r2_buckets": [
+  //   {
+  //     "binding": "EXERCISE_MEDIA",
+  //     "bucket_name": "foundry-exercise-media"
+  //   }
+  // ],
   "observability": {
     "enabled": true,
     "traces": {

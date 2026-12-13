@@ -1,4 +1,11 @@
 export const EXERCISE_IMAGE_CACHE_NAME = 'foundry-exercise-images-v1';
+export const EXERCISE_MOTION_CACHE_NAME = 'foundry-exercise-motion-v1';
+
+/**
+ * Explicit opt-in set of exercise IDs whose looping `.mp4` clips have been
+ * uploaded to R2 (`foundry-exercise-media`), preventing 404 requests for static lifts.
+ */
+export const ANIMATED_EXERCISE_IDS: ReadonlySet<string> = new Set<string>([]);
 
 export interface ExercisePoseMedia {
   id: string;
@@ -892,11 +899,49 @@ export function getExercisePoseMedia(
   };
 }
 
-const EXERCISE_IMAGE_URL_RE = /\/(exercises|mobility)\/[^/]+\.jpg(\?.*)?$/i;
+export function resolveExerciseMotionUrl(
+  exerciseId: string,
+  baseOverride?: string | null
+): string {
+  const env = (import.meta as { env?: Record<string, string | undefined> }).env;
+  const rawOverride =
+    baseOverride !== undefined ? baseOverride : env?.VITE_EXERCISE_MEDIA_BASE_URL ?? '';
+  const customBase = typeof rawOverride === 'string' ? rawOverride.trim().replace(/\/+$/, '') : '';
+  if (customBase) {
+    return `${customBase}/${exerciseId}.mp4`;
+  }
+  const rawBase = env?.BASE_URL ?? '/';
+  if (rawBase === './' || rawBase === '.') {
+    return `https://app.foundrylift.com/media/exercises/${exerciseId}.mp4`;
+  }
+  const base = rawBase.endsWith('/') ? rawBase : `${rawBase}/`;
+  return `${base}media/exercises/${exerciseId}.mp4`;
+}
+
+export function getExerciseMotionMedia(
+  exerciseId: string,
+  enabled: boolean = true,
+  options?: { forceAnimated?: boolean; baseUrl?: string | null }
+): { mp4Src: string; posterSrc: string; alt: string; caption: string } | null {
+  const pose = getExercisePoseMedia(exerciseId, enabled);
+  if (!pose) return null;
+  if (!options?.forceAnimated && !ANIMATED_EXERCISE_IDS.has(exerciseId)) {
+    return null;
+  }
+  return {
+    mp4Src: resolveExerciseMotionUrl(exerciseId, options?.baseUrl),
+    posterSrc: pose.src,
+    alt: pose.alt,
+    caption: pose.caption,
+  };
+}
+
+const EXERCISE_IMAGE_URL_RE =
+  /\/(exercises|mobility|media\/exercises)\/[^/]+\.(jpg|mp4|webm)(\?.*)?$/i;
 
 /**
- * Removes cached exercise pose illustrations from the Cache Storage API
- * (both the dedicated runtime cache and any legacy Workbox entries).
+ * Removes cached exercise pose illustrations and looping motion clips from the
+ * Cache Storage API (both dedicated runtime caches and any legacy Workbox entries).
  */
 export async function clearCachedExerciseImages(): Promise<number> {
   if (typeof window === 'undefined' || !('caches' in window) || !window.caches) {
@@ -908,7 +953,10 @@ export async function clearCachedExerciseImages(): Promise<number> {
     for (const cacheName of cacheNames) {
       const cache = await window.caches.open(cacheName);
       const requests = await cache.keys();
-      if (cacheName === EXERCISE_IMAGE_CACHE_NAME) {
+      if (
+        cacheName === EXERCISE_IMAGE_CACHE_NAME ||
+        cacheName === EXERCISE_MOTION_CACHE_NAME
+      ) {
         removedCount += requests.length;
         await window.caches.delete(cacheName);
         continue;

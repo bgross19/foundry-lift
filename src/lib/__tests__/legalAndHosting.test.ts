@@ -151,4 +151,85 @@ describe('legal notices & Cloudflare hosting config', () => {
     expect(pwaRes.status).toBe(200);
     expect(await pwaRes.text()).toBe('served:/');
   });
+
+  it('serves R2 exercise motion clips with strict filename validation and HTTP 206 byte ranges', async () => {
+    const mockAssets = {
+      async fetch() {
+        return new Response('assets-fallback', { status: 200 });
+      },
+    };
+    const clipBytes = new TextEncoder().encode('0123456789');
+    const mockBucket = {
+      async get(key: string, options?: { range?: { offset?: number; length?: number } }) {
+        if (key !== 'exercises/pt_clamshell.mp4') return null;
+        if (options?.range) {
+          const offset = options.range.offset ?? 0;
+          const length = options.range.length ?? clipBytes.length - offset;
+          return {
+            body: clipBytes.slice(offset, offset + length),
+            size: clipBytes.length,
+            httpEtag: '"etag-pt-clamshell"',
+            httpMetadata: { contentType: 'video/mp4' },
+            range: { offset, length },
+          };
+        }
+        return {
+          body: clipBytes,
+          size: clipBytes.length,
+          httpEtag: '"etag-pt-clamshell"',
+          httpMetadata: { contentType: 'video/mp4' },
+        };
+      },
+    };
+
+    const traversalRes = await handleRequest(
+      new Request('https://app.foundrylift.com/media/exercises/%2e%2e%2fsecrets.mp4'),
+      mockAssets,
+      mockBucket
+    );
+    expect(traversalRes.status).toBe(400);
+
+    const badExtRes = await handleRequest(
+      new Request('https://app.foundrylift.com/media/exercises/pt_clamshell.jpg'),
+      mockAssets,
+      mockBucket
+    );
+    expect(badExtRes.status).toBe(400);
+
+    const noBindingRes = await handleRequest(
+      new Request('https://app.foundrylift.com/media/exercises/pt_clamshell.mp4'),
+      mockAssets
+    );
+    expect(noBindingRes.status).toBe(404);
+
+    const missingObjectRes = await handleRequest(
+      new Request('https://app.foundrylift.com/media/exercises/missing_clip.mp4'),
+      mockAssets,
+      mockBucket
+    );
+    expect(missingObjectRes.status).toBe(404);
+
+    const okRes = await handleRequest(
+      new Request('https://app.foundrylift.com/media/exercises/pt_clamshell.mp4'),
+      mockAssets,
+      mockBucket
+    );
+    expect(okRes.status).toBe(200);
+    expect(okRes.headers.get('content-type')).toBe('video/mp4');
+    expect(okRes.headers.get('accept-ranges')).toBe('bytes');
+    expect(okRes.headers.get('cache-control')).toBe('public, max-age=31536000, immutable');
+    expect(await okRes.text()).toBe('0123456789');
+
+    const rangeRes = await handleRequest(
+      new Request('https://app.foundrylift.com/media/exercises/pt_clamshell.mp4', {
+        headers: { Range: 'bytes=0-3' },
+      }),
+      mockAssets,
+      mockBucket
+    );
+    expect(rangeRes.status).toBe(206);
+    expect(rangeRes.headers.get('content-range')).toBe('bytes 0-3/10');
+    expect(rangeRes.headers.get('content-length')).toBe('4');
+    expect(await rangeRes.text()).toBe('0123');
+  });
 });
