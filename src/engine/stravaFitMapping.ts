@@ -219,6 +219,22 @@ export const FOUNDRY_TO_FIT_EXERCISE: Record<string, FitExerciseMapping> = {
   mob_cat_cow_child: { category: FIT_EXERCISE_CATEGORY.warmUp, categorySubtype: 7, isTimed: true }, // catCamel
   mob_doorway_pec_stretch: { category: FIT_EXERCISE_CATEGORY.warmUp, categorySubtype: 17, isTimed: true }, // shoulderCircles
   mob_dead_hang_decompress: { category: FIT_EXERCISE_CATEGORY.warmUp, categorySubtype: 15, isTimed: true }, // reachRollAndLift
+
+  // ==================== PHYSICAL THERAPY ====================
+  pt_clamshell: { category: FIT_EXERCISE_CATEGORY.hipRaise, categorySubtype: 6 }, // clamBridge
+  pt_monster_walk: { category: FIT_EXERCISE_CATEGORY.hipStability, categorySubtype: 29 }, // weightedStandingHipAbduction
+  pt_straight_leg_raise: { category: FIT_EXERCISE_CATEGORY.legRaise, categorySubtype: 8 }, // lyingStraightLegRaise
+  pt_terminal_knee_extension: { category: FIT_EXERCISE_CATEGORY.squat, categorySubtype: 0 }, // legPress
+  pt_step_down: { category: FIT_EXERCISE_CATEGORY.squat, categorySubtype: 66 }, // stepUp
+  pt_wall_sit_iso: { category: FIT_EXERCISE_CATEGORY.squat, categorySubtype: 61, isTimed: true }, // squat
+  pt_eccentric_heel_drop: { category: FIT_EXERCISE_CATEGORY.calfRaise, categorySubtype: 18 }, // standingCalfRaise
+  pt_ankle_band_4way: { category: FIT_EXERCISE_CATEGORY.warmUp, categorySubtype: 3 }, // ankleDorsiflexionWithBand
+  pt_shoulder_ext_rotation: { category: FIT_EXERCISE_CATEGORY.shoulderStability, categorySubtype: 1 }, // bandExternalRotation
+  pt_scapular_wall_slide: { category: FIT_EXERCISE_CATEGORY.shoulderStability, categorySubtype: 6 }, // floorIRaise
+  pt_prone_ytw: { category: FIT_EXERCISE_CATEGORY.shoulderStability, categorySubtype: 8 }, // floorTRaise
+  pt_bird_dog: { category: FIT_EXERCISE_CATEGORY.hipStability, categorySubtype: 1 }, // deadBug
+  pt_glute_bridge_march: { category: FIT_EXERCISE_CATEGORY.hipRaise, categorySubtype: 4 }, // bridgeWithLegExtension
+  pt_chin_tuck: { category: FIT_EXERCISE_CATEGORY.warmUp, categorySubtype: 1 }, // neckTilts
 };
 
 export const PATTERN_FALLBACKS: Record<MovementPattern, FitExerciseMapping> = {
@@ -236,6 +252,7 @@ export const PATTERN_FALLBACKS: Record<MovementPattern, FitExerciseMapping> = {
   core: { category: FIT_EXERCISE_CATEGORY.crunch, categorySubtype: 79 }, // weightedCrunch
   neck: { category: FIT_EXERCISE_CATEGORY.warmUp, categorySubtype: 1 }, // neckTilts
   mobility: { category: FIT_EXERCISE_CATEGORY.warmUp, categorySubtype: 8, isTimed: true }, // elbowToFootLunge
+  physical_therapy: { category: FIT_EXERCISE_CATEGORY.warmUp, categorySubtype: 0 }, // quadrupedRocking
 };
 
 export const KEYWORD_RULES: Array<{ test: RegExp; mapping: FitExerciseMapping }> = [

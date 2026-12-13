@@ -20,6 +20,7 @@ import {
   Dumbbell,
   Flame,
   GripVertical,
+  HeartPulse,
   Link2,
   Pin,
   Play,
@@ -37,8 +38,11 @@ import {
   MOBILITY_DAY_DEF,
   MOBILITY_DAY_KEY,
   MUSCLE_LABELS,
+  PT_DAY_DEF,
+  PT_DAY_KEY,
   SPLITS,
 } from '../data/splits';
+import { computePtProgress } from '../engine/physicalTherapy';
 import {
   calculateMuscleFreshness,
   getLeastReadyMuscles,
@@ -103,8 +107,11 @@ interface Props {
   isSignedIn?: boolean;
   requestedDayKey?: string | null;
   requestedPlannedWorkoutId?: string | null;
+  requestedOpenSchedule?: boolean;
   onConsumeRequestedDay?: () => void;
   onConsumeRequestedPlannedWorkout?: () => void;
+  onConsumeRequestedOpenSchedule?: () => void;
+  onEditPtSettings?: () => void;
   onSavePlannedWorkout?: (planned: PlannedWorkout) => void;
   onBatchSavePlannedWorkouts?: (plannedList: PlannedWorkout[]) => void;
   onDeletePlannedWorkout?: (plannedId: string) => void;
@@ -157,8 +164,11 @@ export function TrainView({
   isSignedIn = false,
   requestedDayKey,
   requestedPlannedWorkoutId,
+  requestedOpenSchedule,
   onConsumeRequestedDay,
   onConsumeRequestedPlannedWorkout,
+  onConsumeRequestedOpenSchedule,
+  onEditPtSettings,
   onSavePlannedWorkout,
   onBatchSavePlannedWorkouts,
   onDeletePlannedWorkout,
@@ -215,6 +225,21 @@ export function TrainView({
   const [loadedScheduledId, setLoadedScheduledId] = useState<string | null>(null);
   const [scheduledToast, setScheduledToast] = useState<string | null>(null);
 
+  const ptConfig = settings.physicalTherapy;
+  const ptEnabled = Boolean(ptConfig?.enabled);
+
+  useEffect(() => {
+    if (!ptEnabled && selectedDayKey === PT_DAY_KEY) {
+      setSelectedDayKey(recommendedDay.key);
+    }
+  }, [ptEnabled, selectedDayKey, recommendedDay.key]);
+
+  useEffect(() => {
+    if (!requestedOpenSchedule) return;
+    setShowScheduleModal(true);
+    onConsumeRequestedOpenSchedule?.();
+  }, [requestedOpenSchedule, onConsumeRequestedOpenSchedule]);
+
   useEffect(() => {
     if (!requestedPlannedWorkoutId) return;
     const match = plannedWorkouts.find((pw) => pw.id === requestedPlannedWorkoutId);
@@ -222,6 +247,7 @@ export function TrainView({
       if (
         match.strengthDayKey &&
         (match.strengthDayKey === MOBILITY_DAY_KEY ||
+          (ptEnabled && match.strengthDayKey === PT_DAY_KEY) ||
           split.days.some((d) => d.key === match.strengthDayKey))
       ) {
         setSelectedDayKey(match.strengthDayKey);
@@ -235,6 +261,7 @@ export function TrainView({
     requestedPlannedWorkoutId,
     plannedWorkouts,
     split.days,
+    ptEnabled,
     onConsumeRequestedPlannedWorkout,
   ]);
 
@@ -242,6 +269,7 @@ export function TrainView({
     if (!requestedDayKey || requestedPlannedWorkoutId) return;
     if (
       requestedDayKey === MOBILITY_DAY_KEY ||
+      (ptEnabled && requestedDayKey === PT_DAY_KEY) ||
       split.days.some((d) => d.key === requestedDayKey)
     ) {
       setEditedPreview(null);
@@ -250,7 +278,13 @@ export function TrainView({
       setSelectedDayKey(requestedDayKey);
     }
     onConsumeRequestedDay?.();
-  }, [requestedDayKey, requestedPlannedWorkoutId, split.days, onConsumeRequestedDay]);
+  }, [
+    requestedDayKey,
+    requestedPlannedWorkoutId,
+    split.days,
+    ptEnabled,
+    onConsumeRequestedDay,
+  ]);
 
   useEffect(() => {
     if (!scheduledToast) return;
@@ -424,8 +458,18 @@ export function TrainView({
   const activeDay =
     selectedDayKey === MOBILITY_DAY_KEY
       ? MOBILITY_DAY_DEF
+      : ptEnabled && selectedDayKey === PT_DAY_KEY
+      ? PT_DAY_DEF
       : split.days.find((d) => d.key === selectedDayKey) ?? recommendedDay;
   const isMobilityDay = activeDay.key === MOBILITY_DAY_KEY;
+  const isPtDay = activeDay.key === PT_DAY_KEY;
+  const isNonSplitDay = isMobilityDay || isPtDay;
+
+  const ptProgress = useMemo(
+    () =>
+      ptConfig?.enabled ? computePtProgress(ptConfig, completedWorkouts) : null,
+    [ptConfig, completedWorkouts]
+  );
 
   const freshness = useMemo(
     () => calculateMuscleFreshness(completedWorkouts, Date.now(), customExercises, stravaRuns),
@@ -495,12 +539,16 @@ export function TrainView({
         if (activeDay.key === MOBILITY_DAY_KEY) {
           return w.dayKey === MOBILITY_DAY_KEY;
         }
+        if (activeDay.key === PT_DAY_KEY) {
+          return w.dayKey === PT_DAY_KEY;
+        }
         return w.splitId === settings.activeSplit && w.dayKey === activeDay.key;
       }),
     [completedWorkouts, activeDay.key, settings.activeSplit]
   );
   const isRepeatingLast =
     !(isMobilityDay && leastReadyMuscles.length > 0) &&
+    !isPtDay &&
     (settings.defaultLineupMode ?? 'shuffle') === 'repeat' &&
     variationSeed === 0 &&
     !editedPreview &&
@@ -919,11 +967,12 @@ export function TrainView({
       completedWorkouts.find((w) => {
         if (!w.completedAt) return false;
         if (isMobilityDay) return w.dayKey === MOBILITY_DAY_KEY;
+        if (isPtDay) return w.dayKey === PT_DAY_KEY;
         return w.splitId === settings.activeSplit && w.dayKey === activeDay.key;
       }) ??
       completedWorkouts.find((w) => Boolean(w.completedAt)) ??
       null,
-    [completedWorkouts, isMobilityDay, settings.activeSplit, activeDay.key]
+    [completedWorkouts, isMobilityDay, isPtDay, settings.activeSplit, activeDay.key]
   );
   const inspectedMuscle = hoveredMuscle ?? targetMuscles[0] ?? null;
   const inspectedFreshness = inspectedMuscle ? freshness[inspectedMuscle] : null;
@@ -1018,6 +1067,20 @@ export function TrainView({
                 >
                   {MOBILITY_DAY_DEF.shortLabel}
                 </button>
+                {ptEnabled && (
+                  <button
+                    type="button"
+                    onClick={() => handleSelectDay(PT_DAY_KEY)}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition inline-flex items-center gap-1 ${
+                      isPtDay
+                        ? 'bg-[var(--blue)] text-white shadow-xs'
+                        : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    <HeartPulse className="h-3.5 w-3.5" />
+                    {PT_DAY_DEF.shortLabel}
+                  </button>
+                )}
               </div>
 
               <div ref={desktopGymMenuRef} className="relative">
@@ -1173,7 +1236,7 @@ export function TrainView({
                     ~{studioMetrics.estimatedMinutes} min
                   </div>
                   <div className="text-[11px] text-[var(--text-secondary)] tabular-nums mt-0.5">
-                    {previewWorkout.exercises.length} {isMobilityDay ? 'drills' : 'lifts'} ·{' '}
+                    {previewWorkout.exercises.length} {isNonSplitDay ? 'drills' : 'lifts'} ·{' '}
                     {studioMetrics.totalWorkingSets} working sets
                   </div>
                 </div>
@@ -1240,8 +1303,48 @@ export function TrainView({
                 </div>
               )}
 
+              {isPtDay && ptConfig && ptProgress && (
+                <div className="rounded-xl bg-[var(--blue-soft)]/50 border border-[var(--blue)]/35 px-3.5 py-2.5 text-xs space-y-1.5">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <div className="flex items-center gap-1.5 font-bold text-[var(--text-primary)]">
+                      <HeartPulse className="h-3.5 w-3.5 text-[var(--blue)] shrink-0" />
+                      <span>
+                        {ptConfig.programName} · Week {ptProgress.currentWeek} of{' '}
+                        {ptProgress.totalWeeks}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2 text-[11px]">
+                      <span className="font-semibold text-[var(--blue)] tabular-nums">
+                        {ptProgress.completedThisWeek}/{ptProgress.sessionsPerWeek} this wk ·{' '}
+                        {ptProgress.totalCompleted}/{ptProgress.totalTarget} total
+                      </span>
+                      {onEditPtSettings && (
+                        <button
+                          type="button"
+                          onClick={onEditPtSettings}
+                          className="underline font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                        >
+                          Edit PT Plan
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <div className="h-1.5 rounded-full bg-[var(--bg-card)] overflow-hidden">
+                    <div
+                      className="h-full bg-[var(--blue)] transition-all"
+                      style={{ width: `${ptProgress.completionPct}%` }}
+                    />
+                  </div>
+                  {ptConfig.notes && (
+                    <p className="text-[11px] text-[var(--text-secondary)]">
+                      Clinician note: {ptConfig.notes}
+                    </p>
+                  )}
+                </div>
+              )}
+
               {settings.runnerFeaturesEnabled &&
-                !isMobilityDay &&
+                !isNonSplitDay &&
                 bannerState.showTaperBanner &&
                 hybridLookahead.reason && (
                   <div className="rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs">
@@ -1263,7 +1366,7 @@ export function TrainView({
                 )}
 
               {settings.runnerFeaturesEnabled &&
-                !isMobilityDay &&
+                !isNonSplitDay &&
                 bannerState.showPreLongRunBanner &&
                 bannerState.combinedReason && (
                   <div className="rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs">
@@ -1294,7 +1397,7 @@ export function TrainView({
                 )}
 
               {/* Session Mode + Custom Muscle Selector */}
-              {!isMobilityDay && (
+              {!isNonSplitDay && (
                 <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/60 p-3 space-y-2">
                   <div className="flex items-center justify-between text-[11px] text-[var(--text-secondary)]">
                     <span className="font-semibold uppercase tracking-wider">Session Mode</span>
@@ -1340,7 +1443,7 @@ export function TrainView({
                 </div>
               )}
 
-              {settings.activeSplit === 'custom' && !isMobilityDay && (
+              {settings.activeSplit === 'custom' && !isNonSplitDay && (
                 <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/60 p-3">
                   <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)] mb-2">
                     Tap muscles on body map or pills to customize today
@@ -1428,6 +1531,8 @@ export function TrainView({
                             if (
                               scheduledStrengthToday.strengthDayKey &&
                               (scheduledStrengthToday.strengthDayKey === MOBILITY_DAY_KEY ||
+                                (ptEnabled &&
+                                  scheduledStrengthToday.strengthDayKey === PT_DAY_KEY) ||
                                 split.days.some(
                                   (d) => d.key === scheduledStrengthToday.strengthDayKey
                                 ))
@@ -1602,6 +1707,19 @@ export function TrainView({
           >
             {MOBILITY_DAY_DEF.shortLabel}
           </button>
+          {ptEnabled && (
+            <button
+              onClick={() => handleSelectDay(PT_DAY_KEY)}
+              className={`px-3 py-1.5 rounded-xl text-xs font-semibold shrink-0 border transition flex items-center gap-1.5 ${
+                isPtDay
+                  ? 'bg-[var(--blue)] border-[var(--blue)] text-white'
+                  : 'bg-[var(--bg-surface)] border-transparent text-[var(--text-secondary)]'
+              }`}
+            >
+              <HeartPulse className="h-3.5 w-3.5" />
+              {PT_DAY_DEF.shortLabel}
+            </button>
+          )}
         </div>
 
         {/* Mobility Least-Ready Recovery Banner */}
@@ -1626,9 +1744,46 @@ export function TrainView({
           </div>
         )}
 
+        {/* PT Prescribed Program & Adherence Banner (Mobile) */}
+        {isPtDay && ptConfig && ptProgress && (
+          <div className="mt-3 pt-3 border-t border-[var(--border-subtle)] space-y-1.5 text-[11px]">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-semibold text-[var(--blue)]">
+                {ptConfig.programName} · Week {ptProgress.currentWeek}/{ptProgress.totalWeeks}
+              </span>
+              <span className="tabular-nums text-[var(--text-secondary)] font-semibold">
+                {ptProgress.completedThisWeek}/{ptProgress.sessionsPerWeek} this wk ·{' '}
+                {ptProgress.totalCompleted}/{ptProgress.totalTarget}
+              </span>
+            </div>
+            <div className="h-1.5 rounded-full bg-[var(--bg-surface)] overflow-hidden">
+              <div
+                className="h-full bg-[var(--blue)] transition-all"
+                style={{ width: `${ptProgress.completionPct}%` }}
+              />
+            </div>
+            <div className="flex items-center justify-between gap-2 text-[10px] text-[var(--text-muted)]">
+              <span className="truncate">
+                {ptConfig.notes
+                  ? `Clinician note: ${ptConfig.notes}`
+                  : `${ptConfig.sessionsPerWeek}×/wk · ${ptConfig.durationWeeks} weeks`}
+              </span>
+              {onEditPtSettings && (
+                <button
+                  type="button"
+                  onClick={onEditPtSettings}
+                  className="underline text-[var(--text-secondary)] shrink-0"
+                >
+                  Edit PT Plan
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
         {/* Hybrid Race Taper Banner */}
         {settings.runnerFeaturesEnabled &&
-          !isMobilityDay &&
+          !isNonSplitDay &&
           bannerState.showTaperBanner &&
           hybridLookahead.reason && (
             <div className="mt-3 pt-3 border-t border-[var(--border-subtle)] flex items-center justify-between gap-2 text-[11px]">
@@ -1654,7 +1809,7 @@ export function TrainView({
 
         {/* Combined Leg-Aware Pre-Long-Run Banner */}
         {settings.runnerFeaturesEnabled &&
-          !isMobilityDay &&
+          !isNonSplitDay &&
           bannerState.showPreLongRunBanner &&
           bannerState.combinedReason && (
             <div className="mt-3 pt-3 border-t border-[var(--border-subtle)] flex items-center justify-between gap-2 text-[11px]">
@@ -1687,7 +1842,7 @@ export function TrainView({
           )}
 
         {/* Session Training Modifier */}
-        {!isMobilityDay && (
+        {!isNonSplitDay && (
           <div className="mt-3 pt-3 border-t border-[var(--border-subtle)]">
             <div className="flex items-center justify-between text-[11px] text-[var(--text-secondary)] mb-1.5">
               <span>Session Mode</span>
@@ -1734,7 +1889,7 @@ export function TrainView({
         )}
 
         {/* Custom Muscle Picker */}
-        {settings.activeSplit === 'custom' && !isMobilityDay && (
+        {settings.activeSplit === 'custom' && !isNonSplitDay && (
           <div className="mt-3 pt-3 border-t border-[var(--border-subtle)]">
             <div className="text-[11px] font-medium text-[var(--text-secondary)] mb-2">
               Tap muscles to train today:
@@ -1768,11 +1923,13 @@ export function TrainView({
                 ? leastReadyMuscles.length > 0
                   ? 'Recovery Focus · Least Ready'
                   : 'Full-Body Mobility Readiness'
+                : isPtDay
+                ? 'Prescribed Rehab Targets'
                 : 'Target Muscle Readiness'}
             </span>
             <div className="flex items-center gap-2">
               <span>
-                {previewWorkout.exercises.length} {isMobilityDay ? 'drills' : 'lifts'}
+                {previewWorkout.exercises.length} {isNonSplitDay ? 'drills' : 'lifts'}
               </span>
               <div className="flex rounded-lg bg-[var(--bg-surface)] p-0.5 text-[10px] font-semibold">
                 <button
@@ -1907,6 +2064,8 @@ export function TrainView({
                       if (
                         scheduledStrengthToday.strengthDayKey &&
                         (scheduledStrengthToday.strengthDayKey === MOBILITY_DAY_KEY ||
+                          (ptEnabled &&
+                            scheduledStrengthToday.strengthDayKey === PT_DAY_KEY) ||
                           split.days.some(
                             (d) => d.key === scheduledStrengthToday.strengthDayKey
                           ))
@@ -1984,6 +2143,8 @@ export function TrainView({
               <span className="truncate">
                 {isMobilityDay
                   ? 'Today’s Mobility Flow'
+                  : isPtDay
+                  ? settings.physicalTherapy?.programName?.trim() || 'Today’s PT Routine'
                   : 'Today’s Lineup (Compounds → Isolations)'}
               </span>
               {isRepeatingLast && (
@@ -2275,12 +2436,18 @@ export function TrainView({
                       className={`text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded ${
                         def.movementPattern === 'mobility'
                           ? 'bg-[var(--emerald-soft)] text-[var(--emerald)]'
+                          : def.movementPattern === 'physical_therapy'
+                          ? 'bg-[var(--blue-soft)] text-[var(--blue)]'
                           : def.category === 'compound'
                           ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
                           : 'bg-[var(--bg-surface)] text-[var(--text-secondary)]'
                       }`}
                     >
-                      {def.movementPattern === 'mobility' ? 'mobility' : def.category}
+                      {def.movementPattern === 'mobility'
+                        ? 'mobility'
+                        : def.movementPattern === 'physical_therapy'
+                        ? 'PT'
+                        : def.category}
                     </span>
                     <span className="text-[11px] text-[var(--text-muted)] tabular-nums">
                       {isTimedExercise(def)
@@ -2299,6 +2466,11 @@ export function TrainView({
                       <Dumbbell className="h-3 w-3 text-[var(--text-muted)]" />
                       {isTimedExercise(def) ? (
                         `Hold: ${firstWorking?.reps ?? exRow.targetRepMin}s per set`
+                      ) : def.movementPattern === 'physical_therapy' &&
+                        (firstWorking?.weight ?? 0) === 0 ? (
+                        `Prescribed: ${workingSets.length} × ${
+                          firstWorking?.reps ?? exRow.targetRepMin
+                        } reps`
                       ) : (
                         <>
                           Target:{' '}
@@ -2467,7 +2639,11 @@ export function TrainView({
                               day: 'numeric',
                             })}
                         {pw.strengthSnapshot?.exercises?.length
-                          ? ` · ${pw.strengthSnapshot.exercises.length} lifts saved`
+                          ? ` · ${pw.strengthSnapshot.exercises.length} ${
+                              pw.sport === 'mobility' || pw.sport === 'physical_therapy'
+                                ? 'drills'
+                                : 'lifts'
+                            } saved`
                           : ''}
                       </div>
                     </div>
@@ -2478,6 +2654,7 @@ export function TrainView({
                           if (
                             pw.strengthDayKey &&
                             (pw.strengthDayKey === MOBILITY_DAY_KEY ||
+                              (ptEnabled && pw.strengthDayKey === PT_DAY_KEY) ||
                               split.days.some((d) => d.key === pw.strengthDayKey))
                           ) {
                             setSelectedDayKey(pw.strengthDayKey);
@@ -2614,6 +2791,7 @@ export function TrainView({
                         if (
                           pw.strengthDayKey &&
                           (pw.strengthDayKey === MOBILITY_DAY_KEY ||
+                            (ptEnabled && pw.strengthDayKey === PT_DAY_KEY) ||
                             split.days.some((d) => d.key === pw.strengthDayKey))
                         ) {
                           setSelectedDayKey(pw.strengthDayKey);
@@ -2712,6 +2890,7 @@ export function TrainView({
         <ScheduleWorkoutModal
           previewWorkout={previewWorkout}
           isMobilityDay={isMobilityDay}
+          isPtDay={isPtDay}
           exerciseMap={exerciseMap}
           existingPlannedWorkouts={plannedWorkouts}
           settings={settings}

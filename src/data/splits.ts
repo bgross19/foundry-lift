@@ -686,6 +686,7 @@ export const SPLITS: Record<SplitId, SplitDef> = {
 };
 
 export const MOBILITY_DAY_KEY = 'mobility';
+export const PT_DAY_KEY = 'physical_therapy';
 
 export function normalizeSplitId(raw: unknown): SplitId {
   if (typeof raw === 'string' && raw in SPLITS) {
@@ -700,5 +701,14 @@ export const MOBILITY_DAY_DEF: SplitDayDef = {
   shortLabel: 'Mobility',
   description: 'Full-body mobility, hip openers, thoracic spine & recovery holds',
   targetMuscles: ['quads', 'hamstrings', 'glutes', 'calves', 'back', 'shoulders'],
+  slots: [],
+};
+
+export const PT_DAY_DEF: SplitDayDef = {
+  key: PT_DAY_KEY,
+  label: 'Physical Therapy',
+  shortLabel: 'PT',
+  description: 'Prescribed physical therapy routine, rehab drills & adherence tracking',
+  targetMuscles: ['quads', 'hamstrings', 'glutes', 'calves', 'shoulders', 'back', 'core', 'neck'],
   slots: [],
 };

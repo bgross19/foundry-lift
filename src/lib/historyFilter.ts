@@ -1,9 +1,14 @@
-import { formatGymProfileLabel, MOBILITY_DAY_KEY, MUSCLE_LABELS } from '../data/splits';
+import {
+  formatGymProfileLabel,
+  MOBILITY_DAY_KEY,
+  MUSCLE_LABELS,
+  PT_DAY_KEY,
+} from '../data/splits';
 import { toLocalDateString } from '../engine/hybridPlan';
 import type { PlannedWorkout } from '../types/running';
 import type { ExerciseDef, StravaRunSummary, Workout } from '../types/workout';
 
-export type HistoryActivityKind = 'lift' | 'run' | 'mobility';
+export type HistoryActivityKind = 'lift' | 'run' | 'mobility' | 'physical_therapy';
 
 export interface HistoryFilterOptions {
   query: string;
@@ -24,7 +29,7 @@ export interface HistoryMonthOption {
 }
 
 export interface HistoryWorkoutItem {
-  kind: 'lift' | 'mobility';
+  kind: 'lift' | 'mobility' | 'physical_therapy';
   id: string;
   dateKey: string;
   monthKey: string;
@@ -70,8 +75,15 @@ export function formatMonthKeyLabel(monthKey: string): string {
 export function classifyWorkoutKind(
   w: Workout,
   exerciseMap: Record<string, ExerciseDef>
-): 'lift' | 'mobility' {
+): 'lift' | 'mobility' | 'physical_therapy' {
+  if (w.dayKey === PT_DAY_KEY) return 'physical_therapy';
   if (w.dayKey === MOBILITY_DAY_KEY) return 'mobility';
+  if (
+    w.exercises.length > 0 &&
+    w.exercises.every((ex) => exerciseMap[ex.exerciseId]?.movementPattern === 'physical_therapy')
+  ) {
+    return 'physical_therapy';
+  }
   if (
     w.exercises.length > 0 &&
     w.exercises.every((ex) => exerciseMap[ex.exerciseId]?.movementPattern === 'mobility')
@@ -282,6 +294,12 @@ export function filterHistoryFeed(
     }
 
     if (item.kind === 'mobility' && 'mobility'.includes(q)) return true;
+    if (
+      item.kind === 'physical_therapy' &&
+      ('pt'.includes(q) || 'physical therapy'.includes(q) || 'rehab'.includes(q))
+    ) {
+      return true;
+    }
     return workoutMatchesQuery(item.workout, exerciseMap, q);
   });
 }

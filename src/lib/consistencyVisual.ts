@@ -62,6 +62,10 @@ export function getHeatmapCellVisual(day: HeatmapDay): HeatmapCellVisual {
     const names = day.mobilityTitles.length > 0 ? day.mobilityTitles.join(', ') : 'Mobility';
     parts.push(`Mobility: ${names}`);
   }
+  if ((day.ptCount ?? 0) > 0) {
+    const names = day.ptTitles && day.ptTitles.length > 0 ? day.ptTitles.join(', ') : 'Physical Therapy';
+    parts.push(`PT: ${names}`);
+  }
 
   const mode: HeatmapCellMode =
     day.activities.length === 1
@@ -105,6 +109,13 @@ export function formatHeatmapDayDetail(day: HeatmapDay, runUnit: RunDistanceUnit
         : `${day.mobilityCount} mobility`;
     parts.push(`Mobility: ${names}`);
   }
+  if ((day.ptCount ?? 0) > 0) {
+    const names =
+      day.ptTitles && day.ptTitles.length > 0
+        ? day.ptTitles.join(', ')
+        : `${day.ptCount} PT`;
+    parts.push(`PT: ${names}`);
+  }
 
   return parts.join(' · ');
 }
@@ -122,6 +133,9 @@ export function formatHeatmapTotals(stats: ConsistencyStats, showRuns: boolean):
   }
   if (stats.totalMobility > 0) {
     parts.push(`${stats.totalMobility} mobility`);
+  }
+  if ((stats.totalPt ?? 0) > 0) {
+    parts.push(`${stats.totalPt} PT`);
   }
 
   if (parts.length === 0) {

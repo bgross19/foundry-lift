@@ -4,6 +4,7 @@ import {
   normalizeGymProfileEquipmentMap,
   normalizeSplitId,
 } from '../data/splits';
+import { normalizePhysicalTherapyConfig } from '../engine/physicalTherapy';
 import type {
   ActiveRunPlanState,
   PlannedWorkout,
@@ -94,6 +95,7 @@ export function extractExtendedSettings(s: UserSettings): Record<string, unknown
       s.showExerciseImages ?? DEFAULT_SETTINGS.showExerciseImages,
     gymProfileEquipment: s.gymProfileEquipment ?? {},
     weeklyDigest: s.weeklyDigest ?? null,
+    physicalTherapy: s.physicalTherapy ?? null,
   };
 }
 
@@ -125,6 +127,7 @@ export function mergeExtendedSettings(
   | 'showExerciseImages'
   | 'gymProfileEquipment'
   | 'weeklyDigest'
+  | 'physicalTherapy'
 > {
   const ext =
     remoteJson && typeof remoteJson === 'object' && !Array.isArray(remoteJson)
@@ -225,6 +228,10 @@ export function mergeExtendedSettings(
       ext.weeklyDigest && typeof ext.weeklyDigest === 'object' && !Array.isArray(ext.weeklyDigest)
         ? (ext.weeklyDigest as WeeklyDigestPreferences)
         : localSettings.weeklyDigest,
+    physicalTherapy:
+      'physicalTherapy' in ext
+        ? normalizePhysicalTherapyConfig(ext.physicalTherapy)
+        : localSettings.physicalTherapy ?? null,
   };
 }
 

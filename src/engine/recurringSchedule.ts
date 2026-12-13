@@ -89,9 +89,10 @@ export function resolveRotatedSplitDayKeys(
   settings: UserSettings,
   startingDayKey: string,
   scope: RecurrenceScope,
-  isMobilityDay: boolean
+  isMobilityDay: boolean,
+  isPtDay: boolean = false
 ): string[] {
-  if (isMobilityDay || scope !== 'split_cycle') {
+  if (isMobilityDay || isPtDay || scope !== 'split_cycle') {
     return [startingDayKey];
   }
   const split = SPLITS[settings.activeSplit];
@@ -107,6 +108,7 @@ export function resolveRotatedSplitDayKeys(
 export function buildRecurringPlannedWorkouts(params: {
   previewWorkout: Workout;
   isMobilityDay: boolean;
+  isPtDay?: boolean;
   settings: UserSettings;
   completedWorkouts: Workout[];
   preferences: Record<string, ExercisePreference>;
@@ -118,6 +120,7 @@ export function buildRecurringPlannedWorkouts(params: {
   const {
     previewWorkout,
     isMobilityDay,
+    isPtDay = false,
     settings,
     completedWorkouts,
     preferences,
@@ -139,7 +142,8 @@ export function buildRecurringPlannedWorkouts(params: {
     settings,
     previewWorkout.dayKey,
     options.scope,
-    isMobilityDay
+    isMobilityDay,
+    isPtDay
   );
   const nowIso = new Date().toISOString();
   const userNote = options.notes.trim();
@@ -174,7 +178,10 @@ export function buildRecurringPlannedWorkouts(params: {
 
   return slots.map((slot) => {
     const isDeloadWeek =
-      !isMobilityDay && options.autoDeloadEvery4Weeks && slot.weekIndex % 4 === 0;
+      !isMobilityDay &&
+      !isPtDay &&
+      options.autoDeloadEvery4Weeks &&
+      slot.weekIndex % 4 === 0;
     const dayKey = dayKeys[slot.occurrenceIndex % dayKeys.length];
     const template = getTemplateFor(dayKey, isDeloadWeek);
     const title = isDeloadWeek ? `${template.title} (Deload)` : template.title;
@@ -197,7 +204,11 @@ export function buildRecurringPlannedWorkouts(params: {
     return {
       id: crypto.randomUUID(),
       scheduledDate: slot.dateYmd,
-      sport: isMobilityDay ? 'mobility' : 'strength',
+      sport: isPtDay
+        ? 'physical_therapy'
+        : isMobilityDay
+        ? 'mobility'
+        : 'strength',
       title,
       notes: combinedNote,
       status: 'planned',

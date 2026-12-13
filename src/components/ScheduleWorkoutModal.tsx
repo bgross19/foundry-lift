@@ -8,6 +8,10 @@ import {
   type RecurrenceScope,
 } from '../engine/recurringSchedule';
 import {
+  clampPtDurationWeeks,
+  suggestWeekdaysForFrequency,
+} from '../engine/physicalTherapy';
+import {
   getNotificationPermission,
   isNotificationSupported,
   requestNotificationPermission,
@@ -27,6 +31,7 @@ import type {
 interface Props {
   previewWorkout: Workout;
   isMobilityDay: boolean;
+  isPtDay?: boolean;
   exerciseMap: Record<string, ExerciseDef>;
   existingPlannedWorkouts?: PlannedWorkout[];
   settings: UserSettings;
@@ -73,6 +78,7 @@ function defaultDaysForStartDate(startYmd: string): number[] {
 export function ScheduleWorkoutModal({
   previewWorkout,
   isMobilityDay,
+  isPtDay = false,
   exerciseMap,
   existingPlannedWorkouts = [],
   settings,
@@ -97,7 +103,9 @@ export function ScheduleWorkoutModal({
     () => SPLITS[settings.activeSplit]?.days ?? [],
     [settings.activeSplit]
   );
-  const canCycleSplit = !isMobilityDay && splitDays.length > 1;
+  const isNonSplitDay = isMobilityDay || isPtDay;
+  const canCycleSplit = !isNonSplitDay && splitDays.length > 1;
+  const ptCfg = settings.physicalTherapy;
 
   const [selectedDate, setSelectedDate] = useState<string>(tomorrowYmd);
   const [reminderEnabled, setReminderEnabled] = useState<boolean>(false);
@@ -105,19 +113,25 @@ export function ScheduleWorkoutModal({
   const [notes, setNotes] = useState<string>('');
   const [saving, setSaving] = useState<boolean>(false);
 
-  // Recurring options
-  const [isRecurring, setIsRecurring] = useState<boolean>(false);
+  // Recurring options (auto-pre-filled when scheduling a PT program)
+  const [isRecurring, setIsRecurring] = useState<boolean>(isPtDay);
   const [recurrenceScope, setRecurrenceScope] = useState<RecurrenceScope>(
     canCycleSplit ? 'split_cycle' : 'single_workout'
   );
   const [recurrencePattern, setRecurrencePattern] =
     useState<RecurrencePattern>('days_of_week');
   const [selectedWeekdays, setSelectedWeekdays] = useState<number[]>(() =>
-    defaultDaysForStartDate(tomorrowYmd)
+    isPtDay && ptCfg
+      ? ptCfg.preferredDaysOfWeek?.length
+        ? ptCfg.preferredDaysOfWeek
+        : suggestWeekdaysForFrequency(ptCfg.sessionsPerWeek)
+      : defaultDaysForStartDate(tomorrowYmd)
   );
-  const [weeksCount, setWeeksCount] = useState<4 | 8 | 12>(8);
+  const [weeksCount, setWeeksCount] = useState<number>(() =>
+    isPtDay && ptCfg ? clampPtDurationWeeks(ptCfg.durationWeeks) : 8
+  );
   const [autoDeloadEvery4Weeks, setAutoDeloadEvery4Weeks] = useState<boolean>(
-    !isMobilityDay
+    !isNonSplitDay
   );
 
   const scheduledDateSet = useMemo(() => {
@@ -144,6 +158,7 @@ export function ScheduleWorkoutModal({
     return buildRecurringPlannedWorkouts({
       previewWorkout,
       isMobilityDay,
+      isPtDay,
       settings,
       completedWorkouts,
       preferences,
@@ -156,7 +171,7 @@ export function ScheduleWorkoutModal({
         pattern: recurrencePattern,
         daysOfWeek: selectedWeekdays,
         scope: canCycleSplit ? recurrenceScope : 'single_workout',
-        autoDeloadEvery4Weeks: !isMobilityDay && autoDeloadEvery4Weeks,
+        autoDeloadEvery4Weeks: !isNonSplitDay && autoDeloadEvery4Weeks,
         reminderEnabled,
         reminderTime: reminderEnabled ? reminderTime : null,
         reminderTimezone: reminderEnabled ? tz : null,
@@ -167,6 +182,7 @@ export function ScheduleWorkoutModal({
     isRecurring,
     previewWorkout,
     isMobilityDay,
+    isPtDay,
     settings,
     completedWorkouts,
     preferences,
@@ -178,6 +194,7 @@ export function ScheduleWorkoutModal({
     recurrencePattern,
     selectedWeekdays,
     canCycleSplit,
+    isNonSplitDay,
     recurrenceScope,
     autoDeloadEvery4Weeks,
     reminderEnabled,
@@ -218,7 +235,11 @@ export function ScheduleWorkoutModal({
       const planned: PlannedWorkout = {
         id: crypto.randomUUID(),
         scheduledDate: selectedDate,
-        sport: isMobilityDay ? 'mobility' : 'strength',
+        sport: isPtDay
+          ? 'physical_therapy'
+          : isMobilityDay
+          ? 'mobility'
+          : 'strength',
         title: previewWorkout.title,
         notes: notes.trim(),
         status: 'planned',
@@ -263,7 +284,7 @@ export function ScheduleWorkoutModal({
               <h2 className="text-base font-bold leading-tight truncate">Schedule Workout</h2>
               <p className="text-[11px] text-[var(--text-secondary)] truncate">
                 {previewWorkout.title} · {previewWorkout.exercises.length}{' '}
-                {isMobilityDay ? 'drills' : 'lifts'} ·{' '}
+                {isNonSplitDay ? 'drills' : 'lifts'} ·{' '}
                 {formatGymProfileLabel(previewWorkout.gymProfile)}
               </p>
             </div>
@@ -366,8 +387,9 @@ export function ScheduleWorkoutModal({
                     Make this recurring
                   </div>
                   <div className="text-[11px] text-[var(--text-muted)] leading-snug mt-0.5">
-                    Repeat on chosen weekdays or every other day — with optional split rotation
-                    and every-4-week auto-deload.
+                    {isPtDay
+                      ? 'Repeat across your prescribed PT schedule (days of week or every other day).'
+                      : 'Repeat on chosen weekdays or every other day — with optional split rotation and every-4-week auto-deload.'}
                   </div>
                 </div>
               </div>
@@ -477,25 +499,49 @@ export function ScheduleWorkoutModal({
                   <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-secondary)]">
                     Duration
                   </span>
-                  <div className="flex gap-1">
-                    {([4, 8, 12] as const).map((wk) => (
-                      <button
-                        key={wk}
-                        type="button"
-                        onClick={() => setWeeksCount(wk)}
-                        className={`px-2.5 h-7 rounded-lg border text-[11px] font-bold ${
-                          weeksCount === wk
-                            ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
-                            : 'border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-secondary)]'
-                        }`}
-                      >
-                        {wk} wks
-                      </button>
-                    ))}
+                  <div className="flex items-center gap-1 flex-wrap justify-end">
+                    {Array.from(
+                      new Set(
+                        isPtDay && ptCfg
+                          ? [clampPtDurationWeeks(ptCfg.durationWeeks), 4, 8, 12]
+                          : [4, 8, 12]
+                      )
+                    )
+                      .sort((a, b) => a - b)
+                      .map((wk) => (
+                        <button
+                          key={wk}
+                          type="button"
+                          onClick={() => setWeeksCount(wk)}
+                          className={`px-2.5 h-7 rounded-lg border text-[11px] font-bold ${
+                            weeksCount === wk
+                              ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
+                              : 'border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-secondary)]'
+                          }`}
+                        >
+                          {wk} wks
+                        </button>
+                      ))}
+                    {isPtDay && (
+                      <input
+                        type="number"
+                        min={1}
+                        max={24}
+                        value={weeksCount}
+                        onChange={(e) => {
+                          const v = Number(e.target.value);
+                          if (Number.isFinite(v) && v >= 1) {
+                            setWeeksCount(clampPtDurationWeeks(v));
+                          }
+                        }}
+                        aria-label="PT recurring duration weeks"
+                        className="w-14 h-7 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2 text-center text-[11px] font-bold tabular-nums"
+                      />
+                    )}
                   </div>
                 </div>
 
-                {!isMobilityDay && (
+                {!isNonSplitDay && (
                   <label className="rounded-xl bg-[var(--bg-card)] border border-[var(--border-subtle)] px-3 py-2.5 flex items-start justify-between gap-2.5 cursor-pointer">
                     <div className="flex items-start gap-2">
                       <RefreshCw
@@ -530,7 +576,7 @@ export function ScheduleWorkoutModal({
                       <span>
                         Preview ({recurringPreviewItems.length} sessions across {weeksCount} weeks)
                       </span>
-                      {autoDeloadEvery4Weeks && !isMobilityDay && (
+                      {autoDeloadEvery4Weeks && !isNonSplitDay && (
                         <span className="text-[var(--emerald)]">Deload wks: 4{weeksCount >= 8 ? ', 8' : ''}{weeksCount >= 12 ? ', 12' : ''}</span>
                       )}
                     </div>
@@ -611,7 +657,11 @@ export function ScheduleWorkoutModal({
               rows={2}
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
-              placeholder="e.g. Hit top set before work, slow eccentric on RDL..."
+              placeholder={
+                isPtDay
+                  ? 'e.g. Right knee rehab · ice 10 min after'
+                  : 'e.g. Hit top set before work, slow eccentric on RDL...'
+              }
               className="w-full rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] px-3 py-2 text-xs text-[var(--text-primary)] resize-none"
             />
           </div>

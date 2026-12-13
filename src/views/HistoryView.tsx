@@ -112,14 +112,16 @@ export function HistoryView({
     let lift = 0;
     let run = 0;
     let mobility = 0;
+    let physical_therapy = 0;
     let prs = 0;
     for (const item of unifiedItems) {
       if (item.kind === 'lift') lift++;
       else if (item.kind === 'run') run++;
+      else if (item.kind === 'physical_therapy') physical_therapy++;
       else mobility++;
       if (item.kind !== 'run' && item.prCount > 0) prs++;
     }
-    return { total: unifiedItems.length, lift, run, mobility, prs };
+    return { total: unifiedItems.length, lift, run, mobility, physical_therapy, prs };
   }, [unifiedItems]);
 
   const monthOptions = useMemo(() => extractUnifiedHistoryMonths(unifiedItems), [unifiedItems]);
@@ -379,6 +381,20 @@ export function HistoryView({
               <Sparkles className="h-3 w-3" />
               Mobility ({typeCounts.mobility})
             </button>
+            {typeCounts.physical_therapy > 0 && (
+              <button
+                type="button"
+                onClick={() => toggleActivityType('physical_therapy')}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border inline-flex items-center gap-1 transition ${
+                  selectedTypes.includes('physical_therapy')
+                    ? 'bg-[var(--blue)] border-[var(--blue)] text-white'
+                    : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                <HeartPulse className="h-3 w-3" />
+                PT ({typeCounts.physical_therapy})
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setPrsOnly((prev) => !prev)}
@@ -646,6 +662,11 @@ export function HistoryView({
                                 <Sparkles className="h-3 w-3 shrink-0" />
                                 Mobility
                               </span>
+                            ) : item.kind === 'physical_therapy' ? (
+                              <span className="inline-flex items-center gap-1 text-[var(--blue)] font-semibold">
+                                <HeartPulse className="h-3 w-3 shrink-0" />
+                                Physical Therapy
+                              </span>
                             ) : (
                               <span className="inline-flex items-center gap-1">
                                 <GymProfileIcon profile={w.gymProfile} className="h-3 w-3 shrink-0" />
@@ -727,8 +748,11 @@ export function HistoryView({
                           </span>
                         )}
                         <span>
-                          {w.exercises.length} {item.kind === 'mobility' ? 'drills' : 'lifts'} ·{' '}
-                          {workingCount} sets
+                          {w.exercises.length}{' '}
+                          {item.kind === 'mobility' || item.kind === 'physical_therapy'
+                            ? 'drills'
+                            : 'lifts'}{' '}
+                          · {workingCount} sets
                         </span>
                       </div>
 
@@ -763,6 +787,8 @@ export function HistoryView({
               ? 'Selected Run'
               : previewItem.kind === 'mobility'
               ? 'Selected Mobility Session'
+              : previewItem.kind === 'physical_therapy'
+              ? 'Selected PT Session'
               : 'Selected Workout';
 
           if (previewItem.kind === 'run') {
@@ -883,6 +909,8 @@ export function HistoryView({
                     <div className="text-xs text-[var(--text-secondary)]">
                       {previewItem.kind === 'mobility'
                         ? 'Mobility & Recovery Routine'
+                        : previewItem.kind === 'physical_therapy'
+                        ? 'Programmed Physical Therapy'
                         : formatGymProfileLabel(previewWorkout.gymProfile)}
                     </div>
                     <h3 className="text-lg font-extrabold mt-0.5">{previewWorkout.title}</h3>
@@ -897,7 +925,10 @@ export function HistoryView({
                       <span>&middot;</span>
                       <span>
                         {previewWorkout.exercises.length}{' '}
-                        {previewItem.kind === 'mobility' ? 'drills' : 'exercises'}
+                        {previewItem.kind === 'mobility' ||
+                        previewItem.kind === 'physical_therapy'
+                          ? 'drills'
+                          : 'exercises'}
                       </span>
                     </div>
                   </div>
