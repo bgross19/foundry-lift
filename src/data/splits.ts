@@ -391,6 +391,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   trainingModifier: 'normal',
   stravaAutoPost: false,
   stravaRichSummary: true,
+  nativeHealthSyncEnabled: false,
   units: 'lbs',
   theme: 'light',
   autoWarmups: true,

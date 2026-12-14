@@ -69,6 +69,7 @@ export function extractExtendedSettings(s: UserSettings): Record<string, unknown
     coachModeEnabled: Boolean(s.coachModeEnabled),
     ptModeEnabled: Boolean(s.ptModeEnabled),
     stravaRichSummary: s.stravaRichSummary !== false,
+    nativeHealthSyncEnabled: Boolean(s.nativeHealthSyncEnabled),
     runDistanceUnit: s.runDistanceUnit ?? null,
     runningPaceProfile: s.runningPaceProfile ?? null,
     activeRunPlan: s.activeRunPlan ?? null,
@@ -115,6 +116,7 @@ export function mergeExtendedSettings(
   | 'coachModeEnabled'
   | 'ptModeEnabled'
   | 'stravaRichSummary'
+  | 'nativeHealthSyncEnabled'
   | 'runDistanceUnit'
   | 'runningPaceProfile'
   | 'activeRunPlan'
@@ -181,6 +183,8 @@ export function mergeExtendedSettings(
       hasBool('ptModeEnabled') ?? localSettings.ptModeEnabled ?? false,
     stravaRichSummary:
       hasBool('stravaRichSummary') ?? localSettings.stravaRichSummary ?? true,
+    nativeHealthSyncEnabled:
+      hasBool('nativeHealthSyncEnabled') ?? localSettings.nativeHealthSyncEnabled ?? false,
     runDistanceUnit,
     runningPaceProfile:
       'runningPaceProfile' in ext

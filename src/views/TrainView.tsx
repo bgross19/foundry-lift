@@ -75,7 +75,12 @@ import {
   SWIPE_LOCK_PX,
 } from '../lib/lineupSwipe';
 import { computeDesktopStudioMetrics } from '../lib/workoutFocus';
+import {
+  computeWearableReadinessNote,
+  formatRecoverySummaryBadge,
+} from '../lib/wearablesClient';
 import type { PlannedWorkout } from '../types/running';
+import type { WearableRecoverySnapshot } from '../types/wearables';
 import type {
   ExerciseDef,
   ExercisePreference,
@@ -103,6 +108,7 @@ interface Props {
   customExercises: ExerciseDef[];
   stravaRuns: StravaRunSummary[];
   customMuscles: MuscleGroup[];
+  wearableRecovery?: WearableRecoverySnapshot | null;
   hasActiveDraft?: boolean;
   isSignedIn?: boolean;
   canUseCloudSync?: boolean;
@@ -163,6 +169,7 @@ export function TrainView({
   customExercises,
   stravaRuns,
   customMuscles,
+  wearableRecovery = null,
   hasActiveDraft = false,
   isSignedIn = false,
   canUseCloudSync = true,
@@ -1933,6 +1940,38 @@ export function TrainView({
         )}
 
         {/* Target Muscle Readiness (Bars vs Visual Body Map) */}
+        {wearableRecovery && (
+          <div className="mt-3 pt-3 border-t border-[var(--border-subtle)]">
+            <div className="rounded-xl bg-[var(--bg-surface)] px-3 py-2 flex flex-col gap-1">
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="font-bold flex items-center gap-1.5 text-[var(--text-primary)]">
+                  <HeartPulse className="h-3.5 w-3.5 text-[var(--emerald)] shrink-0" />
+                  {formatRecoverySummaryBadge(wearableRecovery)}
+                </span>
+                <span className="text-[10px] text-[var(--text-muted)] shrink-0">
+                  {wearableRecovery.recordedDate}
+                </span>
+              </div>
+              {(() => {
+                const note = computeWearableReadinessNote(wearableRecovery);
+                if (!note) return null;
+                return (
+                  <p
+                    className={`text-[11px] ${
+                      note.level === 'low'
+                        ? 'text-[var(--amber)] font-medium'
+                        : note.level === 'high'
+                        ? 'text-[var(--emerald)]'
+                        : 'text-[var(--text-secondary)]'
+                    }`}
+                  >
+                    {note.message}
+                  </p>
+                );
+              })()}
+            </div>
+          </div>
+        )}
         <div className="mt-3 pt-3 border-t border-[var(--border-subtle)]">
           <div className="flex items-center justify-between text-[11px] text-[var(--text-secondary)] mb-2">
             <span>

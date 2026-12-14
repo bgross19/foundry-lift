@@ -75,6 +75,7 @@ interface Props {
   activeCoaches?: CoachAthleteLink[];
   intervalsConnected?: boolean;
   garminConnected?: boolean;
+  appleWatchSupported?: boolean;
   tempoHqConnected?: boolean;
   onSyncTempoHq?: () => Promise<void>;
   onSavePlannedWorkout: (workout: PlannedWorkout) => void;
@@ -88,6 +89,7 @@ interface Props {
   onStartPrescribedLift?: (strengthDayKey?: string, plannedWorkoutId?: string) => void;
   onPushRunToIntervals?: (workout: PlannedWorkout) => Promise<void>;
   onPushRunToGarmin?: (workout: PlannedWorkout) => Promise<void>;
+  onPushRunToAppleWatch?: (workout: PlannedWorkout) => Promise<void>;
   stravaRuns?: StravaRunSummary[];
   stravaConnected?: boolean;
   onRefreshStravaRuns?: () => Promise<void>;
@@ -121,6 +123,7 @@ export function PlanView({
   activeCoaches = [],
   intervalsConnected = false,
   garminConnected = false,
+  appleWatchSupported = false,
   tempoHqConnected = false,
   onSyncTempoHq,
   onSavePlannedWorkout,
@@ -131,6 +134,7 @@ export function PlanView({
   onStartPrescribedLift,
   onPushRunToIntervals,
   onPushRunToGarmin,
+  onPushRunToAppleWatch,
   stravaRuns = [],
   stravaConnected = false,
   onRefreshStravaRuns,
@@ -1428,6 +1432,33 @@ export function PlanView({
                           : pw.garminScheduleId != null
                           ? 'Garmin ✓'
                           : 'Garmin'}
+                      </button>
+                    )}
+                    {pw.sport === 'run' && appleWatchSupported && onPushRunToAppleWatch && (
+                      <button
+                        type="button"
+                        disabled={pushingId === `apple:${pw.id}`}
+                        onClick={async () => {
+                          setPushingId(`apple:${pw.id}`);
+                          setFitFeedback(null);
+                          try {
+                            await onPushRunToAppleWatch(pw);
+                            setFitFeedback(
+                              `Scheduled "${pw.title}" straight to your Apple Watch Workout app.`
+                            );
+                          } catch (err) {
+                            setFitFeedback(
+                              err instanceof Error ? err.message : 'Apple Watch sync failed'
+                            );
+                          } finally {
+                            setPushingId(null);
+                          }
+                        }}
+                        className="h-8 px-2 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[11px] font-semibold flex items-center gap-1 disabled:opacity-50"
+                        title="Send structured intervals to Apple Watch (WorkoutKit)"
+                      >
+                        <Watch className="h-3 w-3 text-[var(--accent)]" />
+                        {pushingId === `apple:${pw.id}` ? 'Syncing' : 'Apple Watch'}
                       </button>
                     )}
                     {pw.sport === 'run' && intervalsConnected && onPushRunToIntervals && (
