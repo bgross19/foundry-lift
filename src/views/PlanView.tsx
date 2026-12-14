@@ -76,6 +76,7 @@ interface Props {
   intervalsConnected?: boolean;
   garminConnected?: boolean;
   appleWatchSupported?: boolean;
+  wahooConnected?: boolean;
   tempoHqConnected?: boolean;
   onSyncTempoHq?: () => Promise<void>;
   onSavePlannedWorkout: (workout: PlannedWorkout) => void;
@@ -90,6 +91,7 @@ interface Props {
   onPushRunToIntervals?: (workout: PlannedWorkout) => Promise<void>;
   onPushRunToGarmin?: (workout: PlannedWorkout) => Promise<void>;
   onPushRunToAppleWatch?: (workout: PlannedWorkout) => Promise<void>;
+  onPushRunToWahoo?: (workout: PlannedWorkout) => Promise<void>;
   stravaRuns?: StravaRunSummary[];
   stravaConnected?: boolean;
   onRefreshStravaRuns?: () => Promise<void>;
@@ -124,6 +126,7 @@ export function PlanView({
   intervalsConnected = false,
   garminConnected = false,
   appleWatchSupported = false,
+  wahooConnected = false,
   tempoHqConnected = false,
   onSyncTempoHq,
   onSavePlannedWorkout,
@@ -135,6 +138,7 @@ export function PlanView({
   onPushRunToIntervals,
   onPushRunToGarmin,
   onPushRunToAppleWatch,
+  onPushRunToWahoo,
   stravaRuns = [],
   stravaConnected = false,
   onRefreshStravaRuns,
@@ -1459,6 +1463,41 @@ export function PlanView({
                       >
                         <Watch className="h-3 w-3 text-[var(--accent)]" />
                         {pushingId === `apple:${pw.id}` ? 'Syncing' : 'Apple Watch'}
+                      </button>
+                    )}
+                    {pw.sport === 'run' && wahooConnected && onPushRunToWahoo && (
+                      <button
+                        type="button"
+                        disabled={pushingId === `wahoo:${pw.id}`}
+                        onClick={async () => {
+                          setPushingId(`wahoo:${pw.id}`);
+                          setFitFeedback(null);
+                          try {
+                            await onPushRunToWahoo(pw);
+                            setFitFeedback(
+                              `Synced "${pw.title}" directly to your Wahoo Cloud calendar.`
+                            );
+                          } catch (err) {
+                            setFitFeedback(
+                              err instanceof Error ? err.message : 'Wahoo sync failed'
+                            );
+                          } finally {
+                            setPushingId(null);
+                          }
+                        }}
+                        className={`h-8 px-2 rounded-lg border text-[11px] font-semibold flex items-center gap-1 disabled:opacity-50 ${
+                          pw.wahooPlanId != null
+                            ? 'bg-[var(--emerald-soft)] border-[var(--emerald)]/40 text-[var(--emerald)]'
+                            : 'bg-[var(--bg-surface)] border-[var(--border-subtle)]'
+                        }`}
+                        title="Push structured workout straight to Wahoo Cloud Plans API"
+                      >
+                        <Watch className="h-3 w-3 text-[var(--blue)]" />
+                        {pushingId === `wahoo:${pw.id}`
+                          ? 'Syncing'
+                          : pw.wahooPlanId != null
+                          ? 'Wahoo ✓'
+                          : 'Wahoo'}
                       </button>
                     )}
                     {pw.sport === 'run' && intervalsConnected && onPushRunToIntervals && (

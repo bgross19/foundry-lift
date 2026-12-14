@@ -112,6 +112,7 @@ import {
   isWearableOAuthState,
   loadWearableStatuses,
   parseWearableOAuthProvider,
+  pushPlannedRunToWahoo,
   saveNativeRecoverySnapshot,
   saveWearableStatuses,
   syncWearableRecovery,
@@ -1419,6 +1420,19 @@ export function App() {
     }
   };
 
+  const handlePushRunToWahoo = async (workout: PlannedWorkout) => {
+    const res = await pushPlannedRunToWahoo(workout, settings.runningPaceProfile ?? null);
+    if (res.wahooPlanId != null || res.wahooWorkoutId != null) {
+      const updated: PlannedWorkout = {
+        ...workout,
+        wahooPlanId: res.wahooPlanId,
+        wahooWorkoutId: res.wahooWorkoutId,
+        updatedAt: new Date().toISOString(),
+      };
+      handleSavePlannedWorkout(updated);
+    }
+  };
+
   const handleToggleLockScreenNotifications = async () => {
     if (settings.lockScreenNotifications) {
       handleUpdateSettings({ lockScreenNotifications: false });
@@ -2513,7 +2527,9 @@ export function App() {
                 intervalsConnected={intervalsStatus.connected}
                 garminConnected={garminStatus.connected}
                 appleWatchSupported={getNativeHealthPlatformInfo().appleWatchSupported}
+                wahooConnected={wearableStatuses.statuses.wahoo.connected}
                 onPushRunToAppleWatch={handlePushRunToAppleWatch}
+                onPushRunToWahoo={handlePushRunToWahoo}
                 tempoHqConnected={tempoHqStatus.connected}
                 onSyncTempoHq={handleSyncTempoHq}
                 onSavePlannedWorkout={handleSavePlannedWorkout}

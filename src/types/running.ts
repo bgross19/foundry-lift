@@ -73,6 +73,8 @@ export interface PlannedWorkout {
   intervalsEventId?: number | null;
   garminWorkoutId?: string | null;
   garminScheduleId?: string | null;
+  wahooPlanId?: string | null;
+  wahooWorkoutId?: string | null;
   coachId?: string | null;
   groupId?: string | null;
   coachComment?: string;

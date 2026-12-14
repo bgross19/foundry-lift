@@ -1,3 +1,5 @@
+import { compilePlannedRunToWahooPlanJson } from '../engine/wahooPlans';
+import type { PlannedWorkout, RunningPaceProfile } from '../types/running';
 import {
   CLOUD_WEARABLE_PROVIDERS,
   DEFAULT_ALL_WEARABLE_STATUSES,
@@ -38,6 +40,16 @@ export const WEARABLE_PROVIDER_META: Record<
     subtitle: 'Direct watch training plan & workout sync (partner API)',
     setupHint: 'Awaiting COROS Partner API approval — Intervals.icu syncs COROS today',
   },
+  wahoo: {
+    name: 'Wahoo Cloud (Plans API)',
+    subtitle: 'Pushes structured runs to Wahoo app & ELEMNT / RIVAL watches',
+    setupHint: 'Self-service app & production review at developers.wahooligan.com',
+  },
+  fitbit: {
+    name: 'Fitbit / Pixel Watch',
+    subtitle: 'Syncs Fitbit & Pixel Watch sleep, HRV & resting HR on web',
+    setupHint: 'Instant OAuth app registration at dev.fitbit.com',
+  },
 };
 
 export const WEARABLE_PROVIDER_LABELS: Record<WearableProvider, string> = {
@@ -45,6 +57,8 @@ export const WEARABLE_PROVIDER_LABELS: Record<WearableProvider, string> = {
   oura: 'Oura Ring',
   whoop: 'WHOOP',
   coros: 'COROS',
+  wahoo: 'Wahoo',
+  fitbit: 'Fitbit',
   apple_health: 'Apple Health',
   health_connect: 'Health Connect',
 };
@@ -233,6 +247,24 @@ export async function disconnectWearable(
   return normalizeWearableStatuses(raw);
 }
 
+export async function pushPlannedRunToWahoo(
+  workout: PlannedWorkout,
+  paceProfile?: RunningPaceProfile | null
+): Promise<{ synced: boolean; wahooPlanId: string | null; wahooWorkoutId: string | null }> {
+  const workoutPayload = compilePlannedRunToWahooPlanJson(workout, paceProfile);
+  return invokeWearablesBridge<{
+    synced: boolean;
+    wahooPlanId: string | null;
+    wahooWorkoutId: string | null;
+  }>({
+    action: 'push_wahoo_workout',
+    provider: 'wahoo',
+    plannedWorkoutId: workout.id,
+    scheduledDate: workout.scheduledDate,
+    workoutPayload,
+  });
+}
+
 export function formatRecoverySummaryBadge(snapshot: WearableRecoverySnapshot): string {
   const providerName = WEARABLE_PROVIDER_LABELS[snapshot.provider] ?? snapshot.provider;
   const parts: string[] = [];
@@ -288,4 +320,11 @@ export function computeWearableReadinessNote(
     };
   }
   return null;
+}
+
+export function shouldSuggestWearableRecoveryAction(
+  snapshot: WearableRecoverySnapshot | null
+): boolean {
+  if (!snapshot) return false;
+  return computeWearableReadinessNote(snapshot)?.level === 'low';
 }

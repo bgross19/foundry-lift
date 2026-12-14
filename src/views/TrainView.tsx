@@ -78,6 +78,7 @@ import { computeDesktopStudioMetrics } from '../lib/workoutFocus';
 import {
   computeWearableReadinessNote,
   formatRecoverySummaryBadge,
+  shouldSuggestWearableRecoveryAction,
 } from '../lib/wearablesClient';
 import type { PlannedWorkout } from '../types/running';
 import type { WearableRecoverySnapshot } from '../types/wearables';
@@ -1018,6 +1019,66 @@ export function TrainView({
     });
   };
 
+  const wearableNote = wearableRecovery
+    ? computeWearableReadinessNote(wearableRecovery)
+    : null;
+  const showWearableRecoveryActions =
+    shouldSuggestWearableRecoveryAction(wearableRecovery) &&
+    ((!isNonSplitDay && effectiveModifier !== 'deload') || !isMobilityDay);
+
+  const wearableRecoveryBanner = wearableRecovery ? (
+    <div className="rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] px-3 py-2 flex flex-col gap-1.5">
+      <div className="flex items-center justify-between gap-2 text-xs">
+        <span className="font-bold flex items-center gap-1.5 text-[var(--text-primary)]">
+          <HeartPulse className="h-3.5 w-3.5 text-[var(--emerald)] shrink-0" />
+          {formatRecoverySummaryBadge(wearableRecovery)}
+        </span>
+        <span className="text-[10px] text-[var(--text-muted)] shrink-0">
+          {wearableRecovery.recordedDate}
+        </span>
+      </div>
+      {wearableNote && (
+        <p
+          className={`text-[11px] ${
+            wearableNote.level === 'low'
+              ? 'text-[var(--amber)] font-medium'
+              : wearableNote.level === 'high'
+              ? 'text-[var(--emerald)]'
+              : 'text-[var(--text-secondary)]'
+          }`}
+        >
+          {wearableNote.message}
+        </p>
+      )}
+      {showWearableRecoveryActions && (
+        <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+          {!isNonSplitDay && effectiveModifier !== 'deload' && (
+            <button
+              type="button"
+              onClick={() => {
+                setEditedPreview(null);
+                setTaperOverrideDate(null);
+                onChangeModifier('deload');
+              }}
+              className="px-2.5 py-1 rounded-lg bg-[var(--amber-soft)] text-[var(--amber)] text-[11px] font-bold hover:brightness-105 transition"
+            >
+              Switch to Deload (-15%)
+            </button>
+          )}
+          {!isMobilityDay && (
+            <button
+              type="button"
+              onClick={() => handleSelectDay(MOBILITY_DAY_KEY)}
+              className="px-2.5 py-1 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[var(--text-primary)] text-[11px] font-semibold hover:bg-[var(--bg-card-hover)] transition"
+            >
+              Swap to Mobility
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  ) : null;
+
   return (
     <div className="space-y-5 pb-28">
       {/* ================= DESKTOP COMMAND CENTER HERO (>= 1024px) ================= */}
@@ -1408,6 +1469,8 @@ export function TrainView({
                     {bannerState.passiveStravaText}
                   </div>
                 )}
+
+              {wearableRecoveryBanner}
 
               {/* Session Mode + Custom Muscle Selector */}
               {!isNonSplitDay && (
@@ -1940,36 +2003,9 @@ export function TrainView({
         )}
 
         {/* Target Muscle Readiness (Bars vs Visual Body Map) */}
-        {wearableRecovery && (
+        {wearableRecoveryBanner && (
           <div className="mt-3 pt-3 border-t border-[var(--border-subtle)]">
-            <div className="rounded-xl bg-[var(--bg-surface)] px-3 py-2 flex flex-col gap-1">
-              <div className="flex items-center justify-between gap-2 text-xs">
-                <span className="font-bold flex items-center gap-1.5 text-[var(--text-primary)]">
-                  <HeartPulse className="h-3.5 w-3.5 text-[var(--emerald)] shrink-0" />
-                  {formatRecoverySummaryBadge(wearableRecovery)}
-                </span>
-                <span className="text-[10px] text-[var(--text-muted)] shrink-0">
-                  {wearableRecovery.recordedDate}
-                </span>
-              </div>
-              {(() => {
-                const note = computeWearableReadinessNote(wearableRecovery);
-                if (!note) return null;
-                return (
-                  <p
-                    className={`text-[11px] ${
-                      note.level === 'low'
-                        ? 'text-[var(--amber)] font-medium'
-                        : note.level === 'high'
-                        ? 'text-[var(--emerald)]'
-                        : 'text-[var(--text-secondary)]'
-                    }`}
-                  >
-                    {note.message}
-                  </p>
-                );
-              })()}
-            </div>
+            {wearableRecoveryBanner}
           </div>
         )}
         <div className="mt-3 pt-3 border-t border-[var(--border-subtle)]">

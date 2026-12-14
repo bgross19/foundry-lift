@@ -6,10 +6,11 @@ import {
   formatRecoverySummaryBadge,
   isWearableOAuthState,
   parseWearableOAuthProvider,
+  shouldSuggestWearableRecoveryAction,
 } from '../wearablesClient';
 
 describe('wearablesClient helpers', () => {
-  it('detects and parses wearable OAuth state parameters for polar, oura, whoop, and coros', () => {
+  it('detects and parses wearable OAuth state parameters for polar, oura, whoop, coros, wahoo, and fitbit', () => {
     expect(isWearableOAuthState('foundry_wearable:oura:abc123')).toBe(true);
     expect(isWearableOAuthState('foundry_garmin:xyz')).toBe(false);
     expect(isWearableOAuthState('foundry_strava')).toBe(false);
@@ -19,6 +20,8 @@ describe('wearablesClient helpers', () => {
     expect(parseWearableOAuthProvider('foundry_wearable:oura:222')).toBe('oura');
     expect(parseWearableOAuthProvider('foundry_wearable:whoop:333')).toBe('whoop');
     expect(parseWearableOAuthProvider('foundry_wearable:coros:444')).toBe('coros');
+    expect(parseWearableOAuthProvider('foundry_wearable:wahoo:555')).toBe('wahoo');
+    expect(parseWearableOAuthProvider('foundry_wearable:fitbit:666')).toBe('fitbit');
     expect(parseWearableOAuthProvider('foundry_wearable:unknown:555')).toBeNull();
   });
 
@@ -46,6 +49,8 @@ describe('wearablesClient helpers', () => {
       'Oura Ring Readiness 86 · HRV 64 ms · 7h 35m sleep'
     );
     expect(computeWearableReadinessNote(highSnap)?.level).toBe('high');
+    expect(shouldSuggestWearableRecoveryAction(highSnap)).toBe(false);
+    expect(shouldSuggestWearableRecoveryAction(null)).toBe(false);
 
     const lowSnap = {
       provider: 'whoop' as const,
@@ -58,5 +63,18 @@ describe('wearablesClient helpers', () => {
       strainScore: 16.5,
     };
     expect(computeWearableReadinessNote(lowSnap)?.level).toBe('low');
+    expect(shouldSuggestWearableRecoveryAction(lowSnap)).toBe(true);
+
+    const shortSleepFitbit = {
+      provider: 'fitbit' as const,
+      recordedDate: '2026-12-14',
+      readinessScore: null,
+      sleepScore: 62,
+      sleepDurationMin: 320,
+      hrvMs: 38,
+      restingHr: 61,
+      strainScore: null,
+    };
+    expect(shouldSuggestWearableRecoveryAction(shortSleepFitbit)).toBe(true);
   });
 });

@@ -1,4 +1,4 @@
-export type CloudWearableProvider = 'polar' | 'oura' | 'whoop' | 'coros';
+export type CloudWearableProvider = 'polar' | 'oura' | 'whoop' | 'coros' | 'wahoo' | 'fitbit';
 export type NativeHealthProvider = 'apple_health' | 'health_connect';
 export type WearableProvider = CloudWearableProvider | NativeHealthProvider;
 
@@ -35,6 +35,8 @@ export const CLOUD_WEARABLE_PROVIDERS: CloudWearableProvider[] = [
   'oura',
   'whoop',
   'coros',
+  'wahoo',
+  'fitbit',
 ];
 
 export const DEFAULT_CLOUD_WEARABLE_STATUSES: CloudWearableStatusMap = {
@@ -64,6 +66,22 @@ export const DEFAULT_CLOUD_WEARABLE_STATUSES: CloudWearableStatusMap = {
   },
   coros: {
     provider: 'coros',
+    configured: false,
+    connected: false,
+    externalUserId: null,
+    connectedAt: null,
+    lastSyncedAt: null,
+  },
+  wahoo: {
+    provider: 'wahoo',
+    configured: false,
+    connected: false,
+    externalUserId: null,
+    connectedAt: null,
+    lastSyncedAt: null,
+  },
+  fitbit: {
+    provider: 'fitbit',
     configured: false,
     connected: false,
     externalUserId: null,

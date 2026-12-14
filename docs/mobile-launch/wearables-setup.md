@@ -53,5 +53,23 @@ Privacy / Terms URLs (if requested):
 
 ---
 
+## 4. Wahoo Cloud / Plans API (`api.wahooligan.com`)
+1. Sign in at **https://developers.wahooligan.com/** and create a Sandbox application (`Foundry`).
+2. Add Redirect URIs `https://app.foundrylift.com/` and `com.foundrylift.app://auth-callback` and request scopes `user_read workouts_read workouts_write plans_read plans_write offline_data`.
+3. Add to **Supabase Edge Functions → Secrets**:
+   - `WAHOO_CLIENT_ID`
+   - `WAHOO_CLIENT_SECRET`
+
+---
+
+## 5. Fitbit Web API (Fitbit & Pixel Watch)
+1. Register an OAuth 2.0 application at **https://dev.fitbit.com/apps/new** (OAuth 2.0 Application Type: **Server**).
+2. Set Callback URLs to `https://app.foundrylift.com/` and `com.foundrylift.app://auth-callback`.
+3. Add to **Supabase Edge Functions → Secrets**:
+   - `FITBIT_CLIENT_ID`
+   - `FITBIT_CLIENT_SECRET`
+
+---
+
 ## Verification
 After adding any pair of secrets above in Supabase, open **Settings → Watches & Recovery Wearables** inside Foundry and refresh. That provider badge immediately switches from **Setup Needed** to **Ready**, and linking pulls Readiness, Sleep duration/score, HRV, and Resting HR straight onto the **Train** readiness card.
