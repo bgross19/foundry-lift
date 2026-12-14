@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import {
   Activity,
+  Bike,
   Calculator,
   Calendar,
   CalendarPlus,
@@ -61,6 +62,7 @@ import {
   DIGEST_HOUR_OPTIONS,
   formatDigestScheduleLabel,
 } from '../engine/weeklyDigest';
+import { hasEnduranceFeatures } from '../lib/enduranceSports';
 import {
   countEnabledEquipment,
   EQUIPMENT_CATEGORIES,
@@ -631,22 +633,48 @@ export function SettingsView({
     onUpdateSettings({ progressStatCards: [...selectedStatIds.slice(1), statId] });
   };
 
+  const enduranceEnabled = hasEnduranceFeatures(settings);
+  const enduranceModeLabel =
+    settings.runnerFeaturesEnabled && settings.cyclingFeaturesEnabled
+      ? 'Running & Cycling'
+      : settings.runnerFeaturesEnabled
+      ? 'Running'
+      : settings.cyclingFeaturesEnabled
+      ? 'Cycling'
+      : 'Off';
+
   const handleToggleRunnerFeatures = (enabled: boolean) => {
     if (enabled) {
       onUpdateSettings({ runnerFeaturesEnabled: true });
-      if (stravaStatus.connected && stravaRunsCount === 0) {
+      if (stravaStatus.connected) {
         void onRefreshStravaRuns().catch(() => {});
       }
       return;
     }
 
     const patch: Partial<UserSettings> = { runnerFeaturesEnabled: false };
-    if (settings.trainingModifier === 'pre_long_run') {
+    if (settings.trainingModifier === 'pre_long_run' && !settings.cyclingFeaturesEnabled) {
       patch.trainingModifier = 'normal';
     }
     if (settings.activeSplit === 'runner') {
       patch.activeSplit = 'ppl';
       patch.liftsPerWorkout = SPLITS.ppl.defaultLifts;
+    }
+    onUpdateSettings(patch);
+  };
+
+  const handleToggleCyclingFeatures = (enabled: boolean) => {
+    if (enabled) {
+      onUpdateSettings({ cyclingFeaturesEnabled: true });
+      if (stravaStatus.connected) {
+        void onRefreshStravaRuns().catch(() => {});
+      }
+      return;
+    }
+
+    const patch: Partial<UserSettings> = { cyclingFeaturesEnabled: false };
+    if (settings.trainingModifier === 'pre_long_run' && !settings.runnerFeaturesEnabled) {
+      patch.trainingModifier = 'normal';
     }
     onUpdateSettings(patch);
   };
@@ -2669,10 +2697,10 @@ export function SettingsView({
 
           <SettingsCard
             wrapperClassName={getCardWrapperClass(showIntegrations, 'runner')}
-            title="Runner Features & Watch Sync"
+            title="Endurance Sports & Watch Sync"
             subtitle={
-              settings.runnerFeaturesEnabled
-                ? `Active (${getEffectiveRunUnit(settings)}) · ${
+              enduranceEnabled
+                ? `${enduranceModeLabel} (${getEffectiveRunUnit(settings)}) · ${
                     garminStatus.connected
                       ? 'Garmin Connect linked'
                       : intervalsStatus.connected
@@ -2681,16 +2709,22 @@ export function SettingsView({
                   }`
                 : 'Off'
             }
-            icon={<Footprints className="h-4 w-4 text-[var(--accent)]" />}
+            icon={
+              settings.cyclingFeaturesEnabled && !settings.runnerFeaturesEnabled ? (
+                <Bike className="h-4 w-4 text-[var(--accent)]" />
+              ) : (
+                <Footprints className="h-4 w-4 text-[var(--accent)]" />
+              )
+            }
             badge={
               <span
                 className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${
-                  settings.runnerFeaturesEnabled
+                  enduranceEnabled
                     ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
                     : 'bg-[var(--bg-surface)] text-[var(--text-secondary)]'
                 }`}
               >
-                {settings.runnerFeaturesEnabled ? 'Active' : 'Off'}
+                {enduranceEnabled ? enduranceModeLabel : 'Off'}
               </span>
             }
             isOpen={isSectionOpen('runner')}
@@ -2698,9 +2732,9 @@ export function SettingsView({
           >
             <label className="flex items-center justify-between gap-3 text-xs cursor-pointer">
               <div>
-                <div className="font-medium">Enable runner &amp; marathon tools</div>
+                <div className="font-medium">Enable Running &amp; marathon tools</div>
                 <div className="text-[11px] text-[var(--text-muted)]">
-                  Adds the Plan calendar tab, Pre-Long-Run mode, Runner split &amp; Strava run
+                  Shows Run calendar workouts, 5K–Marathon plans, Runner split &amp; Strava run
                   recovery.
                 </div>
               </div>
@@ -2712,10 +2746,58 @@ export function SettingsView({
               />
             </label>
 
-            {settings.runnerFeaturesEnabled && (
+            <label className="pt-2 border-t border-[var(--border-subtle)] flex items-center justify-between gap-3 text-xs cursor-pointer">
+              <div>
+                <div className="font-medium">Enable Cycling &amp; bike computer tools</div>
+                <div className="text-[11px] text-[var(--text-muted)]">
+                  Shows Ride scheduling with FTP power zones, pushes to Garmin/Wahoo/Intervals &amp;
+                  pulls Strava rides.
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                checked={Boolean(settings.cyclingFeaturesEnabled)}
+                onChange={(e) => handleToggleCyclingFeatures(e.target.checked)}
+                className="h-4 w-4 shrink-0 accent-[var(--accent)]"
+              />
+            </label>
+
+            {settings.cyclingFeaturesEnabled && (
+              <div className="pt-2 border-t border-[var(--border-subtle)] flex items-center justify-between gap-3 text-xs">
+                <div>
+                  <div className="font-medium">Cycling FTP (Watts)</div>
+                  <div className="text-[11px] text-[var(--text-muted)]">
+                    Used to convert Z1–Z7 power targets into watts for Garmin, Wahoo &amp; Apple Watch
+                  </div>
+                </div>
+                <input
+                  type="number"
+                  min={50}
+                  max={600}
+                  placeholder="e.g. 250"
+                  value={settings.cyclingFtpWatts ?? ''}
+                  onChange={(e) => {
+                    const raw = e.target.value.trim();
+                    if (!raw) {
+                      onUpdateSettings({ cyclingFtpWatts: null });
+                      return;
+                    }
+                    const parsed = Number(raw);
+                    if (Number.isFinite(parsed) && parsed > 0) {
+                      onUpdateSettings({
+                        cyclingFtpWatts: Math.max(50, Math.min(600, Math.round(parsed))),
+                      });
+                    }
+                  }}
+                  className="w-24 h-8 px-2.5 rounded-lg bg-[var(--bg-input)] border border-[var(--border-subtle)] text-center font-bold tabular-nums"
+                />
+              </div>
+            )}
+
+            {enduranceEnabled && (
               <div className="pt-2 border-t border-[var(--border-subtle)] flex items-center justify-between text-xs">
                 <div>
-                  <div className="font-medium">Running Distance Unit</div>
+                  <div className="font-medium">Endurance Distance Unit</div>
                   <div className="text-[11px] text-[var(--text-muted)]">
                     Track interval meters stay selectable per step
                   </div>
@@ -2742,7 +2824,7 @@ export function SettingsView({
               </div>
             )}
 
-            {settings.runnerFeaturesEnabled && userEmail && (
+            {enduranceEnabled && userEmail && (
               <div className="pt-3 border-t border-[var(--border-subtle)] space-y-2.5 text-xs">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5 font-bold">
@@ -2840,7 +2922,7 @@ export function SettingsView({
               </div>
             )}
 
-            {settings.runnerFeaturesEnabled && userEmail && (
+            {enduranceEnabled && userEmail && (
               <div className="pt-3 border-t border-[var(--border-subtle)] space-y-2.5 text-xs">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-1.5 font-bold">
@@ -3331,7 +3413,7 @@ export function SettingsView({
             subtitle={
               stravaStatus.connected
                 ? stravaStatus.athleteName ?? 'Connected'
-                : 'Two-way sync for runs & strength sessions'
+                : 'Two-way sync for rides, runs & strength sessions'
             }
             icon={<Activity className="h-4 w-4 text-[#FC4C02]" />}
             badge={
@@ -3360,15 +3442,25 @@ export function SettingsView({
                       {stravaStatus.athleteName ?? 'Strava Athlete'}
                     </div>
                     <div className="text-[11px] text-[var(--text-muted)]">
-                      {settings.runnerFeaturesEnabled
-                        ? `${stravaRunsCount} recent run${
-                            stravaRunsCount === 1 ? '' : 's'
+                      {enduranceEnabled
+                        ? `${stravaRunsCount} recent ${
+                            settings.cyclingFeaturesEnabled && !settings.runnerFeaturesEnabled
+                              ? stravaRunsCount === 1
+                                ? 'ride'
+                                : 'rides'
+                              : settings.cyclingFeaturesEnabled
+                              ? stravaRunsCount === 1
+                                ? 'activity'
+                                : 'activities'
+                              : stravaRunsCount === 1
+                              ? 'run'
+                              : 'runs'
                           } loaded (30d)`
                         : 'Ready to upload finished strength & mobility sessions'}
                     </div>
                   </div>
                   <div className="flex items-center gap-1.5 shrink-0">
-                    {settings.runnerFeaturesEnabled && (
+                    {enduranceEnabled && (
                       <button
                         type="button"
                         disabled={stravaBusy}
@@ -3378,7 +3470,7 @@ export function SettingsView({
                           try {
                             await onRefreshStravaRuns();
                           } catch (e) {
-                            setStravaErr(e instanceof Error ? e.message : 'Run sync failed');
+                            setStravaErr(e instanceof Error ? e.message : 'Strava sync failed');
                           } finally {
                             setStravaBusy(false);
                           }
@@ -3388,7 +3480,11 @@ export function SettingsView({
                         <RefreshCw
                           className={`h-3.5 w-3.5 ${stravaBusy ? 'animate-spin' : ''}`}
                         />
-                        Sync Runs
+                        {settings.cyclingFeaturesEnabled && !settings.runnerFeaturesEnabled
+                          ? 'Sync Rides'
+                          : settings.cyclingFeaturesEnabled
+                          ? 'Sync Strava'
+                          : 'Sync Runs'}
                       </button>
                     )}
                     <button
@@ -3447,8 +3543,8 @@ export function SettingsView({
             ) : (
               <div className="space-y-2.5">
                 <p className="text-xs text-[var(--text-secondary)]">
-                  {settings.runnerFeaturesEnabled
-                    ? 'Push completed lifts to Strava with full sets & PRs, and pull your runs to match Plan workouts & adjust leg readiness.'
+                  {enduranceEnabled
+                    ? 'Push completed lifts to Strava with full sets & PRs, and pull your runs/rides to match Plan workouts & adjust leg readiness.'
                     : 'Push completed lifts and mobility sessions to Strava with full sets, reps, weights & PRs.'}
                 </p>
                 <button

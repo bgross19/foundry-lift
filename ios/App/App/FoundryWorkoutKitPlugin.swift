@@ -215,6 +215,8 @@ public class FoundryWorkoutKitPlugin: CAPPlugin, CAPBridgedPlugin {
                 }
 
                 let displayName = (workoutDict["displayName"] as? String) ?? "Foundry Run"
+                let activityTypeRaw = (workoutDict["activityType"] as? String) ?? "running"
+                let activityType: HKWorkoutActivityType = activityTypeRaw == "cycling" ? .cycling : .running
                 let blocksRaw = (workoutDict["blocks"] as? [[String: Any]]) ?? []
 
                 func parseStep(_ s: [String: Any]) -> WorkoutStep {
@@ -235,6 +237,10 @@ public class FoundryWorkoutKitPlugin: CAPPlugin, CAPBridgedPlugin {
                        let high = s["alertHigh"] as? Double {
                         if alertType == "speed_range" {
                             workoutStep.alert = .speed(low...high, unit: .metersPerSecond)
+                        } else if alertType == "power_range" {
+                            workoutStep.alert = .power(low...high, unit: .watts)
+                        } else if alertType == "power_zone" {
+                            workoutStep.alert = .power(zone: max(1, min(7, Int(low))))
                         } else if alertType == "heart_rate_zone" {
                             workoutStep.alert = .heartRate(zone: max(1, min(5, Int(low))))
                         } else if alertType == "heart_rate_range" {
@@ -262,7 +268,7 @@ public class FoundryWorkoutKitPlugin: CAPPlugin, CAPBridgedPlugin {
                 }
 
                 let custom = CustomWorkout(
-                    activity: .running,
+                    activity: activityType,
                     location: .outdoor,
                     displayName: displayName,
                     warmup: warmupStep,

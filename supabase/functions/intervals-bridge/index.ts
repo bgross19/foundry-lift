@@ -206,7 +206,7 @@ Deno.serve(async (req: Request) => {
           body: JSON.stringify([
             {
               category: "WORKOUT",
-              type: "Run",
+              type: payload?.sport === "bike" ? "Ride" : "Run",
               start_date_local: `${scheduledDate}T08:00:00`,
               name: title,
               description,

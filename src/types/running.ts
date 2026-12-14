@@ -6,13 +6,24 @@ export type RunStepDurationType = 'distance' | 'time' | 'open';
 export type RunStepIntensity = 'warmup' | 'active' | 'recovery' | 'rest' | 'cooldown';
 
 export type PaceZoneId = 'easy' | 'marathon' | 'threshold' | 'interval' | 'repetition';
-export type RunTargetType = 'open' | 'pace_zone' | 'pace_range' | 'hr_zone' | 'hr_range' | 'rpe';
+export type RunTargetType =
+  | 'open'
+  | 'pace_zone'
+  | 'pace_range'
+  | 'power_zone'
+  | 'power_range'
+  | 'hr_zone'
+  | 'hr_range'
+  | 'rpe';
 
 export interface RunStepTarget {
   type: RunTargetType;
   paceZone?: PaceZoneId;
   fastSecPerKm?: number;
   slowSecPerKm?: number;
+  powerZone?: number; // 1..7 cycling Coggan power zone
+  powerLowWatts?: number;
+  powerHighWatts?: number;
   hrZone?: number;
   hrLowBpm?: number;
   hrHighBpm?: number;
@@ -43,7 +54,12 @@ export type RunWorkoutNode = RunLeafStep | RunRepeatBlock;
 
 export type RunCategory = 'easy' | 'workout' | 'tempo' | 'long_run' | 'race' | 'recovery';
 export type RunPriority = 'easy' | 'key' | 'long_run' | 'race';
-export type PlannedWorkoutSport = 'run' | 'strength' | 'mobility' | 'physical_therapy';
+export type PlannedWorkoutSport =
+  | 'run'
+  | 'bike'
+  | 'strength'
+  | 'mobility'
+  | 'physical_therapy';
 export type PlannedWorkoutStatus = 'planned' | 'completed' | 'skipped';
 export type PlannedWorkoutSource = 'manual' | 'plan' | 'coach' | 'tempohq';
 
@@ -193,6 +209,7 @@ export interface ActiveRunPlanState {
 
 export interface SavedRunWeekRoutineItem {
   dayOfWeek: number; // 0 = Mon .. 6 = Sun
+  sport?: 'run' | 'bike';
   title: string;
   notes: string;
   runCategory?: RunCategory;

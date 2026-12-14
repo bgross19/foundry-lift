@@ -1,3 +1,4 @@
+import { isCyclingStravaSportType } from '../lib/enduranceSports';
 import {
   getEffortRatingMeta,
   isMobilityContext,
@@ -17,6 +18,8 @@ export interface RunningLegFatigue {
   penalties: Record<'quads' | 'hamstrings' | 'glutes' | 'calves', number>;
   weeklyMiles: number;
   recentRunCount: number;
+  weeklyBikeMiles?: number;
+  recentBikeCount?: number;
   latestHardOrLongRun: StravaRunSummary | null;
   suggestPreLongRun: boolean;
   summaryText: string | null;
@@ -137,6 +140,8 @@ export function computeRunningLegFatigue(
   const sevenDaysAgo = nowMs - 7 * 24 * 60 * 60 * 1000;
   let weeklyMeters = 0;
   let recentRunCount = 0;
+  let weeklyBikeMeters = 0;
+  let recentBikeCount = 0;
   let latestHardOrLongRun: StravaRunSummary | null = null;
   let suggestPreLongRun = false;
 
@@ -149,12 +154,46 @@ export function computeRunningLegFatigue(
     if (!Number.isFinite(startMs)) continue;
 
     const hoursAgo = Math.max(0, (nowMs - startMs) / (1000 * 60 * 60));
+    const isBike = isCyclingStravaSportType(run.sportType);
+    const miles = run.distanceMeters / METERS_PER_MILE;
+
     if (startMs >= sevenDaysAgo) {
-      weeklyMeters += run.distanceMeters;
-      recentRunCount++;
+      if (isBike) {
+        weeklyBikeMeters += run.distanceMeters;
+        recentBikeCount++;
+      } else {
+        weeklyMeters += run.distanceMeters;
+        recentRunCount++;
+      }
     }
 
-    const miles = run.distanceMeters / METERS_PER_MILE;
+    if (isBike) {
+      const isLongOrHardRide =
+        miles >= 30 ||
+        run.movingTimeSec >= 5400 ||
+        (run.sufferScore ?? 0) >= 85 ||
+        run.workoutType === 11;
+
+      if (isLongOrHardRide && hoursAgo <= 48) {
+        if (!latestHardOrLongRun) latestHardOrLongRun = run;
+        suggestPreLongRun = true;
+      }
+
+      if (hoursAgo <= 72 && (run.movingTimeSec > 0 || miles > 0)) {
+        const decay = Math.max(0, 1 - hoursAgo / 72);
+        const intensityMult = isLongOrHardRide ? 1.3 : 1;
+        const elevBonus = Math.min(12, (run.elevationGainMeters / 100) * 1.4);
+        const durationHours = Math.max(0.25, (run.movingTimeSec || miles * 200) / 3600);
+        const baseLoad = (durationHours * 10 + elevBonus) * intensityMult * decay;
+
+        penalties.quads += baseLoad * 1.15;
+        penalties.glutes += baseLoad * 0.85;
+        penalties.hamstrings += baseLoad * 0.65;
+        penalties.calves += baseLoad * 0.4;
+      }
+      continue;
+    }
+
     const isLongOrHard =
       miles >= 10 || run.workoutType === 1 || run.workoutType === 3 || (run.sufferScore ?? 0) >= 85;
 
@@ -178,12 +217,19 @@ export function computeRunningLegFatigue(
   }
 
   const weeklyMiles = Math.round((weeklyMeters / METERS_PER_MILE) * 10) / 10;
-  if (weeklyMiles >= 35) {
+  const weeklyBikeMiles = Math.round((weeklyBikeMeters / METERS_PER_MILE) * 10) / 10;
+  if (weeklyMiles >= 35 || weeklyBikeMiles >= 100) {
     suggestPreLongRun = true;
   }
 
   let summaryText: string | null = null;
-  if (recentRunCount > 0) {
+  if (recentRunCount > 0 && recentBikeCount > 0) {
+    summaryText = `${weeklyMiles} mi (${recentRunCount} run${
+      recentRunCount > 1 ? 's' : ''
+    }) · ${weeklyBikeMiles} mi (${recentBikeCount} ride${
+      recentBikeCount > 1 ? 's' : ''
+    }) (7d)`;
+  } else if (recentRunCount > 0) {
     summaryText = `${weeklyMiles} mi across ${recentRunCount} run${
       recentRunCount > 1 ? 's' : ''
     } (7d)`;
@@ -192,6 +238,14 @@ export function computeRunningLegFatigue(
       summaryText += ` · Recent ${latestMi} mi ${
         latestHardOrLongRun.workoutType === 1 ? 'race' : 'key run'
       }`;
+    }
+  } else if (recentBikeCount > 0) {
+    summaryText = `${weeklyBikeMiles} mi across ${recentBikeCount} ride${
+      recentBikeCount > 1 ? 's' : ''
+    } (7d)`;
+    if (latestHardOrLongRun) {
+      const latestMi = Math.round((latestHardOrLongRun.distanceMeters / METERS_PER_MILE) * 10) / 10;
+      summaryText += ` · Recent ${latestMi} mi key ride`;
     }
   }
 
@@ -204,6 +258,8 @@ export function computeRunningLegFatigue(
     },
     weeklyMiles,
     recentRunCount,
+    weeklyBikeMiles,
+    recentBikeCount,
     latestHardOrLongRun,
     suggestPreLongRun,
     summaryText,

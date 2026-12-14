@@ -121,7 +121,8 @@ export async function exportCompletedWorkoutToNativeHealth(
 
 export async function pushPlannedRunToAppleWatch(
   workout: PlannedWorkout,
-  paceProfile?: RunningPaceProfile | null
+  paceProfile?: RunningPaceProfile | null,
+  cyclingFtpWatts?: number | null
 ): Promise<{ scheduled: boolean; error?: string }> {
   if (getNativePlatform() !== 'ios' || !isNativePlatform()) {
     return {
@@ -136,7 +137,11 @@ export async function pushPlannedRunToAppleWatch(
     };
   }
   try {
-    const compiled = compilePlannedRunToAppleWorkoutKit(workout, paceProfile);
+    const compiled = compilePlannedRunToAppleWorkoutKit(
+      workout,
+      paceProfile,
+      cyclingFtpWatts
+    );
     return await FoundryWorkoutKit.scheduleWorkout({ workout: compiled });
   } catch (err) {
     return {

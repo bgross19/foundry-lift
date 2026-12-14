@@ -85,11 +85,20 @@ export function loadSettings(): UserSettings {
     'physicalTherapy' in stored
       ? normalizePhysicalTherapyConfig(stored.physicalTherapy)
       : undefined;
+  const cyclingFeaturesEnabled = Boolean(stored.cyclingFeaturesEnabled);
+  const cyclingFtpWatts =
+    typeof stored.cyclingFtpWatts === 'number' &&
+    Number.isFinite(stored.cyclingFtpWatts) &&
+    stored.cyclingFtpWatts > 0
+      ? Math.round(stored.cyclingFtpWatts)
+      : null;
   return {
     ...DEFAULT_SETTINGS,
     ...stored,
     activeSplit,
     runnerFeaturesEnabled,
+    cyclingFeaturesEnabled,
+    cyclingFtpWatts,
     equipment: normalizeEquipmentMap(stored.equipment, DEFAULT_SETTINGS.equipment),
     ...(gymProfileEquipment ? { gymProfileEquipment } : {}),
     ...(physicalTherapy !== undefined ? { physicalTherapy } : {}),

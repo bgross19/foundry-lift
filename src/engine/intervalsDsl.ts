@@ -1,3 +1,4 @@
+import { resolveLeafStepPowerWatts } from '../lib/enduranceSports';
 import type {
   PaceZoneId,
   PlannedWorkout,
@@ -41,8 +42,18 @@ function formatIntervalsDuration(step: RunLeafStep): string {
 function formatIntervalsTarget(
   step: RunLeafStep,
   unit: RunDistanceUnit,
-  paceProfile?: RunningPaceProfile | null
+  paceProfile?: RunningPaceProfile | null,
+  cyclingFtpWatts?: number | null
 ): string {
+  const powerWatts = resolveLeafStepPowerWatts(step, cyclingFtpWatts);
+  if (powerWatts) {
+    return `${powerWatts.lowWatts}-${powerWatts.highWatts}w`;
+  }
+  const t = step.target;
+  if (t.type === 'power_zone' && t.powerZone) {
+    return `Z${Math.max(1, Math.min(7, Math.round(t.powerZone)))}`;
+  }
+
   const bounds = resolveLeafStepPaceBounds(step, paceProfile);
   if (bounds) {
     const fast = formatPaceClock(secPerKmToDisplaySec(bounds.fastSecPerKm, unit));
@@ -50,7 +61,6 @@ function formatIntervalsTarget(
     return `${fast}-${slow}/${unit} Pace`;
   }
 
-  const t = step.target;
   if (t.type === 'pace_zone' && t.paceZone) {
     return ZONE_FALLBACK_PACE_LABEL[t.paceZone];
   }
@@ -76,10 +86,11 @@ function formatIntervalsTarget(
 function formatLeafLine(
   step: RunLeafStep,
   unit: RunDistanceUnit,
-  paceProfile?: RunningPaceProfile | null
+  paceProfile?: RunningPaceProfile | null,
+  cyclingFtpWatts?: number | null
 ): string {
   const dur = formatIntervalsDuration(step);
-  const tgt = formatIntervalsTarget(step, unit, paceProfile);
+  const tgt = formatIntervalsTarget(step, unit, paceProfile, cyclingFtpWatts);
   const cue = step.label?.trim() ? `${step.label.trim()} ` : '';
   const body = tgt ? `${cue}${dur} ${tgt}` : `${cue}${dur}`.trim();
   return `- ${body}`;
@@ -88,7 +99,8 @@ function formatLeafLine(
 function renderNodeSection(
   node: RunWorkoutNode,
   unit: RunDistanceUnit,
-  paceProfile?: RunningPaceProfile | null
+  paceProfile?: RunningPaceProfile | null,
+  cyclingFtpWatts?: number | null
 ): string {
   if (node.kind === 'repeat') {
     const heading = node.steps.some((s) => (s.label ?? '').toLowerCase().includes('stride'))
@@ -96,32 +108,35 @@ function renderNodeSection(
       : 'Main Set';
     const lines = [`${heading} ${Math.max(2, Math.round(node.repeatCount || 2))}x`];
     for (const child of node.steps) {
-      lines.push(formatLeafLine(child, unit, paceProfile));
+      lines.push(formatLeafLine(child, unit, paceProfile, cyclingFtpWatts));
     }
     return lines.join('\n');
   }
 
-  const line = formatLeafLine(node, unit, paceProfile);
+  const line = formatLeafLine(node, unit, paceProfile, cyclingFtpWatts);
   if (node.intensity === 'warmup') return `Warmup\n${line}`;
   if (node.intensity === 'cooldown') return `Cooldown\n${line}`;
   return line;
 }
 
 /**
- * Compiles a canonical Foundry running workout into Intervals.icu structured workout syntax,
- * preserving `mtr` vs `m`, pace ranges, HR zones/bpm, RPE cues, and repeat blocks.
+ * Compiles a canonical Foundry running or cycling workout into Intervals.icu structured workout syntax,
+ * preserving `mtr` vs `m`, pace/power ranges, HR zones/bpm, RPE cues, and repeat blocks.
  */
 export function compilePlannedRunToIntervalsDsl(
   workout: PlannedWorkout,
   unit: RunDistanceUnit,
-  paceProfile?: RunningPaceProfile | null
+  paceProfile?: RunningPaceProfile | null,
+  cyclingFtpWatts?: number | null
 ): string {
   const nodes = workout.steps ?? [];
   if (nodes.length === 0) {
     return workout.notes?.trim() || workout.title;
   }
 
-  const blocks = nodes.map((node) => renderNodeSection(node, unit, paceProfile));
+  const blocks = nodes.map((node) =>
+    renderNodeSection(node, unit, paceProfile, cyclingFtpWatts)
+  );
   const body = blocks.join('\n\n');
   return workout.notes?.trim() ? `${body}\n\n${workout.notes.trim()}` : body;
 }

@@ -55,13 +55,20 @@ export async function disconnectIntervals(): Promise<IntervalsStatus> {
 export async function pushPlannedRunToIntervals(
   workout: PlannedWorkout,
   unit: RunDistanceUnit,
-  paceProfile?: RunningPaceProfile | null
+  paceProfile?: RunningPaceProfile | null,
+  cyclingFtpWatts?: number | null
 ): Promise<{ synced: boolean; intervalsEventId: number | null }> {
-  const description = compilePlannedRunToIntervalsDsl(workout, unit, paceProfile);
+  const description = compilePlannedRunToIntervalsDsl(
+    workout,
+    unit,
+    paceProfile,
+    cyclingFtpWatts
+  );
   return invokeIntervalsBridge<{ synced: boolean; intervalsEventId: number | null }>({
     action: 'push_workout',
     plannedWorkoutId: workout.id,
     scheduledDate: workout.scheduledDate,
+    sport: workout.sport,
     title: workout.title,
     description,
   });

@@ -11,6 +11,10 @@ import type {
   RunStepDistanceUnit,
   RunWorkoutNode,
 } from '../types/running';
+import {
+  CYCLING_POWER_ZONE_META,
+  resolveLeafStepPowerWatts,
+} from '../lib/enduranceSports';
 import type { UserSettings } from '../types/workout';
 
 export const METERS_PER_MILE = 1609.344;
@@ -232,8 +236,15 @@ export function resolveLeafStepPaceBounds(
 
 function defaultEstimateSecPerKm(
   step: RunLeafStep,
-  paceProfile?: RunningPaceProfile | null
+  paceProfile?: RunningPaceProfile | null,
+  sport: 'run' | 'bike' = 'run'
 ): number {
+  if (sport === 'bike') {
+    if (step.intensity === 'recovery' || step.intensity === 'rest') return 164; // ~22 km/h
+    if (step.intensity === 'warmup' || step.intensity === 'cooldown') return 128; // ~28 km/h
+    if (step.target.type === 'power_zone' && (step.target.powerZone ?? 0) <= 2) return 128;
+    return 109; // ~33 km/h default tempo/threshold ride speed
+  }
   const bounds = resolveLeafStepPaceBounds(step, paceProfile);
   if (bounds) {
     return (bounds.fastSecPerKm + bounds.slowSecPerKm) / 2;
@@ -245,13 +256,14 @@ function defaultEstimateSecPerKm(
 
 export function estimateRunWorkoutTotals(
   steps: RunWorkoutNode[],
-  paceProfile?: RunningPaceProfile | null
+  paceProfile?: RunningPaceProfile | null,
+  sport: 'run' | 'bike' = 'run'
 ): { distanceMeters: number; durationSec: number } {
   let distanceMeters = 0;
   let durationSec = 0;
 
   const accumulateLeaf = (leaf: RunLeafStep, multiplier: number) => {
-    const secPerKm = defaultEstimateSecPerKm(leaf, paceProfile);
+    const secPerKm = defaultEstimateSecPerKm(leaf, paceProfile, sport);
     if (leaf.durationType === 'distance') {
       const m = stepDistanceToMeters(leaf.durationValue ?? 0, leaf.durationUnit ?? 'mi');
       distanceMeters += m * multiplier;
@@ -299,7 +311,8 @@ export function formatLeafDuration(step: RunLeafStep): string {
 export function formatStepTarget(
   step: RunLeafStep,
   unit: RunDistanceUnit,
-  paceProfile?: RunningPaceProfile | null
+  paceProfile?: RunningPaceProfile | null,
+  cyclingFtpWatts?: number | null
 ): string {
   const t = step.target;
   if (t.type === 'pace_zone' && t.paceZone) {
@@ -311,6 +324,20 @@ export function formatStepTarget(
   }
   if (t.type === 'pace_range' && t.fastSecPerKm && t.slowSecPerKm) {
     return formatPaceRange(t.fastSecPerKm, t.slowSecPerKm, unit);
+  }
+  if (t.type === 'power_zone' && t.powerZone) {
+    const z = Math.max(1, Math.min(7, Math.round(t.powerZone)));
+    const meta = CYCLING_POWER_ZONE_META[z];
+    const watts = resolveLeafStepPowerWatts(step, cyclingFtpWatts);
+    if (watts) {
+      return `Z${z} ${meta?.label ?? 'Power'} (${watts.lowWatts}–${watts.highWatts} W)`;
+    }
+    return `Z${z} Power`;
+  }
+  if (t.type === 'power_range' && t.powerLowWatts && t.powerHighWatts) {
+    const low = Math.min(t.powerLowWatts, t.powerHighWatts);
+    const high = Math.max(t.powerLowWatts, t.powerHighWatts);
+    return `${Math.round(low)}–${Math.round(high)} W`;
   }
   if (t.type === 'hr_zone' && t.hrZone) {
     return `HR Zone ${t.hrZone}`;
@@ -329,15 +356,18 @@ export function formatStepTarget(
 export function formatStepSummary(
   node: RunWorkoutNode,
   unit: RunDistanceUnit,
-  paceProfile?: RunningPaceProfile | null
+  paceProfile?: RunningPaceProfile | null,
+  cyclingFtpWatts?: number | null
 ): string {
   if (node.kind === 'step') {
     const dur = formatLeafDuration(node);
-    const tgt = formatStepTarget(node, unit, paceProfile);
+    const tgt = formatStepTarget(node, unit, paceProfile, cyclingFtpWatts);
     const prefix = node.label?.trim() ? `${node.label.trim()}: ` : '';
     return `${prefix}${dur} @ ${tgt}`;
   }
-  const inner = node.steps.map((s) => formatStepSummary(s, unit, paceProfile)).join(' + ');
+  const inner = node.steps
+    .map((s) => formatStepSummary(s, unit, paceProfile, cyclingFtpWatts))
+    .join(' + ');
   return `${node.repeatCount}× (${inner})`;
 }
 
@@ -573,6 +603,201 @@ export const RUN_WORKOUT_TEMPLATES: RunTemplatePreset[] = [
         durationValue: unit === 'km' ? 21.1 : 13.1,
         durationUnit: unit,
         target: { type: 'rpe', rpeMin: 8, rpeMax: 9 },
+      },
+    ],
+  },
+];
+
+export const BIKE_WORKOUT_TEMPLATES: RunTemplatePreset[] = [
+  {
+    id: 'bike_endurance',
+    label: 'Endurance Z2',
+    title: '60m Endurance Z2 Ride',
+    runCategory: 'easy',
+    priority: 'easy',
+    buildSteps: () => [
+      {
+        kind: 'step',
+        id: createRunStepId(),
+        label: 'Aerobic Z2 Spin',
+        intensity: 'active',
+        durationType: 'time',
+        durationValue: 60 * 60,
+        target: { type: 'power_zone', powerZone: 2 },
+      },
+    ],
+  },
+  {
+    id: 'bike_sweet_spot',
+    label: 'Sweet Spot 2×20',
+    title: 'Sweet Spot (2 × 20m)',
+    runCategory: 'tempo',
+    priority: 'key',
+    buildSteps: () => [
+      {
+        kind: 'step',
+        id: createRunStepId(),
+        label: 'Warmup',
+        intensity: 'warmup',
+        durationType: 'time',
+        durationValue: 10 * 60,
+        target: { type: 'power_zone', powerZone: 2 },
+      },
+      {
+        kind: 'repeat',
+        id: createRunStepId(),
+        repeatCount: 2,
+        steps: [
+          {
+            kind: 'step',
+            id: createRunStepId(),
+            label: 'Sweet Spot Block',
+            intensity: 'active',
+            durationType: 'time',
+            durationValue: 20 * 60,
+            target: { type: 'power_zone', powerZone: 3 },
+          },
+          {
+            kind: 'step',
+            id: createRunStepId(),
+            label: 'Easy Spin',
+            intensity: 'recovery',
+            durationType: 'time',
+            durationValue: 5 * 60,
+            target: { type: 'power_zone', powerZone: 1 },
+          },
+        ],
+      },
+      {
+        kind: 'step',
+        id: createRunStepId(),
+        label: 'Cooldown',
+        intensity: 'cooldown',
+        durationType: 'time',
+        durationValue: 10 * 60,
+        target: { type: 'power_zone', powerZone: 1 },
+      },
+    ],
+  },
+  {
+    id: 'bike_threshold',
+    label: 'FTP 3×10m',
+    title: 'Threshold Intervals (3 × 10m)',
+    runCategory: 'workout',
+    priority: 'key',
+    buildSteps: () => [
+      {
+        kind: 'step',
+        id: createRunStepId(),
+        label: 'Warmup',
+        intensity: 'warmup',
+        durationType: 'time',
+        durationValue: 10 * 60,
+        target: { type: 'power_zone', powerZone: 2 },
+      },
+      {
+        kind: 'repeat',
+        id: createRunStepId(),
+        repeatCount: 3,
+        steps: [
+          {
+            kind: 'step',
+            id: createRunStepId(),
+            label: 'Threshold Effort',
+            intensity: 'active',
+            durationType: 'time',
+            durationValue: 10 * 60,
+            target: { type: 'power_zone', powerZone: 4 },
+          },
+          {
+            kind: 'step',
+            id: createRunStepId(),
+            label: 'Recovery Spin',
+            intensity: 'recovery',
+            durationType: 'time',
+            durationValue: 5 * 60,
+            target: { type: 'power_zone', powerZone: 1 },
+          },
+        ],
+      },
+      {
+        kind: 'step',
+        id: createRunStepId(),
+        label: 'Cooldown',
+        intensity: 'cooldown',
+        durationType: 'time',
+        durationValue: 10 * 60,
+        target: { type: 'power_zone', powerZone: 1 },
+      },
+    ],
+  },
+  {
+    id: 'bike_vo2',
+    label: 'VO2 5×4m',
+    title: 'VO2max Climbs (5 × 4m)',
+    runCategory: 'workout',
+    priority: 'key',
+    buildSteps: () => [
+      {
+        kind: 'step',
+        id: createRunStepId(),
+        label: 'Warmup',
+        intensity: 'warmup',
+        durationType: 'time',
+        durationValue: 10 * 60,
+        target: { type: 'power_zone', powerZone: 2 },
+      },
+      {
+        kind: 'repeat',
+        id: createRunStepId(),
+        repeatCount: 5,
+        steps: [
+          {
+            kind: 'step',
+            id: createRunStepId(),
+            label: 'VO2 Effort',
+            intensity: 'active',
+            durationType: 'time',
+            durationValue: 4 * 60,
+            target: { type: 'power_zone', powerZone: 5 },
+          },
+          {
+            kind: 'step',
+            id: createRunStepId(),
+            label: 'Recovery Spin',
+            intensity: 'recovery',
+            durationType: 'time',
+            durationValue: 4 * 60,
+            target: { type: 'power_zone', powerZone: 1 },
+          },
+        ],
+      },
+      {
+        kind: 'step',
+        id: createRunStepId(),
+        label: 'Cooldown',
+        intensity: 'cooldown',
+        durationType: 'time',
+        durationValue: 10 * 60,
+        target: { type: 'power_zone', powerZone: 1 },
+      },
+    ],
+  },
+  {
+    id: 'bike_long_ride',
+    label: 'Long Ride',
+    title: '2-Hour Endurance Ride',
+    runCategory: 'long_run',
+    priority: 'long_run',
+    buildSteps: () => [
+      {
+        kind: 'step',
+        id: createRunStepId(),
+        label: 'Endurance Base',
+        intensity: 'active',
+        durationType: 'time',
+        durationValue: 120 * 60,
+        target: { type: 'power_zone', powerZone: 2 },
       },
     ],
   },

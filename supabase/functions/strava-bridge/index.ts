@@ -442,10 +442,11 @@ Deno.serve(async (req: Request) => {
 
     if (action === "get_recent_runs") {
       const days = Math.min(30, Math.max(1, Number(payload?.days ?? 7)));
+      const includeCycling = Boolean(payload?.includeCycling);
       const afterUnix = Math.floor((Date.now() - days * 24 * 60 * 60 * 1000) / 1000);
 
       const actRes = await fetch(
-        `https://www.strava.com/api/v3/athlete/activities?after=${afterUnix}&per_page=30`,
+        `https://www.strava.com/api/v3/athlete/activities?after=${afterUnix}&per_page=50`,
         {
           headers: { Authorization: `Bearer ${accessToken}` },
         }
@@ -460,10 +461,26 @@ Deno.serve(async (req: Request) => {
       }
 
       const activities = (await actRes.json()) as Array<Record<string, unknown>>;
-      const runTypes = new Set(["Run", "TrailRun", "VirtualRun"]);
+      const allowedTypes = new Set([
+        "Run",
+        "TrailRun",
+        "VirtualRun",
+        ...(includeCycling
+          ? [
+              "Ride",
+              "VirtualRide",
+              "GravelRide",
+              "MountainBikeRide",
+              "EBikeRide",
+              "EMountainBikeRide",
+              "Handcycle",
+              "Velomobile",
+            ]
+          : []),
+      ]);
 
       const runs = activities
-        .filter((a) => runTypes.has(String(a.sport_type ?? a.type ?? "")))
+        .filter((a) => allowedTypes.has(String(a.sport_type ?? a.type ?? "")))
         .map((a) => ({
           id: Number(a.id),
           name: String(a.name ?? "Run"),
@@ -476,6 +493,12 @@ Deno.serve(async (req: Request) => {
           sufferScore: a.suffer_score != null ? Number(a.suffer_score) : null,
           averageHeartrate:
             a.average_heartrate != null ? Number(a.average_heartrate) : null,
+          averageWatts:
+            a.weighted_average_watts != null
+              ? Number(a.weighted_average_watts)
+              : a.average_watts != null
+              ? Number(a.average_watts)
+              : null,
           workoutType: a.workout_type != null ? Number(a.workout_type) : null,
         }));
 

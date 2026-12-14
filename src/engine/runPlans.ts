@@ -6,6 +6,10 @@ import {
   toLocalDateString,
 } from './hybridPlan';
 import {
+  getStravaActivitySport,
+  isEndurancePlannedSport,
+} from '../lib/enduranceSports';
+import {
   estimateRunWorkoutTotals,
   KM_PER_MILE,
 } from './runningZones';
@@ -423,7 +427,7 @@ export function copyPreviousWeekRuns(params: {
   const sourceRuns = plannedWorkouts
     .filter(
       (w) =>
-        w.sport === 'run' &&
+        isEndurancePlannedSport(w.sport) &&
         w.scheduledDate >= prevWeekStart &&
         w.scheduledDate <= prevWeekEnd
     )
@@ -431,7 +435,7 @@ export function copyPreviousWeekRuns(params: {
 
   const targetExisting = plannedWorkouts.filter(
     (w) =>
-      w.sport === 'run' &&
+      isEndurancePlannedSport(w.sport) &&
       w.scheduledDate >= targetWeekStart &&
       w.scheduledDate <= targetWeekEnd
   );
@@ -499,12 +503,13 @@ export function buildSavedWeekRoutineFromWeek(
   weekStart: string
 ): SavedRunWeekRoutine {
   const items: SavedRunWeekRoutineItem[] = weekWorkouts
-    .filter((w) => w.sport === 'run')
+    .filter((w) => isEndurancePlannedSport(w.sport))
     .sort((a, b) => a.scheduledDate.localeCompare(b.scheduledDate))
     .map((w) => {
       const offset = Math.max(0, Math.min(6, diffDaysDateString(weekStart, w.scheduledDate)));
       return {
         dayOfWeek: offset,
+        sport: w.sport === 'bike' ? 'bike' : 'run',
         title: w.title,
         notes: w.notes ?? '',
         runCategory: w.runCategory,
@@ -544,7 +549,7 @@ export function applySavedWeekRoutineToWeek(params: {
   const plannedByDate = new Map<string, PlannedWorkout[]>();
   for (const w of existingWorkouts) {
     if (
-      w.sport === 'run' &&
+      isEndurancePlannedSport(w.sport) &&
       w.status === 'planned' &&
       w.scheduledDate >= targetWeekStart &&
       w.scheduledDate <= targetWeekEnd
@@ -573,13 +578,14 @@ export function applySavedWeekRoutineToWeek(params: {
       }
     }
 
+    const itemSport = item.sport === 'bike' ? 'bike' : 'run';
     const clonedSteps: RunWorkoutNode[] = JSON.parse(JSON.stringify(item.steps ?? []));
-    const totals = estimateRunWorkoutTotals(clonedSteps, paceProfile);
+    const totals = estimateRunWorkoutTotals(clonedSteps, paceProfile, itemSport);
 
     workoutsToUpsert.push({
       id: createPlanId('plan'),
       scheduledDate,
-      sport: 'run',
+      sport: itemSport,
       title: item.title,
       notes: item.notes ?? '',
       status: 'planned',
@@ -621,6 +627,7 @@ export function computeBlockMileageSeries(params: {
   activePlan?: ActiveRunPlanState | null;
   paceProfile?: RunningPaceProfile | null;
   windowWeeks?: number;
+  sportFilter?: 'run' | 'bike';
 }): BlockMileagePoint[] {
   const {
     plannedWorkouts,
@@ -629,6 +636,7 @@ export function computeBlockMileageSeries(params: {
     activePlan = null,
     paceProfile = null,
     windowWeeks = 6,
+    sportFilter = 'run',
   } = params;
 
   const firstWeek = addDaysToDateString(anchorWeekStart, -7);
@@ -643,16 +651,17 @@ export function computeBlockMileageSeries(params: {
     const we = addDaysToDateString(ws, 6);
 
     const plannedMeters = plannedWorkouts.reduce((sum, pw) => {
-      if (pw.sport !== 'run' || pw.scheduledDate < ws || pw.scheduledDate > we) {
+      if (pw.sport !== sportFilter || pw.scheduledDate < ws || pw.scheduledDate > we) {
         return sum;
       }
       const est =
         pw.estimatedDistanceMeters ??
-        estimateRunWorkoutTotals(pw.steps ?? [], paceProfile).distanceMeters;
+        estimateRunWorkoutTotals(pw.steps ?? [], paceProfile, sportFilter).distanceMeters;
       return sum + (est || 0);
     }, 0);
 
     const actualMeters = stravaRuns.reduce((sum, run) => {
+      if (getStravaActivitySport(run) !== sportFilter) return sum;
       const localDate = toLocalDateString(new Date(run.startDate));
       if (localDate < ws || localDate > we) return sum;
       return sum + (Number(run.distanceMeters) || 0);

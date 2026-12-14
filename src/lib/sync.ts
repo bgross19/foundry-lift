@@ -66,6 +66,8 @@ export function extractExtendedSettings(s: UserSettings): Record<string, unknown
   return {
     soundEnabled: s.soundEnabled,
     runnerFeaturesEnabled: s.runnerFeaturesEnabled,
+    cyclingFeaturesEnabled: Boolean(s.cyclingFeaturesEnabled),
+    cyclingFtpWatts: s.cyclingFtpWatts ?? null,
     coachModeEnabled: Boolean(s.coachModeEnabled),
     ptModeEnabled: Boolean(s.ptModeEnabled),
     stravaRichSummary: s.stravaRichSummary !== false,
@@ -113,6 +115,8 @@ export function mergeExtendedSettings(
   UserSettings,
   | 'soundEnabled'
   | 'runnerFeaturesEnabled'
+  | 'cyclingFeaturesEnabled'
+  | 'cyclingFtpWatts'
   | 'coachModeEnabled'
   | 'ptModeEnabled'
   | 'stravaRichSummary'
@@ -177,6 +181,16 @@ export function mergeExtendedSettings(
   return {
     soundEnabled: hasBool('soundEnabled') ?? localSettings.soundEnabled,
     runnerFeaturesEnabled,
+    cyclingFeaturesEnabled:
+      hasBool('cyclingFeaturesEnabled') ?? localSettings.cyclingFeaturesEnabled ?? false,
+    cyclingFtpWatts:
+      'cyclingFtpWatts' in ext
+        ? typeof ext.cyclingFtpWatts === 'number' &&
+          Number.isFinite(ext.cyclingFtpWatts) &&
+          ext.cyclingFtpWatts > 0
+          ? Math.round(ext.cyclingFtpWatts)
+          : null
+        : localSettings.cyclingFtpWatts ?? null,
     coachModeEnabled:
       hasBool('coachModeEnabled') ?? localSettings.coachModeEnabled ?? false,
     ptModeEnabled:
@@ -479,6 +493,8 @@ async function applyOpToCloud(userId: string, op: SyncOp): Promise<void> {
       reminder_time: pw.reminderTime ?? null,
       reminder_timezone: pw.reminderTimezone ?? null,
       reminder_sent_at: pw.reminderSentAt ?? null,
+      ...(pw.wahooPlanId != null ? { wahoo_plan_id: pw.wahooPlanId } : {}),
+      ...(pw.wahooWorkoutId != null ? { wahoo_workout_id: pw.wahooWorkoutId } : {}),
       ...(pw.source ? { source: pw.source } : {}),
       ...(pw.externalSourceId != null ? { external_source_id: pw.externalSourceId } : {}),
     };
@@ -492,6 +508,7 @@ async function applyOpToCloud(userId: string, op: SyncOp): Promise<void> {
         code === 'PGRST204' ||
         msg.includes('workout_snapshot') ||
         msg.includes('reminder_enabled') ||
+        msg.includes('wahoo_') ||
         msg.includes('external_source_id') ||
         msg.includes('source')
       ) {
@@ -964,6 +981,10 @@ export async function pullAndMergeCloud(userId: string): Promise<{
         row.garmin_workout_id != null ? String(row.garmin_workout_id) : null,
       garminScheduleId:
         row.garmin_schedule_id != null ? String(row.garmin_schedule_id) : null,
+      wahooPlanId:
+        row.wahoo_plan_id != null ? String(row.wahoo_plan_id) : null,
+      wahooWorkoutId:
+        row.wahoo_workout_id != null ? String(row.wahoo_workout_id) : null,
       coachId: row.coach_id ?? null,
       groupId: row.group_id ?? null,
       coachComment: row.coach_comment ?? '',

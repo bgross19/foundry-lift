@@ -11,6 +11,7 @@ import {
   PACE_ZONE_ORDER,
   stepDistanceToMeters,
 } from './runningZones';
+import { isEndurancePlannedSport } from '../lib/enduranceSports';
 import { computeWorkoutVolume } from '../lib/format';
 import type {
   PaceZoneId,
@@ -85,10 +86,10 @@ export function compute12WeekRunningTrend(params: {
   const actualByWeek = new Map<string, number>();
 
   for (const pw of plannedWorkouts) {
-    if (pw.sport !== 'run') continue;
+    if (!isEndurancePlannedSport(pw.sport)) continue;
     const ws = getWeekStartDateString(pw.scheduledDate);
     const est = pw.steps?.length
-      ? estimateRunWorkoutTotals(pw.steps, paceProfile).distanceMeters
+      ? estimateRunWorkoutTotals(pw.steps, paceProfile, pw.sport).distanceMeters
       : pw.estimatedDistanceMeters ?? 0;
     plannedByWeek.set(ws, (plannedByWeek.get(ws) ?? 0) + (est || 0));
   }
