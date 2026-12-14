@@ -7,8 +7,15 @@ const corsHeaders = {
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 
-type CloudProvider = "polar" | "oura" | "whoop" | "coros";
-const CLOUD_PROVIDERS: CloudProvider[] = ["polar", "oura", "whoop", "coros"];
+type CloudProvider = "polar" | "oura" | "whoop" | "coros" | "wahoo" | "fitbit";
+const CLOUD_PROVIDERS: CloudProvider[] = [
+  "polar",
+  "oura",
+  "whoop",
+  "coros",
+  "wahoo",
+  "fitbit",
+];
 const NATIVE_PROVIDERS = new Set(["apple_health", "health_connect"]);
 
 const OAUTH_STATE_PREFIX = "foundry_wearable:";
@@ -82,6 +89,30 @@ function getProviderConfig(provider: CloudProvider): ProviderConfig {
       apiBase: "https://api.prod.whoop.com/developer",
       scope: "read:recovery read:sleep read:cycles read:profile offline",
       useBasicAuthOnToken: false,
+    };
+  }
+  if (provider === "wahoo") {
+    return {
+      provider,
+      clientId: Deno.env.get("WAHOO_CLIENT_ID") ?? "",
+      clientSecret: Deno.env.get("WAHOO_CLIENT_SECRET") ?? "",
+      authUrl: "https://api.wahooligan.com/oauth/authorize",
+      tokenUrl: "https://api.wahooligan.com/oauth/token",
+      apiBase: "https://api.wahooligan.com/v1",
+      scope: "user_read workouts_read workouts_write plans_read plans_write offline_data",
+      useBasicAuthOnToken: false,
+    };
+  }
+  if (provider === "fitbit") {
+    return {
+      provider,
+      clientId: Deno.env.get("FITBIT_CLIENT_ID") ?? "",
+      clientSecret: Deno.env.get("FITBIT_CLIENT_SECRET") ?? "",
+      authUrl: "https://www.fitbit.com/oauth2/authorize",
+      tokenUrl: "https://api.fitbit.com/oauth2/token",
+      apiBase: "https://api.fitbit.com",
+      scope: "activity heartrate sleep profile",
+      useBasicAuthOnToken: true,
     };
   }
   return {
@@ -405,6 +436,61 @@ async function syncProviderRecovery(
         row.raw_json = { ...(row.raw_json as object), sleep: item };
       }
     }
+  } else if (cfg.provider === "fitbit") {
+    const [sleepRes, hrRes, hrvRes] = await Promise.all([
+      fetch(`${cfg.apiBase}/1.2/user/-/sleep/date/${weekAgoYmd}/${todayYmd}.json`, {
+        headers: { Authorization: `Bearer ${token}` },
+      }),
+      fetch(`${cfg.apiBase}/1/user/-/activities/heart/date/today/7d.json`, {
+        headers: { Authorization: `Bearer ${token}` },
+      }),
+      fetch(`${cfg.apiBase}/1/user/-/hrv/date/${weekAgoYmd}/${todayYmd}.json`, {
+        headers: { Authorization: `Bearer ${token}` },
+      }),
+    ]);
+
+    if (sleepRes.ok) {
+      const json = await sleepRes.json().catch(() => ({}));
+      for (const item of json?.sleep ?? []) {
+        const day = String(item.dateOfSleep ?? "").slice(0, 10);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) continue;
+        const row = ensureDay(day);
+        if (item.minutesAsleep != null) {
+          const prev = Number(row.sleep_duration_min ?? 0);
+          row.sleep_duration_min = prev + Math.round(Number(item.minutesAsleep));
+        }
+        if (item.efficiency != null && row.sleep_score == null) {
+          row.sleep_score = Number(item.efficiency);
+        }
+        row.raw_json = { ...(row.raw_json as object), sleep: item };
+      }
+    }
+    if (hrRes.ok) {
+      const json = await hrRes.json().catch(() => ({}));
+      for (const item of json?.["activities-heart"] ?? []) {
+        const day = String(item.dateTime ?? "").slice(0, 10);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) continue;
+        const rhr = item.value?.restingHeartRate;
+        if (rhr != null) {
+          const row = ensureDay(day);
+          row.resting_hr = Number(rhr);
+          row.raw_json = { ...(row.raw_json as object), heart: item };
+        }
+      }
+    }
+    if (hrvRes.ok) {
+      const json = await hrvRes.json().catch(() => ({}));
+      for (const item of json?.hrv ?? []) {
+        const day = String(item.dateTime ?? "").slice(0, 10);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) continue;
+        const rmssd = item.value?.dailyRmssd;
+        if (rmssd != null) {
+          const row = ensureDay(day);
+          row.hrv_ms = Math.round(Number(rmssd));
+          row.raw_json = { ...(row.raw_json as object), hrv: item };
+        }
+      }
+    }
   }
 
   const rows = Array.from(snapshots.values());
@@ -638,6 +724,17 @@ Deno.serve(async (req: Request) => {
         }
       }
 
+      // Wahoo v1 user id lookup
+      if (provider === "wahoo" && !externalUserId) {
+        const profRes = await fetch(`${cfg.apiBase}/user`, {
+          headers: { Authorization: `Bearer ${accessToken}` },
+        }).catch(() => null);
+        if (profRes?.ok) {
+          const profJson = await profRes.json().catch(() => null);
+          if (profJson?.id != null) externalUserId = String(profJson.id);
+        }
+      }
+
       const nowIso = new Date().toISOString();
       const connRow = {
         user_id: user.id,
@@ -711,6 +808,111 @@ Deno.serve(async (req: Request) => {
         .eq("provider", provider);
 
       return jsonResponse(await getStatusesPayload(admin, user.id));
+    }
+
+    if (action === "push_wahoo_workout" && provider === "wahoo") {
+      if (!(await hasActiveSyncPassOrEarlyAccess(admin, user.id))) {
+        return jsonResponse(
+          { error: "Cloud & Watch Sync Pass required to push workouts to Wahoo.", requiresSyncPass: true },
+          402
+        );
+      }
+      const { data: conn } = await admin
+        .from("wearable_connections")
+        .select("*")
+        .eq("user_id", user.id)
+        .eq("provider", "wahoo")
+        .maybeSingle();
+      if (!conn) {
+        return jsonResponse({ error: "Wahoo is not connected." }, 404);
+      }
+
+      const freshToken = await ensureFreshToken(admin, user.id, conn, cfg);
+      const plannedWorkoutId = String(body?.plannedWorkoutId ?? "");
+      const scheduledDate = String(
+        body?.scheduledDate ?? new Date().toISOString().slice(0, 10)
+      ).slice(0, 10);
+      const workoutPayload = (body?.workoutPayload as Record<string, unknown> | undefined) ?? {};
+      const title = String(workoutPayload.name ?? "Foundry Run");
+      const durationMin = Math.max(
+        10,
+        Math.round(Number(workoutPayload.estimated_duration_sec ?? 2700) / 60)
+      );
+
+      const planForm = new URLSearchParams({
+        "plan[name]": title,
+        "plan[description]": String(workoutPayload.description ?? "Synced from Foundry"),
+        "plan[external_id]": `foundry-${plannedWorkoutId || crypto.randomUUID()}`,
+        "plan[provider_updated_at]": new Date().toISOString(),
+        "plan[workout_type_family]": "running",
+      });
+
+      const planRes = await fetch(`${cfg.apiBase}/plans`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${freshToken}`,
+          "Content-Type": "application/x-www-form-urlencoded",
+          Accept: "application/json",
+        },
+        body: planForm.toString(),
+      });
+      const planJson = await planRes.json().catch(() => ({}));
+      if (!planRes.ok) {
+        return jsonResponse(
+          {
+            error:
+              typeof planJson?.error === "string"
+                ? planJson.error
+                : `Wahoo Plans API error (${planRes.status})`,
+          },
+          400
+        );
+      }
+      const wahooPlanId =
+        planJson?.id != null
+          ? String(planJson.id)
+          : planJson?.plan?.id != null
+          ? String(planJson.plan.id)
+          : null;
+
+      let wahooWorkoutId: string | null = null;
+      const wForm = new URLSearchParams({
+        "workout[name]": title,
+        "workout[starts]": `${scheduledDate}T08:00:00Z`,
+        "workout[minutes]": String(durationMin),
+        "workout[workout_type_id]": "1",
+      });
+      if (wahooPlanId) {
+        wForm.set("workout[plan_id]", wahooPlanId);
+      }
+      const wRes = await fetch(`${cfg.apiBase}/workouts`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${freshToken}`,
+          "Content-Type": "application/x-www-form-urlencoded",
+          Accept: "application/json",
+        },
+        body: wForm.toString(),
+      }).catch(() => null);
+      if (wRes?.ok) {
+        const wJson = await wRes.json().catch(() => ({}));
+        if (wJson?.id != null) wahooWorkoutId = String(wJson.id);
+        else if (wJson?.workout?.id != null) wahooWorkoutId = String(wJson.workout.id);
+      }
+
+      if (plannedWorkoutId) {
+        await admin
+          .from("planned_workouts")
+          .update({
+            wahoo_plan_id: wahooPlanId,
+            wahoo_workout_id: wahooWorkoutId,
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", plannedWorkoutId)
+          .eq("user_id", user.id);
+      }
+
+      return jsonResponse({ synced: true, wahooPlanId, wahooWorkoutId });
     }
 
     return jsonResponse({ error: `Unsupported action: ${action}` }, 400);

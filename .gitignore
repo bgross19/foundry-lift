@@ -10,6 +10,11 @@ node_modules
 dist
 dist-ssr
 .motion-cache
+ios/App/App/public
+ios/App/build
+android/app/src/main/assets/public
+android/.gradle
+android/app/build
 *.local
 
 # Env files
