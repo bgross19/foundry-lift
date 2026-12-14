@@ -62,6 +62,7 @@ import {
 } from '../engine/hybridPlan';
 import { computeRunningLegFatigue } from '../engine/strava';
 import { triggerHaptic } from '../lib/audio';
+import { hasEnduranceFeatures } from '../lib/enduranceSports';
 import { formatRest } from '../lib/format';
 import { isTimedExercise } from '../lib/liftDetail';
 import { getExercisePoseMedia } from '../lib/exerciseMedia';
@@ -216,10 +217,11 @@ export function TrainView({
     [stravaRuns]
   );
 
+  const enduranceEnabled = hasEnduranceFeatures(settings);
   const todayDateStr = toLocalDateString();
   const hybridLookahead = useMemo(
     () =>
-      settings.runnerFeaturesEnabled
+      enduranceEnabled
         ? computeHybridLookahead(plannedWorkouts, todayDateStr)
         : {
             mode: 'none' as const,
@@ -228,7 +230,7 @@ export function TrainView({
             daysUntil: null,
             reason: null,
           },
-    [settings.runnerFeaturesEnabled, plannedWorkouts, todayDateStr]
+    [enduranceEnabled, plannedWorkouts, todayDateStr]
   );
 
   const [taperOverrideDate, setTaperOverrideDate] = useState<string | null>(null);
@@ -495,15 +497,15 @@ export function TrainView({
     [freshness]
   );
 
-  const visibleModifiers = settings.runnerFeaturesEnabled
+  const visibleModifiers = enduranceEnabled
     ? MODIFIERS
     : MODIFIERS.filter((m) => m.id !== 'pre_long_run');
   const taperAutoDeloadActive =
-    settings.runnerFeaturesEnabled &&
+    enduranceEnabled &&
     hybridLookahead.mode === 'auto_deload' &&
     taperOverrideDate !== todayDateStr;
   const effectiveModifier: TrainingModifier =
-    !settings.runnerFeaturesEnabled && settings.trainingModifier === 'pre_long_run'
+    !enduranceEnabled && settings.trainingModifier === 'pre_long_run'
       ? 'normal'
       : taperAutoDeloadActive && settings.trainingModifier === 'normal'
       ? 'deload'
@@ -1417,7 +1419,7 @@ export function TrainView({
                 </div>
               )}
 
-              {settings.runnerFeaturesEnabled &&
+              {enduranceEnabled &&
                 !isNonSplitDay &&
                 bannerState.showTaperBanner &&
                 hybridLookahead.reason && (
@@ -1439,7 +1441,7 @@ export function TrainView({
                   </div>
                 )}
 
-              {settings.runnerFeaturesEnabled &&
+              {enduranceEnabled &&
                 !isNonSplitDay &&
                 bannerState.showPreLongRunBanner &&
                 bannerState.combinedReason && (
@@ -1461,7 +1463,7 @@ export function TrainView({
                   </div>
                 )}
 
-              {settings.runnerFeaturesEnabled &&
+              {enduranceEnabled &&
                 bannerState.showPassiveStravaSummary &&
                 bannerState.passiveStravaText && (
                   <div className="rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] px-3.5 py-2 text-xs text-[var(--text-secondary)]">
@@ -1869,7 +1871,7 @@ export function TrainView({
         )}
 
         {/* Hybrid Race Taper Banner */}
-        {settings.runnerFeaturesEnabled &&
+        {enduranceEnabled &&
           !isNonSplitDay &&
           bannerState.showTaperBanner &&
           hybridLookahead.reason && (
@@ -1895,7 +1897,7 @@ export function TrainView({
           )}
 
         {/* Combined Leg-Aware Pre-Long-Run Banner */}
-        {settings.runnerFeaturesEnabled &&
+        {enduranceEnabled &&
           !isNonSplitDay &&
           bannerState.showPreLongRunBanner &&
           bannerState.combinedReason && (
@@ -1917,7 +1919,7 @@ export function TrainView({
           )}
 
         {/* Passive Strava 7d Summary (when no Pre-Long-Run suggestion needed) */}
-        {settings.runnerFeaturesEnabled &&
+        {enduranceEnabled &&
           bannerState.showPassiveStravaSummary &&
           bannerState.passiveStravaText && (
             <div className="mt-3 pt-3 border-t border-[var(--border-subtle)] flex items-center justify-between gap-2 text-[11px]">

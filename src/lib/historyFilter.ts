@@ -5,10 +5,11 @@ import {
   PT_DAY_KEY,
 } from '../data/splits';
 import { toLocalDateString } from '../engine/hybridPlan';
+import { getStravaActivitySport } from './enduranceSports';
 import type { PlannedWorkout } from '../types/running';
 import type { ExerciseDef, StravaRunSummary, Workout } from '../types/workout';
 
-export type HistoryActivityKind = 'lift' | 'run' | 'mobility' | 'physical_therapy';
+export type HistoryActivityKind = 'lift' | 'run' | 'bike' | 'mobility' | 'physical_therapy';
 
 export interface HistoryFilterOptions {
   query: string;
@@ -39,7 +40,7 @@ export interface HistoryWorkoutItem {
 }
 
 export interface HistoryRunItem {
-  kind: 'run';
+  kind: 'run' | 'bike';
   id: string;
   dateKey: string;
   monthKey: string;
@@ -49,6 +50,7 @@ export interface HistoryRunItem {
   durationSec: number;
   elevationGainMeters: number;
   averageHeartrate: number | null;
+  averageWatts?: number | null;
   sportType: string;
   notes: string;
   stravaActivityId?: number;
@@ -57,6 +59,12 @@ export interface HistoryRunItem {
 }
 
 export type HistoryFeedItem = HistoryWorkoutItem | HistoryRunItem;
+
+export function isHistoryWorkoutItem(
+  item: HistoryFeedItem
+): item is HistoryWorkoutItem {
+  return 'workout' in item;
+}
 
 export function getWorkoutDateKey(w: Workout): string {
   return toLocalDateString(new Date(w.completedAt ?? w.startedAt));
@@ -169,18 +177,20 @@ export function buildUnifiedHistoryItems(params: {
     const dateKey = toLocalDateString(startDt);
     const ts = startDt.getTime();
     const matchedPlan = matchedPlanByStravaId.get(run.id);
+    const activitySport = getStravaActivitySport(run);
     items.push({
-      kind: 'run',
+      kind: activitySport,
       id: `strava:${run.id}`,
       dateKey,
       monthKey: dateKey.slice(0, 7),
       timestampMs: Number.isFinite(ts) ? ts : 0,
-      title: run.name || 'Strava Run',
+      title: run.name || (activitySport === 'bike' ? 'Strava Ride' : 'Strava Run'),
       distanceMeters: Number(run.distanceMeters) || 0,
       durationSec: Number(run.movingTimeSec || run.elapsedTimeSec) || 0,
       elevationGainMeters: Number(run.elevationGainMeters) || 0,
       averageHeartrate: run.averageHeartrate ?? null,
-      sportType: run.sportType || 'Run',
+      averageWatts: run.averageWatts ?? null,
+      sportType: run.sportType || (activitySport === 'bike' ? 'Ride' : 'Run'),
       notes: matchedPlan?.notes?.trim() ?? '',
       stravaActivityId: run.id,
       stravaRun: run,
@@ -189,23 +199,25 @@ export function buildUnifiedHistoryItems(params: {
   }
 
   for (const pw of plannedWorkouts) {
-    if (pw.sport !== 'run' || pw.status !== 'completed') continue;
+    if ((pw.sport !== 'run' && pw.sport !== 'bike') || pw.status !== 'completed') continue;
     if (pw.completedStravaActivityId != null && seenStravaIds.has(pw.completedStravaActivityId)) {
       continue;
     }
     const ts = new Date(`${pw.scheduledDate}T12:00:00`).getTime();
+    const isBike = pw.sport === 'bike';
     items.push({
-      kind: 'run',
+      kind: isBike ? 'bike' : 'run',
       id: `planned:${pw.id}`,
       dateKey: pw.scheduledDate,
       monthKey: pw.scheduledDate.slice(0, 7),
       timestampMs: Number.isFinite(ts) ? ts : 0,
-      title: pw.title || 'Completed Run',
+      title: pw.title || (isBike ? 'Completed Ride' : 'Completed Run'),
       distanceMeters: pw.estimatedDistanceMeters ?? 0,
       durationSec: pw.estimatedDurationSec ?? 0,
       elevationGainMeters: 0,
       averageHeartrate: null,
-      sportType: 'Planned Run',
+      averageWatts: null,
+      sportType: isBike ? 'Planned Ride' : 'Planned Run',
       notes: pw.notes ?? '',
       plannedRun: pw,
     });
@@ -269,7 +281,7 @@ export function filterHistoryFeed(
     if (hasTypeFilter && !opts.activityTypes.includes(item.kind)) {
       return false;
     }
-    if (opts.prsOnly && (item.kind === 'run' || item.prCount === 0)) {
+    if (opts.prsOnly && (!isHistoryWorkoutItem(item) || item.prCount === 0)) {
       return false;
     }
     if (opts.monthKey && opts.monthKey !== 'all' && item.monthKey !== opts.monthKey) {
@@ -283,12 +295,14 @@ export function filterHistoryFeed(
     }
     if (!q) return true;
 
-    if (item.kind === 'run') {
+    if (!isHistoryWorkoutItem(item)) {
+      const sportKeywords =
+        item.kind === 'bike' ? 'bike cycling ride cycling strava' : 'run running strava';
       return (
         item.title.toLowerCase().includes(q) ||
         item.sportType.toLowerCase().includes(q) ||
         item.notes.toLowerCase().includes(q) ||
-        'run running strava'.includes(q) ||
+        sportKeywords.includes(q) ||
         (item.stravaActivityId ? 'strava'.includes(q) : false)
       );
     }

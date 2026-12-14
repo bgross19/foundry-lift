@@ -399,6 +399,8 @@ export const DEFAULT_SETTINGS: UserSettings = {
   soundEnabled: true,
   lockScreenNotifications: false,
   runnerFeaturesEnabled: false,
+  cyclingFeaturesEnabled: false,
+  cyclingFtpWatts: null,
   coachModeEnabled: false,
   ptModeEnabled: false,
   lineupSwipeLeftAction: 'swap',

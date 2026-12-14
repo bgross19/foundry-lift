@@ -1,5 +1,6 @@
 import { toLocalDateString } from '../engine/hybridPlan';
 import { formatDistanceMeters, formatPace } from '../engine/runningZones';
+import { formatCyclingSpeed, getStravaActivitySport } from './enduranceSports';
 import { formatDuration } from './format';
 import type { PlannedWorkout, RunDistanceUnit } from '../types/running';
 import type { StravaRunSummary } from '../types/workout';
@@ -25,13 +26,18 @@ export function matchStravaRunsToPlannedWorkouts(
   const updates: PlannedWorkout[] = [];
 
   for (const pw of plannedWorkouts) {
-    if (pw.sport !== 'run' || pw.status !== 'planned' || pw.completedStravaActivityId != null) {
+    if (
+      (pw.sport !== 'run' && pw.sport !== 'bike') ||
+      pw.status !== 'planned' ||
+      pw.completedStravaActivityId != null
+    ) {
       continue;
     }
 
     const candidates = stravaRuns.filter(
       (run) =>
         !usedActivityIds.has(run.id) &&
+        getStravaActivitySport(run) === pw.sport &&
         toLocalDateString(new Date(run.startDate)) === pw.scheduledDate
     );
     if (candidates.length === 0) continue;
@@ -68,11 +74,12 @@ export interface StravaActualSummary {
   paceLabel: string | null;
   hrLabel: string | null;
   elevationLabel: string | null;
+  powerLabel: string | null;
 }
 
 /**
- * Formats actual distance, elapsed/moving duration, average pace, HR, and elevation gain
- * from a linked Strava run summary.
+ * Formats actual distance, elapsed/moving duration, average pace/speed, HR, power, and elevation gain
+ * from a linked Strava run or ride summary.
  */
 export function formatStravaActualSummary(
   run: StravaRunSummary,
@@ -81,9 +88,12 @@ export function formatStravaActualSummary(
   const distanceLabel = formatDistanceMeters(run.distanceMeters, unit);
   const durationSec = run.movingTimeSec || run.elapsedTimeSec || 0;
   const durationLabel = formatDuration(durationSec);
+  const isBike = getStravaActivitySport(run) === 'bike';
 
   let paceLabel: string | null = null;
-  if (run.distanceMeters >= 100 && durationSec > 0) {
+  if (isBike) {
+    paceLabel = formatCyclingSpeed(run.distanceMeters, durationSec, unit);
+  } else if (run.distanceMeters >= 100 && durationSec > 0) {
     const secPerKm = durationSec / (run.distanceMeters / 1000);
     paceLabel = formatPace(secPerKm, unit);
   }
@@ -91,6 +101,11 @@ export function formatStravaActualSummary(
   const hrLabel =
     run.averageHeartrate != null && run.averageHeartrate > 0
       ? `${Math.round(run.averageHeartrate)} bpm`
+      : null;
+
+  const powerLabel =
+    isBike && run.averageWatts != null && run.averageWatts > 0
+      ? `${Math.round(run.averageWatts)} W`
       : null;
 
   let elevationLabel: string | null = null;
@@ -107,6 +122,7 @@ export function formatStravaActualSummary(
     paceLabel,
     hrLabel,
     elevationLabel,
+    powerLabel,
   };
 }
 

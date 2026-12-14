@@ -2,6 +2,8 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import {
   Activity,
   Bell,
+  Bike,
+  Calendar,
   Clock,
   Cloud,
   CloudOff,
@@ -52,6 +54,12 @@ import {
 } from './engine/ptPrescription';
 import { getActivePlanProgress } from './engine/runPlans';
 import { getEffectiveRunUnit } from './engine/runningZones';
+import {
+  filterStravaActivitiesBySettings,
+  getEnduranceTabLabel,
+  getStravaActivitySport,
+  hasEnduranceFeatures,
+} from './lib/enduranceSports';
 import { deleteCurrentAccount } from './lib/accountClient';
 import {
   handleBackAction,
@@ -703,21 +711,24 @@ export function App() {
     }
   }, []);
 
-  const refreshStravaData = useCallback(async (uid: string | null, includeRuns: boolean) => {
-    if (!uid || (typeof navigator !== 'undefined' && !navigator.onLine)) return;
-    try {
-      const status = await fetchStravaStatus();
-      setStravaStatus(status);
-      saveStravaStatus(status);
-      if (status.connected && includeRuns) {
-        const runs = await fetchRecentStravaRuns(30);
-        setStravaRuns(runs);
-        saveStravaRuns(runs);
+  const refreshStravaData = useCallback(
+    async (uid: string | null, includeRuns: boolean) => {
+      if (!uid || (typeof navigator !== 'undefined' && !navigator.onLine)) return;
+      try {
+        const status = await fetchStravaStatus();
+        setStravaStatus(status);
+        saveStravaStatus(status);
+        if (status.connected && includeRuns) {
+          const runs = await fetchRecentStravaRuns(30, true);
+          setStravaRuns(runs);
+          saveStravaRuns(runs);
+        }
+      } catch {
+        // Non-fatal: keep cached Strava status/runs offline
       }
-    } catch {
-      // Non-fatal: keep cached Strava status/runs offline
-    }
-  }, []);
+    },
+    []
+  );
 
   const enterDemoMode = useCallback(() => {
     if (!demoModeRef.current) {
@@ -828,10 +839,11 @@ export function App() {
           setPreferences(merged.preferences);
           setCustomExercises(merged.customExercises);
           setPlannedWorkouts(merged.plannedWorkouts);
-          refreshStravaData(uid, effectiveSettings.runnerFeaturesEnabled);
+          const enduranceEnabled = hasEnduranceFeatures(effectiveSettings);
+          refreshStravaData(uid, enduranceEnabled);
           void loadAthleteCoachLinks(uid);
           void refreshWearablesData(uid);
-          if (effectiveSettings.runnerFeaturesEnabled) {
+          if (enduranceEnabled) {
             void refreshIntervalsData(uid);
             void refreshGarminData(uid);
           }
@@ -1038,8 +1050,9 @@ export function App() {
       .then(async (status) => {
         setStravaStatus(status);
         saveStravaStatus(status);
-        if (loadSettings().runnerFeaturesEnabled) {
-          const runs = await fetchRecentStravaRuns(30);
+        const latestSettings = loadSettings();
+        if (hasEnduranceFeatures(latestSettings)) {
+          const runs = await fetchRecentStravaRuns(30, true);
           setStravaRuns(runs);
           saveStravaRuns(runs);
         }
@@ -1281,10 +1294,25 @@ export function App() {
       setStravaMessage('Interactive Demo Mode includes 10 pre-loaded sample runs.');
       return;
     }
-    const runs = await fetchRecentStravaRuns(30);
+    const runs = await fetchRecentStravaRuns(30, true);
     setStravaRuns(runs);
     saveStravaRuns(runs);
-    setStravaMessage(`Synced ${runs.length} Strava run${runs.length === 1 ? '' : 's'} (30d).`);
+    const visible = filterStravaActivitiesBySettings(runs, loadSettings());
+    const bikeCount = visible.filter((r) => getStravaActivitySport(r) === 'bike').length;
+    const runCount = visible.length - bikeCount;
+    if (bikeCount > 0 && runCount > 0) {
+      setStravaMessage(
+        `Synced ${visible.length} Strava activities (${runCount} run${
+          runCount === 1 ? '' : 's'
+        }, ${bikeCount} ride${bikeCount === 1 ? '' : 's'}) (30d).`
+      );
+    } else if (bikeCount > 0) {
+      setStravaMessage(
+        `Synced ${bikeCount} Strava ride${bikeCount === 1 ? '' : 's'} (30d).`
+      );
+    } else {
+      setStravaMessage(`Synced ${runCount} Strava run${runCount === 1 ? '' : 's'} (30d).`);
+    }
   };
 
   const handleConnectIntervals = async (apiKey: string, athleteId = '0') => {
@@ -1307,7 +1335,8 @@ export function App() {
     const res = await pushPlannedRunToIntervals(
       workout,
       effectiveUnit,
-      settings.runningPaceProfile ?? null
+      settings.runningPaceProfile ?? null,
+      settings.cyclingFtpWatts ?? null
     );
     if (res.intervalsEventId != null) {
       const updated: PlannedWorkout = {
@@ -1343,7 +1372,8 @@ export function App() {
   const handlePushRunToGarmin = async (workout: PlannedWorkout) => {
     const res = await pushPlannedRunToGarmin(
       workout,
-      settings.runningPaceProfile ?? null
+      settings.runningPaceProfile ?? null,
+      settings.cyclingFtpWatts ?? null
     );
     if (res.garminWorkoutId != null || res.garminScheduleId != null) {
       const updated: PlannedWorkout = {
@@ -1414,14 +1444,22 @@ export function App() {
   };
 
   const handlePushRunToAppleWatch = async (workout: PlannedWorkout) => {
-    const res = await pushPlannedRunToAppleWatch(workout, settings.runningPaceProfile ?? null);
+    const res = await pushPlannedRunToAppleWatch(
+      workout,
+      settings.runningPaceProfile ?? null,
+      settings.cyclingFtpWatts ?? null
+    );
     if (!res.scheduled) {
       throw new Error(res.error || 'Unable to push workout to Apple Watch.');
     }
   };
 
   const handlePushRunToWahoo = async (workout: PlannedWorkout) => {
-    const res = await pushPlannedRunToWahoo(workout, settings.runningPaceProfile ?? null);
+    const res = await pushPlannedRunToWahoo(
+      workout,
+      settings.runningPaceProfile ?? null,
+      settings.cyclingFtpWatts ?? null
+    );
     if (res.wahooPlanId != null || res.wahooWorkoutId != null) {
       const updated: PlannedWorkout = {
         ...workout,
@@ -1941,12 +1979,17 @@ export function App() {
     if (userId) void loadAthleteCoachLinks(userId);
   }, [userId, loadAthleteCoachLinks]);
 
-  const effectiveStravaRuns = settings.runnerFeaturesEnabled
-    ? stravaRuns
-    : EMPTY_STRAVA_RUNS;
+  const enduranceEnabled = hasEnduranceFeatures(settings);
+  const effectiveStravaRuns = useMemo(
+    () =>
+      enduranceEnabled
+        ? filterStravaActivitiesBySettings(stravaRuns, settings)
+        : EMPTY_STRAVA_RUNS,
+    [enduranceEnabled, stravaRuns, settings]
+  );
 
   useEffect(() => {
-    if (!settings.runnerFeaturesEnabled || effectiveStravaRuns.length === 0) return;
+    if (!enduranceEnabled || effectiveStravaRuns.length === 0) return;
     const eligible = plannedWorkouts.filter(
       (pw) => !dismissedStravaMatchIdsRef.current.has(pw.id)
     );
@@ -1965,7 +2008,7 @@ export function App() {
     }
     setPendingSyncCount(qLen);
     if (userId) runSync(userId, false);
-  }, [settings.runnerFeaturesEnabled, effectiveStravaRuns, plannedWorkouts, userId, runSync]);
+  }, [enduranceEnabled, effectiveStravaRuns, plannedWorkouts, userId, runSync]);
 
   const coachingFeatureAvailable =
     practitionerPreview || isCoachingFeaturesAvailable();
@@ -1975,7 +2018,7 @@ export function App() {
   const ptWorkspaceEnabled = ptFeatureAvailable && Boolean(settings.ptModeEnabled);
 
   const activeTab: TabId =
-    !settings.runnerFeaturesEnabled && tab === 'plan'
+    !enduranceEnabled && tab === 'plan'
       ? 'train'
       : !coachingEnabled && tab === 'coach'
       ? 'train'
@@ -2012,10 +2055,18 @@ export function App() {
     );
   }
 
+  const enduranceTabLabel = getEnduranceTabLabel(settings);
+  const enduranceTabIcon =
+    enduranceTabLabel === 'Ride'
+      ? Bike
+      : enduranceTabLabel === 'Plan'
+      ? Calendar
+      : Footprints;
+
   const desktopNavItems = [
     { id: 'train' as const, label: 'Train', icon: Dumbbell },
-    ...(settings.runnerFeaturesEnabled
-      ? [{ id: 'plan' as const, label: 'Run', icon: Footprints }]
+    ...(enduranceEnabled
+      ? [{ id: 'plan' as const, label: enduranceTabLabel, icon: enduranceTabIcon }]
       : []),
     ...(coachingEnabled ? [{ id: 'coach' as const, label: 'Coach', icon: Users }] : []),
     ...(ptWorkspaceEnabled ? [{ id: 'pt' as const, label: 'PT', icon: HeartPulse }] : []),
@@ -2518,7 +2569,7 @@ export function App() {
               </div>
             }
           >
-            {activeTab === 'plan' && settings.runnerFeaturesEnabled && (
+            {activeTab === 'plan' && enduranceEnabled && (
               <PlanView
                 settings={settings}
                 plannedWorkouts={plannedWorkouts}

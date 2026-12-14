@@ -104,13 +104,18 @@ export async function disconnectGarmin(): Promise<GarminStatus> {
 
 export async function pushPlannedRunToGarmin(
   workout: PlannedWorkout,
-  paceProfile?: RunningPaceProfile | null
+  paceProfile?: RunningPaceProfile | null,
+  cyclingFtpWatts?: number | null
 ): Promise<{
   synced: boolean;
   garminWorkoutId: string | null;
   garminScheduleId: string | null;
 }> {
-  const workoutPayload = compilePlannedRunToGarminTrainingJson(workout, paceProfile);
+  const workoutPayload = compilePlannedRunToGarminTrainingJson(
+    workout,
+    paceProfile,
+    cyclingFtpWatts
+  );
   return invokeGarminBridge<{
     synced: boolean;
     garminWorkoutId: string | null;

@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import {
   ArrowRightLeft,
   Bell,
+  Bike,
   BookmarkPlus,
   Calculator,
   Calendar,
@@ -42,6 +43,7 @@ import {
   getMonthCalendarWeeks,
 } from '../engine/runPlans';
 import {
+  BIKE_WORKOUT_TEMPLATES,
   estimateRunWorkoutTotals,
   formatDistanceMeters,
   formatPace,
@@ -50,6 +52,10 @@ import {
   getEffectiveRunUnit,
   RUN_WORKOUT_TEMPLATES,
 } from '../engine/runningZones';
+import {
+  getStravaActivitySport,
+  isEndurancePlannedSport,
+} from '../lib/enduranceSports';
 import { downloadBinaryFile, formatDuration } from '../lib/format';
 import {
   formatStravaActualSummary,
@@ -147,10 +153,21 @@ export function PlanView({
   const unit = getEffectiveRunUnit(settings);
   const paceProfile = settings.runningPaceProfile ?? null;
 
+  const showRun = Boolean(settings.runnerFeaturesEnabled);
+  const showBike = Boolean(settings.cyclingFeaturesEnabled);
+  const showBoth = showRun && showBike;
+  const ftpWatts = settings.cyclingFtpWatts ?? null;
+
   const [selectedDate, setSelectedDate] = useState<string>(todayStr);
   const [weekStart, setWeekStart] = useState<string>(() => getWeekStartDateString(todayStr));
   const [editingWorkout, setEditingWorkout] = useState<PlannedWorkout | null>(null);
   const [showRunModal, setShowRunModal] = useState(false);
+  const [modalDefaultSport, setModalDefaultSport] = useState<'run' | 'bike'>(() =>
+    showBike && !showRun ? 'bike' : 'run'
+  );
+  const [templateSport, setTemplateSport] = useState<'run' | 'bike'>(() =>
+    showBike && !showRun ? 'bike' : 'run'
+  );
   const [showZonesModal, setShowZonesModal] = useState(false);
   const [viewMode, setViewMode] = useState<'week' | 'month'>('week');
   const [dragWorkoutId, setDragWorkoutId] = useState<string | null>(null);
@@ -213,12 +230,18 @@ export function PlanView({
     [plannedWorkouts, weekStart, weekEnd]
   );
 
+  const activeTemplateSport: 'run' | 'bike' = showBoth
+    ? templateSport
+    : showBike
+    ? 'bike'
+    : 'run';
+
   const weeklyPlannedMeters = useMemo(
     () =>
       weekWorkouts.reduce((sum, pw) => {
-        if (pw.sport !== 'run') return sum;
+        if (!isEndurancePlannedSport(pw.sport)) return sum;
         const est = pw.steps?.length
-          ? estimateRunWorkoutTotals(pw.steps, paceProfile).distanceMeters
+          ? estimateRunWorkoutTotals(pw.steps, paceProfile, pw.sport).distanceMeters
           : pw.estimatedDistanceMeters ?? 0;
         return sum + (est || 0);
       }, 0),
@@ -246,8 +269,9 @@ export function PlanView({
         activePlan,
         paceProfile,
         windowWeeks: 6,
+        sportFilter: activeTemplateSport,
       }),
-    [plannedWorkouts, stravaRuns, weekStart, activePlan, paceProfile]
+    [plannedWorkouts, stravaRuns, weekStart, activePlan, paceProfile, activeTemplateSport]
   );
   const maxBlockMeters = useMemo(
     () =>
@@ -323,9 +347,9 @@ export function PlanView({
   const handleSaveCurrentWeekRoutine = (e: React.FormEvent) => {
     e.preventDefault();
     if (!onUpdateSettings) return;
-    const runCount = weekWorkouts.filter((w) => w.sport === 'run').length;
-    if (runCount === 0) {
-      setFitFeedback('Add at least one run to this week before saving a routine.');
+    const enduranceCount = weekWorkouts.filter((w) => isEndurancePlannedSport(w.sport)).length;
+    if (enduranceCount === 0) {
+      setFitFeedback('Add at least one run or ride to this week before saving a routine.');
       return;
     }
     const routine = buildSavedWeekRoutineFromWeek(
@@ -337,22 +361,22 @@ export function PlanView({
       savedRunWeekRoutines: [routine, ...savedRoutines].slice(0, 12),
     });
     setRoutineNameDraft('');
-    setFitFeedback(`Saved "${routine.name}" (${routine.items.length} runs) to Routines.`);
+    setFitFeedback(`Saved "${routine.name}" (${routine.items.length} workouts) to Routines.`);
   };
 
   const handleClearCurrentWeek = () => {
     const removableIds = weekWorkouts
-      .filter((w) => w.sport === 'run' && w.status === 'planned')
+      .filter((w) => isEndurancePlannedSport(w.sport) && w.status === 'planned')
       .map((w) => w.id);
     if (removableIds.length === 0) {
       setConfirmClearWeek(false);
-      setFitFeedback('No uncompleted planned runs in this week to clear.');
+      setFitFeedback('No uncompleted planned workouts in this week to clear.');
       return;
     }
     applyBatchWorkouts([], removableIds);
     setConfirmClearWeek(false);
     setFitFeedback(
-      `Cleared ${removableIds.length} uncompleted run${
+      `Cleared ${removableIds.length} uncompleted workout${
         removableIds.length === 1 ? '' : 's'
       } from this week.`
     );
@@ -397,15 +421,17 @@ export function PlanView({
     });
   }, [weekWorkouts, weekUnlinkedStravaRuns]);
 
-  const handleOpenTemplate = (templateId: string) => {
-    const tpl = RUN_WORKOUT_TEMPLATES.find((t) => t.id === templateId);
+  const handleOpenTemplate = (templateId: string, sport: 'run' | 'bike' = activeTemplateSport) => {
+    const list = sport === 'bike' ? BIKE_WORKOUT_TEMPLATES : RUN_WORKOUT_TEMPLATES;
+    const tpl = list.find((t) => t.id === templateId);
     if (!tpl) return;
     const steps = tpl.buildSteps(unit);
-    const est = estimateRunWorkoutTotals(steps, paceProfile);
+    const est = estimateRunWorkoutTotals(steps, paceProfile, sport);
+    setModalDefaultSport(sport);
     setEditingWorkout({
       id: `plan-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       scheduledDate: selectedDate,
-      sport: 'run',
+      sport,
       title: tpl.title,
       notes: '',
       status: 'planned',
@@ -422,7 +448,7 @@ export function PlanView({
   const handleDownloadRunFit = async (workout: PlannedWorkout) => {
     setFitFeedback(null);
     const { encodePlannedRunToFitBytes } = await import('../engine/runFit');
-    const bytes = encodePlannedRunToFitBytes(workout, paceProfile);
+    const bytes = encodePlannedRunToFitBytes(workout, paceProfile, ftpWatts);
     if (!bytes) {
       setFitFeedback('Add at least one step to export a watch .fit workout.');
       return;
@@ -431,7 +457,7 @@ export function PlanView({
       workout.title
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, '-')
-        .replace(/(^-|-$)/g, '') || 'run-workout';
+        .replace(/(^-|-$)/g, '') || 'workout';
     downloadBinaryFile(`foundry-${workout.scheduledDate}-${slug}.fit`, bytes);
     setFitFeedback(`Exported ${slug}.fit (copy to Garmin/NEWFILES or compatible app).`);
   };
@@ -447,23 +473,31 @@ export function PlanView({
   return (
     <div className="space-y-4 pb-28">
       {/* Header */}
-      <div className="flex items-start justify-between gap-2">
+      <div className="flex items-start justify-between gap-2 flex-wrap">
         <div>
-          <h2 className="text-xl font-bold">Run</h2>
+          <h2 className="text-xl font-bold">
+            {showBoth ? 'Endurance Plan' : showBike ? 'Cycling' : 'Run'}
+          </h2>
           <p className="text-xs text-[var(--text-secondary)]">
-            Plan running weeks, import 5K–Marathon blocks &amp; sync to your watch
+            {showBoth
+              ? 'Plan running & cycling weeks, push to Garmin/Wahoo/Apple Watch & pull Strava'
+              : showBike
+              ? 'Schedule structured rides, FTP power blocks & sync to your bike computer'
+              : 'Plan running weeks, import 5K–Marathon blocks & sync to your watch'}
           </p>
         </div>
-        <div className="flex items-center gap-1.5 shrink-0">
-          <button
-            type="button"
-            onClick={() => setPlansModalTab(activePlan ? 'active' : 'browse')}
-            className="h-9 px-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs font-semibold flex items-center gap-1"
-            title="Browse 5K–Marathon race plans or import Partner JSON"
-          >
-            <Flag className="h-3.5 w-3.5 text-[var(--accent)]" />
-            Plans
-          </button>
+        <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
+          {showRun && (
+            <button
+              type="button"
+              onClick={() => setPlansModalTab(activePlan ? 'active' : 'browse')}
+              className="h-9 px-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs font-semibold flex items-center gap-1"
+              title="Browse 5K–Marathon race plans or import Partner JSON"
+            >
+              <Flag className="h-3.5 w-3.5 text-[var(--accent)]" />
+              Plans
+            </button>
+          )}
           {tempoHqConnected && onSyncTempoHq && (
             <button
               type="button"
@@ -517,24 +551,41 @@ export function PlanView({
               Sync
             </button>
           )}
-          <button
-            type="button"
-            onClick={() => {
-              setEditingWorkout(null);
-              setShowRunModal(true);
-            }}
-            className="h-9 px-3 rounded-xl bg-[var(--accent)] text-white text-xs font-bold flex items-center gap-1 active:scale-95 transition"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            Add Run
-          </button>
+          {showRun && (
+            <button
+              type="button"
+              onClick={() => {
+                setModalDefaultSport('run');
+                setEditingWorkout(null);
+                setShowRunModal(true);
+              }}
+              className="h-9 px-3 rounded-xl bg-[var(--accent)] text-white text-xs font-bold flex items-center gap-1 active:scale-95 transition"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Add Run
+            </button>
+          )}
+          {showBike && (
+            <button
+              type="button"
+              onClick={() => {
+                setModalDefaultSport('bike');
+                setEditingWorkout(null);
+                setShowRunModal(true);
+              }}
+              className="h-9 px-3 rounded-xl bg-[var(--blue)] text-white text-xs font-bold flex items-center gap-1 active:scale-95 transition"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Add Ride
+            </button>
+          )}
         </div>
       </div>
 
       <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_400px] lg:gap-5 lg:items-start space-y-4 lg:space-y-0">
       <div className="space-y-4">
-      {/* Active Race Block Banner or Quick Plan Callout */}
-      {activePlan && activePlanProgress ? (
+      {/* Active Race Block Banner or Quick Plan Callout (Runners) */}
+      {showRun && (activePlan && activePlanProgress ? (
         <section className="rounded-2xl border border-[var(--accent)]/40 bg-[var(--accent-soft)] p-3.5 flex items-center justify-between gap-3">
           <div className="min-w-0">
             <div className="flex items-center gap-1.5 flex-wrap">
@@ -580,7 +631,7 @@ export function PlanView({
             Browse Plans
           </button>
         </section>
-      )}
+      ))}
 
       {/* Coach Active Banner */}
       {activeCoaches.length > 0 && (
@@ -775,14 +826,14 @@ export function PlanView({
               const isRowCurrentWeek = rowMonday === weekStart;
               const rowPlannedMeters = plannedWorkouts.reduce((sum, pw) => {
                 if (
-                  pw.sport !== 'run' ||
+                  !isEndurancePlannedSport(pw.sport) ||
                   pw.scheduledDate < rowMonday ||
                   pw.scheduledDate > rowEnd
                 ) {
                   return sum;
                 }
                 const est = pw.steps?.length
-                  ? estimateRunWorkoutTotals(pw.steps, paceProfile).distanceMeters
+                  ? estimateRunWorkoutTotals(pw.steps, paceProfile, pw.sport).distanceMeters
                   : pw.estimatedDistanceMeters ?? 0;
                 return sum + (est || 0);
               }, 0);
@@ -911,20 +962,50 @@ export function PlanView({
 
         {/* Quick-Add Templates for Selected Day */}
         <div className="pt-2 border-t border-[var(--border-subtle)] space-y-1.5">
-          <div className="text-[11px] text-[var(--text-secondary)]">
-            Quick add on <span className="font-semibold">{formatShortCalendarDate(selectedDate)}</span>:
+          <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--text-secondary)]">
+            <span>
+              Quick add on <span className="font-semibold">{formatShortCalendarDate(selectedDate)}</span>:
+            </span>
+            {showBoth && (
+              <div className="flex rounded-lg bg-[var(--bg-surface)] p-0.5 text-[10px] font-bold">
+                <button
+                  type="button"
+                  onClick={() => setTemplateSport('run')}
+                  className={`px-2 py-0.5 rounded-md ${
+                    activeTemplateSport === 'run'
+                      ? 'bg-[var(--accent)] text-white'
+                      : 'text-[var(--text-secondary)]'
+                  }`}
+                >
+                  Run
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTemplateSport('bike')}
+                  className={`px-2 py-0.5 rounded-md ${
+                    activeTemplateSport === 'bike'
+                      ? 'bg-[var(--blue)] text-white'
+                      : 'text-[var(--text-secondary)]'
+                  }`}
+                >
+                  Bike
+                </button>
+              </div>
+            )}
           </div>
           <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-            {RUN_WORKOUT_TEMPLATES.map((tpl) => (
-              <button
-                key={tpl.id}
-                type="button"
-                onClick={() => handleOpenTemplate(tpl.id)}
-                className="px-2.5 py-1 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[11px] font-semibold shrink-0 hover:border-[var(--accent)]"
-              >
-                + {tpl.label}
-              </button>
-            ))}
+            {(activeTemplateSport === 'bike' ? BIKE_WORKOUT_TEMPLATES : RUN_WORKOUT_TEMPLATES).map(
+              (tpl) => (
+                <button
+                  key={tpl.id}
+                  type="button"
+                  onClick={() => handleOpenTemplate(tpl.id, activeTemplateSport)}
+                  className="px-2.5 py-1 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[11px] font-semibold shrink-0 hover:border-[var(--accent)]"
+                >
+                  + {tpl.label}
+                </button>
+              )
+            )}
           </div>
         </div>
 
@@ -951,7 +1032,7 @@ export function PlanView({
               <BookmarkPlus className="h-3 w-3 text-[var(--accent)]" />
               Routines{savedRoutines.length > 0 ? ` (${savedRoutines.length})` : ''}
             </button>
-            {weekWorkouts.some((w) => w.sport === 'run' && w.status === 'planned') &&
+            {weekWorkouts.some((w) => isEndurancePlannedSport(w.sport) && w.status === 'planned') &&
               (!confirmClearWeek ? (
                 <button
                   type="button"
@@ -1132,36 +1213,55 @@ export function PlanView({
 
       {/* Right Sticky Column on Desktop: Pace Zones & Week Schedule List */}
       <div className="space-y-3 lg:sticky lg:top-6">
-        <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3.5 flex items-center justify-between gap-3">
-          <div className="min-w-0">
-            <div className="text-xs font-bold flex items-center gap-1.5">
-              <Calculator className="h-3.5 w-3.5 text-[var(--accent)] shrink-0" />
-              <span>Training Pace Zones ({unit === 'km' ? '/km' : '/mi'})</span>
+        {showRun && (
+          <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3.5 flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <div className="text-xs font-bold flex items-center gap-1.5">
+                <Calculator className="h-3.5 w-3.5 text-[var(--accent)] shrink-0" />
+                <span>Training Pace Zones ({unit === 'km' ? '/km' : '/mi'})</span>
+              </div>
+              {paceProfile ? (
+                <div className="text-[11px] text-[var(--text-secondary)] mt-0.5 truncate tabular-nums">
+                  Threshold {formatPace(paceProfile.thresholdSecPerKm, unit)} · Easy{' '}
+                  {formatPaceRange(
+                    paceProfile.zones.easy.fastSecPerKm,
+                    paceProfile.zones.easy.slowSecPerKm,
+                    unit
+                  )}
+                  {' · '}Live-linked to plans
+                </div>
+              ) : (
+                <div className="text-[11px] text-[var(--text-muted)] mt-0.5">
+                  Enter a recent race time or threshold pace to auto-fill watch targets
+                </div>
+              )}
             </div>
-            {paceProfile ? (
+            <button
+              type="button"
+              onClick={() => setShowZonesModal(true)}
+              className="h-8 px-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[11px] font-semibold shrink-0"
+            >
+              {paceProfile ? 'Edit Zones' : 'Set Zones'}
+            </button>
+          </section>
+        )}
+        {showBike && (
+          <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3.5 flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <div className="text-xs font-bold flex items-center gap-1.5">
+                <Bike className="h-3.5 w-3.5 text-[var(--blue)] shrink-0" />
+                <span>Cycling FTP &amp; Power Zones</span>
+              </div>
               <div className="text-[11px] text-[var(--text-secondary)] mt-0.5 truncate tabular-nums">
-                Threshold {formatPace(paceProfile.thresholdSecPerKm, unit)} · Easy{' '}
-                {formatPaceRange(
-                  paceProfile.zones.easy.fastSecPerKm,
-                  paceProfile.zones.easy.slowSecPerKm,
-                  unit
-                )}
-                {' · '}Live-linked to plans
+                {ftpWatts
+                  ? `FTP ${ftpWatts} W · Z2 Endurance ${Math.round(ftpWatts * 0.56)}–${Math.round(
+                      ftpWatts * 0.75
+                    )} W · Syncs to Garmin, Wahoo & Apple Watch`
+                  : 'Set Cycling FTP in Settings -> Endurance Sports for watt targets'}
               </div>
-            ) : (
-              <div className="text-[11px] text-[var(--text-muted)] mt-0.5">
-                Enter a recent race time or threshold pace to auto-fill watch targets
-              </div>
-            )}
-          </div>
-          <button
-            type="button"
-            onClick={() => setShowZonesModal(true)}
-            className="h-8 px-2.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[11px] font-semibold shrink-0"
-          >
-            {paceProfile ? 'Edit Zones' : 'Set Zones'}
-          </button>
-        </section>
+            </div>
+          </section>
+        )}
 
       {fitFeedback && (
         <div className="rounded-xl bg-[var(--accent-soft)] border border-[var(--accent)]/40 px-3 py-2 text-xs font-medium flex items-center justify-between gap-2">
@@ -1176,17 +1276,25 @@ export function PlanView({
       <section className="space-y-2.5">
         {weekTimeline.length === 0 ? (
           <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-6 text-center space-y-2">
-            <Footprints className="h-7 w-7 text-[var(--text-muted)] mx-auto" />
-            <div className="text-sm font-bold">No runs scheduled this week</div>
+            {showBike && !showRun ? (
+              <Bike className="h-7 w-7 text-[var(--text-muted)] mx-auto" />
+            ) : (
+              <Footprints className="h-7 w-7 text-[var(--text-muted)] mx-auto" />
+            )}
+            <div className="text-sm font-bold">
+              No {showBoth ? 'runs or rides' : showBike ? 'rides' : 'runs'} scheduled this week
+            </div>
             <p className="text-xs text-[var(--text-secondary)]">
-              Pick a quick template above or tap Add Run. Upcoming Long Runs, Key workouts, and
-              Races automatically guide your lifting volume in Train.
+              Pick a quick template above or tap Add {showBike && !showRun ? 'Ride' : 'Workout'}.
+              Upcoming Long sessions, Key workouts, and Races automatically guide your lifting
+              volume in Train.
             </p>
           </div>
         ) : (
           weekTimeline.map((item) => {
             if (item.kind === 'strava') {
               const isSelectedDay = item.date === selectedDate;
+              const isStravaBike = getStravaActivitySport(item.run) === 'bike';
               const actualSummary = formatStravaActualSummary(item.run, unit);
               return (
                 <div
@@ -1204,7 +1312,7 @@ export function PlanView({
                           {formatShortCalendarDate(item.date)}
                         </span>
                         <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#FC4C02]/15 text-[#FC4C02]">
-                          Strava
+                          Strava {isStravaBike ? 'Ride' : 'Run'}
                         </span>
                         <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[var(--emerald-soft)] text-[var(--emerald)]">
                           Completed
@@ -1232,6 +1340,12 @@ export function PlanView({
                         <span>{actualSummary.paceLabel}</span>
                       </>
                     )}
+                    {actualSummary.powerLabel && (
+                      <>
+                        <span>&middot;</span>
+                        <span>{actualSummary.powerLabel}</span>
+                      </>
+                    )}
                     {actualSummary.hrLabel && (
                       <>
                         <span>&middot;</span>
@@ -1252,23 +1366,24 @@ export function PlanView({
             const pw = item.workout;
             const isSelectedDay = pw.scheduledDate === selectedDate;
             const isDone = pw.status === 'completed';
+            const isEndurance = isEndurancePlannedSport(pw.sport);
+            const isBike = pw.sport === 'bike';
             const badge = PRIORITY_BADGES[pw.priority ?? 'easy'] ?? PRIORITY_BADGES.easy;
             const est =
               pw.steps && pw.steps.length > 0
-                ? estimateRunWorkoutTotals(pw.steps, paceProfile)
+                ? estimateRunWorkoutTotals(pw.steps, paceProfile, isBike ? 'bike' : 'run')
                 : pw.estimatedDistanceMeters != null && pw.estimatedDurationSec != null
                 ? {
                     distanceMeters: pw.estimatedDistanceMeters,
                     durationSec: pw.estimatedDurationSec,
                   }
-                : estimateRunWorkoutTotals([], paceProfile);
-            const linkedStravaRun =
-              pw.sport === 'run'
-                ? pw.stravaActual ??
-                  (pw.completedStravaActivityId != null
-                    ? stravaRuns.find((r) => r.id === pw.completedStravaActivityId) ?? null
-                    : null)
-                : null;
+                : estimateRunWorkoutTotals([], paceProfile, isBike ? 'bike' : 'run');
+            const linkedStravaRun = isEndurance
+              ? pw.stravaActual ??
+                (pw.completedStravaActivityId != null
+                  ? stravaRuns.find((r) => r.id === pw.completedStravaActivityId) ?? null
+                  : null)
+              : null;
             const actualSummary = linkedStravaRun
               ? formatStravaActualSummary(linkedStravaRun, unit)
               : null;
@@ -1307,10 +1422,18 @@ export function PlanView({
                           TempoHQ
                         </span>
                       )}
-                      {pw.sport === 'run' ? (
-                        <span className={`px-2 py-0.5 rounded-full font-bold text-[10px] ${badge.className}`}>
-                          {badge.label}
-                        </span>
+                      {isEndurance ? (
+                        <>
+                          {isBike && (
+                            <span className="px-2 py-0.5 rounded-full font-bold text-[10px] bg-[var(--blue-soft)] text-[var(--blue)] inline-flex items-center gap-0.5">
+                              <Bike className="h-2.5 w-2.5" />
+                              Bike
+                            </span>
+                          )}
+                          <span className={`px-2 py-0.5 rounded-full font-bold text-[10px] ${badge.className}`}>
+                            {isBike && badge.label === 'Long Run' ? 'Long Ride' : badge.label}
+                          </span>
+                        </>
                       ) : (
                         <span
                           className={`px-2 py-0.5 rounded-full font-bold text-[10px] uppercase ${
@@ -1348,7 +1471,7 @@ export function PlanView({
                       )}
                     </div>
                     <h3 className="text-sm font-bold mt-1">{pw.title}</h3>
-                    {pw.sport === 'run' && (
+                    {isEndurance && (
                       <div className="text-[11px] text-[var(--text-secondary)] tabular-nums">
                         ~{formatDistanceMeters(est.distanceMeters, unit)} ·{' '}
                         {formatDuration(est.durationSec)}
@@ -1357,7 +1480,7 @@ export function PlanView({
                   </div>
 
                   <div className="flex items-center gap-1 shrink-0">
-                    {pw.sport !== 'run' && onStartPrescribedLift && (
+                    {!isEndurance && onStartPrescribedLift && (
                       <button
                         type="button"
                         onClick={() => onStartPrescribedLift(pw.strengthDayKey, pw.id)}
@@ -1403,7 +1526,7 @@ export function PlanView({
                       <MessageSquare className="h-3 w-3 text-[var(--accent)]" />
                       RPE
                     </button>
-                    {pw.sport === 'run' && garminConnected && onPushRunToGarmin && (
+                    {isEndurance && garminConnected && onPushRunToGarmin && (
                       <button
                         type="button"
                         disabled={pushingId === `garmin:${pw.id}`}
@@ -1438,7 +1561,7 @@ export function PlanView({
                           : 'Garmin'}
                       </button>
                     )}
-                    {pw.sport === 'run' && appleWatchSupported && onPushRunToAppleWatch && (
+                    {isEndurance && appleWatchSupported && onPushRunToAppleWatch && (
                       <button
                         type="button"
                         disabled={pushingId === `apple:${pw.id}`}
@@ -1465,7 +1588,7 @@ export function PlanView({
                         {pushingId === `apple:${pw.id}` ? 'Syncing' : 'Apple Watch'}
                       </button>
                     )}
-                    {pw.sport === 'run' && wahooConnected && onPushRunToWahoo && (
+                    {isEndurance && wahooConnected && onPushRunToWahoo && (
                       <button
                         type="button"
                         disabled={pushingId === `wahoo:${pw.id}`}
@@ -1500,7 +1623,7 @@ export function PlanView({
                           : 'Wahoo'}
                       </button>
                     )}
-                    {pw.sport === 'run' && intervalsConnected && onPushRunToIntervals && (
+                    {isEndurance && intervalsConnected && onPushRunToIntervals && (
                       <button
                         type="button"
                         disabled={pushingId === pw.id}
@@ -1510,7 +1633,7 @@ export function PlanView({
                           try {
                             await onPushRunToIntervals(pw);
                             setFitFeedback(
-                              `Synced "${pw.title}" to Intervals.icu (pushes automatically to linked GPS watches).`
+                              `Synced "${pw.title}" to Intervals.icu (pushes automatically to linked GPS watches & bike computers).`
                             );
                           } catch (err) {
                             setFitFeedback(
@@ -1525,7 +1648,7 @@ export function PlanView({
                             ? 'bg-[var(--emerald-soft)] border-[var(--emerald)]/40 text-[var(--emerald)]'
                             : 'bg-[var(--bg-surface)] border-[var(--border-subtle)]'
                         }`}
-                        title="Push structured workout to watch via Intervals.icu"
+                        title="Push structured workout to watch or bike computer via Intervals.icu"
                       >
                         <Watch className="h-3 w-3" />
                         {pushingId === pw.id
@@ -1535,18 +1658,18 @@ export function PlanView({
                           : 'Watch'}
                       </button>
                     )}
-                    {pw.sport === 'run' && (
+                    {isEndurance && (
                       <button
                         type="button"
                         onClick={() => void handleDownloadRunFit(pw)}
                         className="h-8 px-2 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[11px] font-semibold flex items-center gap-1"
-                        title="Download Garmin/watch .fit workout"
+                        title="Download Garmin/Wahoo .fit workout"
                       >
                         <Download className="h-3 w-3 text-[var(--accent)]" />
                         .fit
                       </button>
                     )}
-                    {pw.sport === 'run' && (
+                    {isEndurance && (
                       <button
                         type="button"
                         onClick={() => {
@@ -1554,7 +1677,7 @@ export function PlanView({
                           setShowRunModal(true);
                         }}
                         className="h-8 w-8 rounded-lg bg-[var(--bg-surface)] flex items-center justify-center text-[var(--text-secondary)]"
-                        aria-label="Edit planned run"
+                        aria-label="Edit planned workout"
                       >
                         <Pencil className="h-3.5 w-3.5" />
                       </button>
@@ -1646,13 +1769,13 @@ export function PlanView({
                   <div className="space-y-1 pt-1 border-t border-[var(--border-subtle)]">
                     {pw.steps.map((node) => (
                       <div key={node.id} className="text-[11px] text-[var(--text-secondary)]">
-                        • {formatStepSummary(node, unit, paceProfile)}
+                        • {formatStepSummary(node, unit, paceProfile, ftpWatts)}
                       </div>
                     ))}
                   </div>
                 )}
 
-                {pw.sport === 'run' && linkedStravaRun && actualSummary && (
+                {isEndurance && linkedStravaRun && actualSummary && (
                   <div className="rounded-xl bg-[#FC4C02]/10 border border-[#FC4C02]/25 px-3 py-2 space-y-1 text-[11px]">
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-bold text-[#FC4C02] truncate">
@@ -1698,6 +1821,12 @@ export function PlanView({
                           <span>{actualSummary.paceLabel}</span>
                         </>
                       )}
+                      {actualSummary.powerLabel && (
+                        <>
+                          <span>·</span>
+                          <span>{actualSummary.powerLabel}</span>
+                        </>
+                      )}
                       {actualSummary.hrLabel && (
                         <>
                           <span>·</span>
@@ -1732,7 +1861,7 @@ export function PlanView({
                   </div>
                 )}
 
-                {pw.sport === 'run' && !linkedStravaRun && pw.completedStravaActivityId != null && (
+                {isEndurance && !linkedStravaRun && pw.completedStravaActivityId != null && (
                   <div className="rounded-xl bg-[#FC4C02]/10 border border-[#FC4C02]/25 px-3 py-1.5 flex items-center justify-between gap-2 text-[11px]">
                     <a
                       href={`https://www.strava.com/activities/${pw.completedStravaActivityId}`}
@@ -1761,9 +1890,9 @@ export function PlanView({
                   </div>
                 )}
 
-                {pw.sport === 'run' &&
+                {isEndurance &&
                   pw.completedStravaActivityId == null &&
-                  stravaRuns.length > 0 && (
+                  stravaRuns.filter((r) => getStravaActivitySport(r) === pw.sport).length > 0 && (
                     <div>
                       <button
                         type="button"
@@ -1773,11 +1902,14 @@ export function PlanView({
                         className="text-[11px] font-semibold text-[#FC4C02] flex items-center gap-1"
                       >
                         <Link2 className="h-3 w-3" />
-                        {linkingId === pw.id ? 'Hide Strava runs' : 'Link Strava run'}
+                        {linkingId === pw.id
+                          ? `Hide Strava ${isBike ? 'rides' : 'runs'}`
+                          : `Link Strava ${isBike ? 'ride' : 'run'}`}
                       </button>
                       {linkingId === pw.id && (
                         <div className="mt-1.5 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] p-2 space-y-1 max-h-40 overflow-y-auto">
-                          {[...stravaRuns]
+                          {stravaRuns
+                            .filter((r) => getStravaActivitySport(r) === pw.sport)
                             .sort(
                               (a, b) =>
                                 Math.abs(
@@ -1916,8 +2048,12 @@ export function PlanView({
         <RunWorkoutModal
           initialWorkout={editingWorkout}
           defaultDate={selectedDate}
+          defaultSport={modalDefaultSport}
+          allowRun={showRun}
+          allowBike={showBike}
           unit={unit}
           paceProfile={paceProfile}
+          cyclingFtpWatts={ftpWatts}
           onSave={(saved) => {
             onSavePlannedWorkout(saved);
             setSelectedDate(saved.scheduledDate);

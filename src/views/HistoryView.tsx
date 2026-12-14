@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   Award,
+  Bike,
   Calendar,
   Check,
   ChevronDown,
@@ -26,6 +27,7 @@ import { buildExerciseMap } from '../data/exercises';
 import { formatGymProfileLabel } from '../data/splits';
 import { getDumbbellMode } from '../engine/progression';
 import { formatDistanceMeters, formatPace } from '../engine/runningZones';
+import { formatCyclingSpeed } from '../lib/enduranceSports';
 import {
   getEffortRatingMeta,
   getSessionRpeMeta,
@@ -44,6 +46,7 @@ import {
   extractUnifiedHistoryMonths,
   filterHistoryFeed,
   formatMonthKeyLabel,
+  isHistoryWorkoutItem,
   type HistoryActivityKind,
   type HistoryFeedItem,
 } from '../lib/historyFilter';
@@ -118,17 +121,19 @@ export function HistoryView({
   const typeCounts = useMemo(() => {
     let lift = 0;
     let run = 0;
+    let bike = 0;
     let mobility = 0;
     let physical_therapy = 0;
     let prs = 0;
     for (const item of unifiedItems) {
       if (item.kind === 'lift') lift++;
       else if (item.kind === 'run') run++;
+      else if (item.kind === 'bike') bike++;
       else if (item.kind === 'physical_therapy') physical_therapy++;
       else mobility++;
-      if (item.kind !== 'run' && item.prCount > 0) prs++;
+      if (isHistoryWorkoutItem(item) && item.prCount > 0) prs++;
     }
-    return { total: unifiedItems.length, lift, run, mobility, physical_therapy, prs };
+    return { total: unifiedItems.length, lift, run, bike, mobility, physical_therapy, prs };
   }, [unifiedItems]);
 
   const monthOptions = useMemo(() => extractUnifiedHistoryMonths(unifiedItems), [unifiedItems]);
@@ -273,15 +278,18 @@ export function HistoryView({
     let totalVolume = 0;
     let totalPrs = 0;
     let totalRunMeters = 0;
+    let totalBikeMeters = 0;
     for (const item of filteredItems) {
       if (item.kind === 'run') {
         totalRunMeters += item.distanceMeters || 0;
-      } else {
+      } else if (item.kind === 'bike') {
+        totalBikeMeters += item.distanceMeters || 0;
+      } else if (isHistoryWorkoutItem(item)) {
         totalVolume += item.workout.totalVolume || 0;
         totalPrs += item.prCount;
       }
     }
-    return { totalVolume, totalPrs, totalRunMeters };
+    return { totalVolume, totalPrs, totalRunMeters, totalBikeMeters };
   }, [filteredItems]);
 
   return (
@@ -377,6 +385,20 @@ export function HistoryView({
               <Activity className="h-3 w-3" />
               Runs ({typeCounts.run})
             </button>
+            {typeCounts.bike > 0 && (
+              <button
+                type="button"
+                onClick={() => toggleActivityType('bike')}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border inline-flex items-center gap-1 transition ${
+                  selectedTypes.includes('bike')
+                    ? 'bg-[var(--blue)] border-[var(--blue)] text-white'
+                    : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                <Bike className="h-3 w-3" />
+                Rides ({typeCounts.bike})
+              </button>
+            )}
             <button
               type="button"
               onClick={() => toggleActivityType('mobility')}
@@ -483,6 +505,12 @@ export function HistoryView({
                 {formatDistanceMeters(filteredSummary.totalRunMeters, runDistanceUnit)} run
               </span>
             )}
+            {filteredSummary.totalBikeMeters > 0 && (
+              <span>
+                {filteredSummary.totalVolume > 0 || filteredSummary.totalRunMeters > 0 ? '· ' : ''}
+                {formatDistanceMeters(filteredSummary.totalBikeMeters, runDistanceUnit)} ride
+              </span>
+            )}
             {filteredSummary.totalPrs > 0 && (
               <span className="text-[var(--amber)] font-semibold">
                 · {filteredSummary.totalPrs} PR{filteredSummary.totalPrs === 1 ? '' : 's'}
@@ -547,14 +575,16 @@ export function HistoryView({
                 group.items.map((item) => {
                   const isSelectedOnDesktop = previewItem?.id === item.id;
 
-                  if (item.kind === 'run') {
-                    const paceLabel =
-                      item.distanceMeters > 50 && item.durationSec > 0
-                        ? formatPace(
-                            item.durationSec / (item.distanceMeters / 1000),
-                            runDistanceUnit
-                          )
-                        : null;
+                  if (!isHistoryWorkoutItem(item)) {
+                    const isBike = item.kind === 'bike';
+                    const paceLabel = isBike
+                      ? formatCyclingSpeed(item.distanceMeters, item.durationSec, runDistanceUnit)
+                      : item.distanceMeters > 50 && item.durationSec > 0
+                      ? formatPace(
+                          item.durationSec / (item.distanceMeters / 1000),
+                          runDistanceUnit
+                        )
+                      : null;
 
                     return (
                       <div
@@ -582,7 +612,11 @@ export function HistoryView({
                               </span>
                               <span>·</span>
                               <span className="inline-flex items-center gap-1 text-[var(--blue)] font-semibold">
-                                <Activity className="h-3 w-3 shrink-0" />
+                                {isBike ? (
+                                  <Bike className="h-3 w-3 shrink-0" />
+                                ) : (
+                                  <Activity className="h-3 w-3 shrink-0" />
+                                )}
                                 {item.sportType}
                               </span>
                             </div>
@@ -614,7 +648,14 @@ export function HistoryView({
                               {formatDuration(item.durationSec)}
                             </span>
                           )}
-                          {paceLabel && <span>{paceLabel} avg</span>}
+                          {paceLabel && (
+                            <span>{isBike ? paceLabel : `${paceLabel} avg`}</span>
+                          )}
+                          {isBike && item.averageWatts && (
+                            <span className="font-semibold text-[var(--text-primary)]">
+                              {Math.round(item.averageWatts)} W
+                            </span>
+                          )}
                           {item.averageHeartrate && (
                             <span className="inline-flex items-center gap-1">
                               <HeartPulse className="h-3.5 w-3.5 text-[var(--accent)]" />
@@ -819,21 +860,25 @@ export function HistoryView({
           const selectedHeading =
             previewItem.kind === 'run'
               ? 'Selected Run'
+              : previewItem.kind === 'bike'
+              ? 'Selected Ride'
               : previewItem.kind === 'mobility'
               ? 'Selected Mobility Session'
               : previewItem.kind === 'physical_therapy'
               ? 'Selected PT Session'
               : 'Selected Workout';
 
-          if (previewItem.kind === 'run') {
+          if (!isHistoryWorkoutItem(previewItem)) {
+            const isBike = previewItem.kind === 'bike';
             const runDateLabel = formatDateShort(new Date(previewItem.timestampMs).toISOString());
-            const paceLabel =
-              previewItem.distanceMeters > 50 && previewItem.durationSec > 0
-                ? formatPace(
-                    previewItem.durationSec / (previewItem.distanceMeters / 1000),
-                    runDistanceUnit
-                  )
-                : '—';
+            const paceLabel = isBike
+              ? formatCyclingSpeed(previewItem.distanceMeters, previewItem.durationSec, runDistanceUnit) ?? '—'
+              : previewItem.distanceMeters > 50 && previewItem.durationSec > 0
+              ? formatPace(
+                  previewItem.durationSec / (previewItem.distanceMeters / 1000),
+                  runDistanceUnit
+                )
+              : '—';
 
             return (
               <div className="rounded-2xl border-2 border-[var(--accent)] bg-[var(--bg-card)] shadow-lg overflow-hidden">
@@ -889,16 +934,22 @@ export function HistoryView({
                     </div>
                     <div className="rounded-xl bg-[var(--bg-surface)]/70 border border-[var(--border-subtle)] p-3">
                       <div className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
-                        Avg Pace
+                        {isBike ? 'Avg Speed' : 'Avg Pace'}
                       </div>
                       <div className="text-base font-extrabold mt-0.5">{paceLabel}</div>
                     </div>
                     <div className="rounded-xl bg-[var(--bg-surface)]/70 border border-[var(--border-subtle)] p-3">
                       <div className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
-                        {previewItem.averageHeartrate ? 'Avg HR' : 'Elevation'}
+                        {isBike && previewItem.averageWatts
+                          ? 'Avg Power'
+                          : previewItem.averageHeartrate
+                          ? 'Avg HR'
+                          : 'Elevation'}
                       </div>
                       <div className="text-base font-extrabold mt-0.5 flex items-center gap-1">
-                        {previewItem.averageHeartrate ? (
+                        {isBike && previewItem.averageWatts ? (
+                          `${Math.round(previewItem.averageWatts)} W`
+                        ) : previewItem.averageHeartrate ? (
                           `${Math.round(previewItem.averageHeartrate)} bpm`
                         ) : (
                           <>

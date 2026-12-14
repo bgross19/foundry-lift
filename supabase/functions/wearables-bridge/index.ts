@@ -839,12 +839,14 @@ Deno.serve(async (req: Request) => {
         Math.round(Number(workoutPayload.estimated_duration_sec ?? 2700) / 60)
       );
 
+      const family =
+        workoutPayload.workout_type_family === "cycling" ? "cycling" : "running";
       const planForm = new URLSearchParams({
         "plan[name]": title,
         "plan[description]": String(workoutPayload.description ?? "Synced from Foundry"),
         "plan[external_id]": `foundry-${plannedWorkoutId || crypto.randomUUID()}`,
         "plan[provider_updated_at]": new Date().toISOString(),
-        "plan[workout_type_family]": "running",
+        "plan[workout_type_family]": family,
       });
 
       const planRes = await fetch(`${cfg.apiBase}/plans`, {
@@ -880,7 +882,7 @@ Deno.serve(async (req: Request) => {
         "workout[name]": title,
         "workout[starts]": `${scheduledDate}T08:00:00Z`,
         "workout[minutes]": String(durationMin),
-        "workout[workout_type_id]": "1",
+        "workout[workout_type_id]": family === "cycling" ? "0" : "1",
       });
       if (wahooPlanId) {
         wForm.set("workout[plan_id]", wahooPlanId);

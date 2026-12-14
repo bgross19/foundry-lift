@@ -28,6 +28,7 @@ import {
 } from '../engine/progressAnalytics';
 import { formatDistanceMeters, getEffectiveRunUnit } from '../engine/runningZones';
 import { computeRunningLegFatigue } from '../engine/strava';
+import { hasEnduranceFeatures } from '../lib/enduranceSports';
 import {
   downloadFile,
   formatDateShort,
@@ -227,14 +228,15 @@ export function ProgressView({
     [cumulativeVolume, units, equivOffset]
   );
 
+  const enduranceEnabled = hasEnduranceFeatures(settings);
   const effectivePlannedWorkouts = useMemo(
     () =>
-      settings.runnerFeaturesEnabled
+      enduranceEnabled
         ? plannedWorkouts
         : plannedWorkouts.filter(
             (p) => p.sport === 'mobility' || p.sport === 'physical_therapy'
           ),
-    [plannedWorkouts, settings.runnerFeaturesEnabled]
+    [plannedWorkouts, enduranceEnabled]
   );
 
   const consistency = useMemo(
@@ -637,7 +639,7 @@ export function ProgressView({
       <ConsistencyHeatmap
         stats={consistency}
         defaultWeeks={settings.defaultConsistencyWeeks ?? 8}
-        showRuns={settings.runnerFeaturesEnabled || consistency.totalRuns > 0}
+        showRuns={enduranceEnabled || consistency.totalRuns > 0}
         runUnit={runUnit}
       />
 
@@ -649,8 +651,13 @@ export function ProgressView({
             Muscle Heat Map & 7d Sets
           </h3>
           <span className="text-[11px] text-[var(--text-muted)]">
-            {runningLoad.weeklyMiles > 0
-              ? `${formatDistanceMeters(Math.round(runningLoad.weeklyMiles * 1609.344), runUnit)} · Powered by Strava`
+            {runningLoad.weeklyMiles + (runningLoad.weeklyBikeMiles ?? 0) > 0
+              ? `${formatDistanceMeters(
+                  Math.round(
+                    (runningLoad.weeklyMiles + (runningLoad.weeklyBikeMiles ?? 0)) * 1609.344
+                  ),
+                  runUnit
+                )} · Powered by Strava`
               : 'Tap muscle to inspect'}
           </span>
         </div>
@@ -723,18 +730,22 @@ export function ProgressView({
       </section>
       </div>
 
-      {/* 12-Week Hybrid Running & Strength Trends */}
+      {/* 12-Week Hybrid Running/Cycling & Strength Trends */}
       <div
         className={`space-y-5 lg:space-y-0 lg:grid ${
-          settings.runnerFeaturesEnabled ? 'lg:grid-cols-2' : 'lg:grid-cols-1'
+          enduranceEnabled ? 'lg:grid-cols-2' : 'lg:grid-cols-1'
         } lg:gap-5 lg:items-start`}
       >
-        {settings.runnerFeaturesEnabled && (
+        {enduranceEnabled && (
           <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 space-y-3">
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-sm font-bold flex items-center gap-1.5">
                 <Activity className="h-4 w-4 text-[var(--blue)]" />
-                12-Week Running Volume ({runUnit})
+                {settings.cyclingFeaturesEnabled && !settings.runnerFeaturesEnabled
+                  ? `12-Week Cycling Volume (${runUnit})`
+                  : settings.cyclingFeaturesEnabled
+                  ? `12-Week Endurance Volume (${runUnit})`
+                  : `12-Week Running Volume (${runUnit})`}
               </h3>
               <span className="text-[10px] text-[var(--text-muted)]">
                 Planned · Actual · 4-Wk Avg

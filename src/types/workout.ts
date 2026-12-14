@@ -203,6 +203,8 @@ export interface UserSettings {
   soundEnabled: boolean;
   lockScreenNotifications: boolean;
   runnerFeaturesEnabled: boolean;
+  cyclingFeaturesEnabled?: boolean;
+  cyclingFtpWatts?: number | null;
   coachModeEnabled?: boolean;
   ptModeEnabled?: boolean;
   runDistanceUnit?: RunDistanceUnit;
@@ -293,6 +295,7 @@ export interface StravaRunSummary {
   elevationGainMeters: number;
   sufferScore: number | null;
   averageHeartrate: number | null;
+  averageWatts?: number | null;
   workoutType: number | null;
 }
 

@@ -249,9 +249,14 @@ export async function disconnectWearable(
 
 export async function pushPlannedRunToWahoo(
   workout: PlannedWorkout,
-  paceProfile?: RunningPaceProfile | null
+  paceProfile?: RunningPaceProfile | null,
+  cyclingFtpWatts?: number | null
 ): Promise<{ synced: boolean; wahooPlanId: string | null; wahooWorkoutId: string | null }> {
-  const workoutPayload = compilePlannedRunToWahooPlanJson(workout, paceProfile);
+  const workoutPayload = compilePlannedRunToWahooPlanJson(
+    workout,
+    paceProfile,
+    cyclingFtpWatts
+  );
   return invokeWearablesBridge<{
     synced: boolean;
     wahooPlanId: string | null;

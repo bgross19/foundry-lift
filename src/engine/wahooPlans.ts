@@ -1,3 +1,4 @@
+import { resolveLeafStepPowerWatts } from '../lib/enduranceSports';
 import type {
   PlannedWorkout,
   RunLeafStep,
@@ -15,7 +16,7 @@ export interface WahooPlanInterval {
   exit_trigger_type: 'time' | 'distance' | 'lap';
   exit_trigger_value?: number;
   intensity_type: 'warmup' | 'work' | 'recovery' | 'rest' | 'cooldown';
-  target_type?: 'speed' | 'heart_rate_zone' | 'heart_rate' | 'rpe';
+  target_type?: 'speed' | 'power' | 'power_zone' | 'heart_rate_zone' | 'heart_rate' | 'rpe';
   target_low?: number;
   target_high?: number;
   repeat_count?: number;
@@ -25,7 +26,7 @@ export interface WahooPlanInterval {
 export interface WahooPlanPayload {
   name: string;
   description: string;
-  workout_type_family: 'running';
+  workout_type_family: 'running' | 'cycling';
   scheduled_date: string;
   estimated_duration_sec: number;
   estimated_distance_meters?: number;
@@ -44,7 +45,8 @@ function mapWahooIntensity(
 
 function compileLeafToWahooInterval(
   leaf: RunLeafStep,
-  paceProfile?: RunningPaceProfile | null
+  paceProfile?: RunningPaceProfile | null,
+  cyclingFtpWatts?: number | null
 ): WahooPlanInterval {
   const interval: WahooPlanInterval = {
     name: leaf.label?.trim() || leaf.intensity.toUpperCase(),
@@ -63,8 +65,18 @@ function compileLeafToWahooInterval(
     interval.exit_trigger_value = Math.max(1, Math.round(leaf.durationValue ?? 60));
   }
 
+  const powerWatts = resolveLeafStepPowerWatts(leaf, cyclingFtpWatts);
   const paceBounds = resolveLeafStepPaceBounds(leaf, paceProfile);
-  if (paceBounds && paceBounds.fastSecPerKm > 0 && paceBounds.slowSecPerKm > 0) {
+  if (powerWatts) {
+    interval.target_type = 'power';
+    interval.target_low = powerWatts.lowWatts;
+    interval.target_high = powerWatts.highWatts;
+  } else if (leaf.target.type === 'power_zone' && leaf.target.powerZone) {
+    const z = Math.max(1, Math.min(7, Math.round(leaf.target.powerZone)));
+    interval.target_type = 'power_zone';
+    interval.target_low = z;
+    interval.target_high = z;
+  } else if (paceBounds && paceBounds.fastSecPerKm > 0 && paceBounds.slowSecPerKm > 0) {
     interval.target_type = 'speed';
     interval.target_low = Number(
       (1000 / Math.max(paceBounds.fastSecPerKm, paceBounds.slowSecPerKm)).toFixed(3)
@@ -103,27 +115,31 @@ function compileLeafToWahooInterval(
  */
 export function compilePlannedRunToWahooPlanJson(
   workout: PlannedWorkout,
-  paceProfile?: RunningPaceProfile | null
+  paceProfile?: RunningPaceProfile | null,
+  cyclingFtpWatts?: number | null
 ): WahooPlanPayload {
+  const isBike = workout.sport === 'bike';
   const intervals: WahooPlanInterval[] = [];
   for (const node of workout.steps ?? []) {
     if (node.kind === 'step') {
-      intervals.push(compileLeafToWahooInterval(node, paceProfile));
+      intervals.push(compileLeafToWahooInterval(node, paceProfile, cyclingFtpWatts));
     } else if (node.steps.length > 0) {
       intervals.push({
         name: `${Math.max(2, Math.round(node.repeatCount || 2))}x Repeat`,
         exit_trigger_type: 'lap',
         intensity_type: 'work',
         repeat_count: Math.max(2, Math.round(node.repeatCount || 2)),
-        children: node.steps.map((s) => compileLeafToWahooInterval(s, paceProfile)),
+        children: node.steps.map((s) =>
+          compileLeafToWahooInterval(s, paceProfile, cyclingFtpWatts)
+        ),
       });
     }
   }
 
   return {
-    name: (workout.title || 'Foundry Run').slice(0, 80),
+    name: (workout.title || (isBike ? 'Foundry Ride' : 'Foundry Run')).slice(0, 80),
     description: workout.notes?.trim() || 'Synced from Foundry',
-    workout_type_family: 'running',
+    workout_type_family: isBike ? 'cycling' : 'running',
     scheduled_date: workout.scheduledDate,
     estimated_duration_sec: Math.max(300, Math.round(workout.estimatedDurationSec ?? 2700)),
     ...(workout.estimatedDistanceMeters

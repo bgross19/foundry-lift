@@ -1,3 +1,4 @@
+import { resolveLeafStepPowerWatts } from '../lib/enduranceSports';
 import type {
   PlannedWorkout,
   RunLeafStep,
@@ -21,6 +22,8 @@ export type GarminEndCondition = 'DISTANCE' | 'TIME' | 'LAP_BUTTON';
 
 export type GarminTargetType =
   | 'PACE'
+  | 'POWER'
+  | 'POWER_ZONE'
   | 'HEART_RATE_ZONE'
   | 'HEART_RATE'
   | 'NO_TARGET';
@@ -33,8 +36,8 @@ export interface GarminExecutableStep {
   endCondition: GarminEndCondition;
   endConditionValue?: number;
   targetType: GarminTargetType;
-  targetValueOne?: number; // Speed in m/s (low) or HR zone or low bpm
-  targetValueTwo?: number; // Speed in m/s (high) or high bpm
+  targetValueOne?: number; // Speed in m/s (low), watts (low), power zone, HR zone, or low bpm
+  targetValueTwo?: number; // Speed in m/s (high), watts (high), or high bpm
 }
 
 export interface GarminRepeatGroup {
@@ -47,14 +50,16 @@ export interface GarminRepeatGroup {
 
 export type GarminWorkoutStep = GarminExecutableStep | GarminRepeatGroup;
 
+export type GarminSportType = 'RUNNING' | 'CYCLING';
+
 export interface GarminTrainingWorkoutPayload {
   workoutName: string;
   description?: string;
-  sport: 'RUNNING';
+  sport: GarminSportType;
   workoutProvider: 'Foundry';
   segments: Array<{
     segmentOrder: 1;
-    sport: 'RUNNING';
+    sport: GarminSportType;
     steps: GarminWorkoutStep[];
   }>;
 }
@@ -70,7 +75,8 @@ function mapGarminIntensity(intensity: RunStepIntensity): GarminIntensity {
 function buildGarminExecutableStep(
   leaf: RunLeafStep,
   stepOrder: number,
-  paceProfile?: RunningPaceProfile | null
+  paceProfile?: RunningPaceProfile | null,
+  cyclingFtpWatts?: number | null
 ): GarminExecutableStep {
   const step: GarminExecutableStep = {
     type: 'ExecutableStepDTO',
@@ -93,8 +99,16 @@ function buildGarminExecutableStep(
   const descParts: string[] = [];
   if (leaf.label?.trim()) descParts.push(leaf.label.trim());
 
+  const powerWatts = resolveLeafStepPowerWatts(leaf, cyclingFtpWatts);
   const bounds = resolveLeafStepPaceBounds(leaf, paceProfile);
-  if (bounds && bounds.fastSecPerKm > 0 && bounds.slowSecPerKm > 0) {
+  if (powerWatts) {
+    step.targetType = 'POWER';
+    step.targetValueOne = powerWatts.lowWatts;
+    step.targetValueTwo = powerWatts.highWatts;
+  } else if (leaf.target.type === 'power_zone' && leaf.target.powerZone) {
+    step.targetType = 'POWER_ZONE';
+    step.targetValueOne = Math.max(1, Math.min(7, Math.round(leaf.target.powerZone)));
+  } else if (bounds && bounds.fastSecPerKm > 0 && bounds.slowSecPerKm > 0) {
     const lowMps = Number((1000 / Math.max(bounds.fastSecPerKm, bounds.slowSecPerKm)).toFixed(3));
     const highMps = Number((1000 / Math.min(bounds.fastSecPerKm, bounds.slowSecPerKm)).toFixed(3));
     step.targetType = 'PACE';
@@ -123,20 +137,23 @@ function buildGarminExecutableStep(
 }
 
 /**
- * Compiles a canonical Foundry running workout into Garmin Training API v2 JSON payload
+ * Compiles a canonical Foundry running or cycling workout into Garmin Training API v2 JSON payload
  * (ready for `garmin-bridge` once Garmin Developer Starter Access is approved).
  */
 export function compilePlannedRunToGarminTrainingJson(
   workout: PlannedWorkout,
-  paceProfile?: RunningPaceProfile | null
+  paceProfile?: RunningPaceProfile | null,
+  cyclingFtpWatts?: number | null
 ): GarminTrainingWorkoutPayload {
+  const isBike = workout.sport === 'bike';
+  const garminSport: GarminSportType = isBike ? 'CYCLING' : 'RUNNING';
   const nodes = workout.steps ?? [];
   const steps: GarminWorkoutStep[] = [];
   let order = 1;
 
   for (const node of nodes) {
     if (node.kind === 'step') {
-      steps.push(buildGarminExecutableStep(node, order++, paceProfile));
+      steps.push(buildGarminExecutableStep(node, order++, paceProfile, cyclingFtpWatts));
       continue;
     }
     if (node.steps.length === 0) continue;
@@ -147,20 +164,20 @@ export function compilePlannedRunToGarminTrainingJson(
       numberOfIterations: Math.max(2, Math.round(node.repeatCount || 2)),
       smartRepeat: false,
       steps: node.steps.map((child) =>
-        buildGarminExecutableStep(child, innerOrder++, paceProfile)
+        buildGarminExecutableStep(child, innerOrder++, paceProfile, cyclingFtpWatts)
       ),
     });
   }
 
   return {
-    workoutName: (workout.title || 'Foundry Run').slice(0, 63),
+    workoutName: (workout.title || (isBike ? 'Foundry Ride' : 'Foundry Run')).slice(0, 63),
     description: workout.notes?.trim() || undefined,
-    sport: 'RUNNING',
+    sport: garminSport,
     workoutProvider: 'Foundry',
     segments: [
       {
         segmentOrder: 1,
-        sport: 'RUNNING',
+        sport: garminSport,
         steps,
       },
     ],

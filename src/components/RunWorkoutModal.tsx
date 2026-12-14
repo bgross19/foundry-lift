@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
-import { ArrowDown, ArrowUp, Plus, Repeat, Trash2, X, Zap } from 'lucide-react';
+import { ArrowDown, ArrowUp, Bike, Footprints, Plus, Repeat, Trash2, X, Zap } from 'lucide-react';
 import {
+  BIKE_WORKOUT_TEMPLATES,
   createRunStepId,
   createStridesRepeatBlock,
   displaySecToSecPerKm,
@@ -13,6 +14,7 @@ import {
   RUN_WORKOUT_TEMPLATES,
   secPerKmToDisplaySec,
 } from '../engine/runningZones';
+import { CYCLING_POWER_ZONE_META } from '../lib/enduranceSports';
 import { formatDuration } from '../lib/format';
 import { useBackHandler } from '../lib/useBackHandler';
 import type {
@@ -33,8 +35,12 @@ import type {
 interface Props {
   initialWorkout?: PlannedWorkout | null;
   defaultDate: string;
+  defaultSport?: 'run' | 'bike';
+  allowRun?: boolean;
+  allowBike?: boolean;
   unit: RunDistanceUnit;
   paceProfile?: RunningPaceProfile | null;
+  cyclingFtpWatts?: number | null;
   onSave: (workout: PlannedWorkout) => void;
   onClose: () => void;
 }
@@ -55,7 +61,21 @@ const PRIORITIES: Array<{ id: RunPriority; label: string }> = [
   { id: 'race', label: 'Race' },
 ];
 
-function createDefaultLeaf(unit: RunDistanceUnit): RunLeafStep {
+function createDefaultLeaf(
+  unit: RunDistanceUnit,
+  sport: 'run' | 'bike' = 'run'
+): RunLeafStep {
+  if (sport === 'bike') {
+    return {
+      kind: 'step',
+      id: createRunStepId(),
+      label: 'Ride',
+      intensity: 'active',
+      durationType: 'time',
+      durationValue: 45 * 60,
+      target: { type: 'power_zone', powerZone: 2 },
+    };
+  }
   return {
     kind: 'step',
     id: createRunStepId(),
@@ -70,8 +90,10 @@ function createDefaultLeaf(unit: RunDistanceUnit): RunLeafStep {
 
 interface LeafEditorProps {
   step: RunLeafStep;
+  sport: 'run' | 'bike';
   unit: RunDistanceUnit;
   paceProfile?: RunningPaceProfile | null;
+  cyclingFtpWatts?: number | null;
   onChange: (next: RunLeafStep) => void;
   onDelete?: () => void;
   canDelete?: boolean;
@@ -79,12 +101,16 @@ interface LeafEditorProps {
 
 function LeafStepEditor({
   step,
+  sport,
   unit,
   paceProfile,
+  cyclingFtpWatts,
   onChange,
   onDelete,
   canDelete = true,
 }: LeafEditorProps) {
+  const isBike = sport === 'bike';
+  const defaultFtp = cyclingFtpWatts && cyclingFtpWatts > 0 ? cyclingFtpWatts : 220;
   const defaultThrSec = paceProfile?.thresholdSecPerKm ?? 275;
   const resolvedFast = step.target.fastSecPerKm ?? Math.round(defaultThrSec * 0.98);
   const resolvedSlow = step.target.slowSecPerKm ?? Math.round(defaultThrSec * 1.03);
@@ -112,7 +138,18 @@ function LeafStepEditor({
   };
 
   const handleTargetTypeChange = (nextType: RunTargetType) => {
-    if (nextType === 'pace_zone') {
+    if (nextType === 'power_zone') {
+      onChange({ ...step, target: { type: 'power_zone', powerZone: step.target.powerZone ?? 3 } });
+    } else if (nextType === 'power_range') {
+      onChange({
+        ...step,
+        target: {
+          type: 'power_range',
+          powerLowWatts: step.target.powerLowWatts ?? Math.round(defaultFtp * 0.85),
+          powerHighWatts: step.target.powerHighWatts ?? Math.round(defaultFtp * 0.95),
+        },
+      });
+    } else if (nextType === 'pace_zone') {
       onChange({ ...step, target: { type: 'pace_zone', paceZone: step.target.paceZone ?? 'threshold' } });
     } else if (nextType === 'pace_range') {
       onChange({
@@ -153,7 +190,7 @@ function LeafStepEditor({
           className="h-8 px-2 rounded-lg bg-[var(--bg-input)] border border-[var(--border-subtle)] font-semibold"
         >
           <option value="warmup">Warmup</option>
-          <option value="active">Run</option>
+          <option value="active">{isBike ? 'Ride' : 'Run'}</option>
           <option value="recovery">Recovery</option>
           <option value="rest">Rest</option>
           <option value="cooldown">Cooldown</option>
@@ -263,13 +300,94 @@ function LeafStepEditor({
           onChange={(e) => handleTargetTypeChange(e.target.value as RunTargetType)}
           className="h-8 px-2 rounded-lg bg-[var(--bg-input)] border border-[var(--border-subtle)] font-medium"
         >
-          <option value="pace_zone">Pace Zone</option>
-          <option value="pace_range">Custom Pace</option>
+          {(isBike || step.target.type === 'power_zone' || step.target.type === 'power_range') && (
+            <>
+              <option value="power_zone">Power Zone</option>
+              <option value="power_range">Custom Watts</option>
+            </>
+          )}
+          {(!isBike || step.target.type === 'pace_zone' || step.target.type === 'pace_range') && (
+            <>
+              <option value="pace_zone">Pace Zone</option>
+              <option value="pace_range">Custom Pace</option>
+            </>
+          )}
           <option value="hr_zone">HR Zone</option>
           <option value="hr_range">HR BPM Range</option>
           <option value="rpe">RPE Effort</option>
           <option value="open">Open / Feel</option>
         </select>
+
+        {step.target.type === 'power_zone' && (
+          <select
+            value={step.target.powerZone ?? 2}
+            onChange={(e) =>
+              onChange({
+                ...step,
+                target: { type: 'power_zone', powerZone: Number(e.target.value) || 2 },
+              })
+            }
+            className="flex-1 min-w-[130px] h-8 px-2 rounded-lg bg-[var(--bg-input)] border border-[var(--border-subtle)] font-semibold"
+          >
+            {[1, 2, 3, 4, 5, 6, 7].map((z) => {
+              const meta = CYCLING_POWER_ZONE_META[z];
+              const wattsSuffix = cyclingFtpWatts
+                ? ` (${Math.round(cyclingFtpWatts * meta.lowPct)}–${Math.round(
+                    cyclingFtpWatts * meta.highPct
+                  )} W)`
+                : ` (${meta.desc})`;
+              return (
+                <option key={z} value={z}>
+                  Z{z} {meta.shortLabel.replace(/^Z\d\s*/, '')}
+                  {wattsSuffix}
+                </option>
+              );
+            })}
+          </select>
+        )}
+
+        {step.target.type === 'power_range' && (
+          <div className="flex items-center gap-1 tabular-nums">
+            <input
+              type="number"
+              min={40}
+              max={1500}
+              value={step.target.powerLowWatts ?? Math.round(defaultFtp * 0.85)}
+              onChange={(e) =>
+                onChange({
+                  ...step,
+                  target: {
+                    ...step.target,
+                    type: 'power_range',
+                    powerLowWatts: Number(e.target.value) || 150,
+                    powerHighWatts: step.target.powerHighWatts ?? Math.round(defaultFtp * 0.95),
+                  },
+                })
+              }
+              className="w-16 h-8 px-1.5 rounded-lg bg-[var(--bg-input)] border border-[var(--border-subtle)] text-center font-bold"
+            />
+            <span>–</span>
+            <input
+              type="number"
+              min={40}
+              max={1500}
+              value={step.target.powerHighWatts ?? Math.round(defaultFtp * 0.95)}
+              onChange={(e) =>
+                onChange({
+                  ...step,
+                  target: {
+                    ...step.target,
+                    type: 'power_range',
+                    powerLowWatts: step.target.powerLowWatts ?? Math.round(defaultFtp * 0.85),
+                    powerHighWatts: Number(e.target.value) || 200,
+                  },
+                })
+              }
+              className="w-16 h-8 px-1.5 rounded-lg bg-[var(--bg-input)] border border-[var(--border-subtle)] text-center font-bold"
+            />
+            <span className="text-[var(--text-muted)]">W</span>
+          </div>
+        )}
 
         {step.target.type === 'pace_zone' && (
           <select
@@ -452,13 +570,31 @@ function LeafStepEditor({
 export function RunWorkoutModal({
   initialWorkout,
   defaultDate,
+  defaultSport = 'run',
+  allowRun = true,
+  allowBike = false,
   unit,
   paceProfile,
+  cyclingFtpWatts,
   onSave,
   onClose,
 }: Props) {
   useBackHandler(onClose);
-  const defaultTemplate = RUN_WORKOUT_TEMPLATES[0];
+  const initialSport: 'run' | 'bike' =
+    initialWorkout?.sport === 'bike'
+      ? 'bike'
+      : initialWorkout?.sport === 'run'
+      ? 'run'
+      : defaultSport === 'bike' && allowBike
+      ? 'bike'
+      : allowRun
+      ? 'run'
+      : allowBike
+      ? 'bike'
+      : 'run';
+  const [sport, setSport] = useState<'run' | 'bike'>(initialSport);
+  const templates = sport === 'bike' ? BIKE_WORKOUT_TEMPLATES : RUN_WORKOUT_TEMPLATES;
+  const defaultTemplate = templates[0];
   const [title, setTitle] = useState(initialWorkout?.title ?? defaultTemplate.title);
   const [scheduledDate, setScheduledDate] = useState(
     initialWorkout?.scheduledDate ?? defaultDate
@@ -477,12 +613,23 @@ export function RunWorkoutModal({
   );
 
   const totals = useMemo(
-    () => estimateRunWorkoutTotals(steps, paceProfile),
-    [steps, paceProfile]
+    () => estimateRunWorkoutTotals(steps, paceProfile, sport),
+    [steps, paceProfile, sport]
   );
 
+  const handleSwitchSport = (nextSport: 'run' | 'bike') => {
+    if (nextSport === sport || initialWorkout) return;
+    setSport(nextSport);
+    const nextTpl =
+      (nextSport === 'bike' ? BIKE_WORKOUT_TEMPLATES : RUN_WORKOUT_TEMPLATES)[0];
+    setTitle(nextTpl.title);
+    setRunCategory(nextTpl.runCategory);
+    setPriority(nextTpl.priority);
+    setSteps(nextTpl.buildSteps(unit));
+  };
+
   const applyTemplate = (templateId: string) => {
-    const preset = RUN_WORKOUT_TEMPLATES.find((t) => t.id === templateId);
+    const preset = templates.find((t) => t.id === templateId);
     if (!preset) return;
     setTitle(preset.title);
     setRunCategory(preset.runCategory);
@@ -505,28 +652,50 @@ export function RunWorkoutModal({
       {
         kind: 'repeat',
         id: createRunStepId(),
-        repeatCount: 4,
-        steps: [
-          {
-            kind: 'step',
-            id: createRunStepId(),
-            label: 'Interval',
-            intensity: 'active',
-            durationType: 'distance',
-            durationValue: 400,
-            durationUnit: 'm',
-            target: { type: 'pace_zone', paceZone: 'interval' },
-          },
-          {
-            kind: 'step',
-            id: createRunStepId(),
-            label: 'Recovery Jog',
-            intensity: 'recovery',
-            durationType: 'time',
-            durationValue: 90,
-            target: { type: 'open' },
-          },
-        ],
+        repeatCount: sport === 'bike' ? 3 : 4,
+        steps:
+          sport === 'bike'
+            ? [
+                {
+                  kind: 'step',
+                  id: createRunStepId(),
+                  label: 'Threshold Effort',
+                  intensity: 'active',
+                  durationType: 'time',
+                  durationValue: 10 * 60,
+                  target: { type: 'power_zone', powerZone: 4 },
+                },
+                {
+                  kind: 'step',
+                  id: createRunStepId(),
+                  label: 'Recovery Spin',
+                  intensity: 'recovery',
+                  durationType: 'time',
+                  durationValue: 5 * 60,
+                  target: { type: 'power_zone', powerZone: 1 },
+                },
+              ]
+            : [
+                {
+                  kind: 'step',
+                  id: createRunStepId(),
+                  label: 'Interval',
+                  intensity: 'active',
+                  durationType: 'distance',
+                  durationValue: 400,
+                  durationUnit: 'm',
+                  target: { type: 'pace_zone', paceZone: 'interval' },
+                },
+                {
+                  kind: 'step',
+                  id: createRunStepId(),
+                  label: 'Recovery Jog',
+                  intensity: 'recovery',
+                  durationType: 'time',
+                  durationValue: 90,
+                  target: { type: 'open' },
+                },
+              ],
       },
     ]);
   };
@@ -542,19 +711,19 @@ export function RunWorkoutModal({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const cleanTitle = title.trim() || 'Planned Run';
+    const cleanTitle = title.trim() || (sport === 'bike' ? 'Planned Ride' : 'Planned Run');
     const sanitizedSteps: RunWorkoutNode[] = steps.map((node) =>
       node.kind === 'step'
         ? sanitizeLeaf(node)
         : { ...node, steps: node.steps.map(sanitizeLeaf) }
     );
-    const sanitizedTotals = estimateRunWorkoutTotals(sanitizedSteps, paceProfile);
+    const sanitizedTotals = estimateRunWorkoutTotals(sanitizedSteps, paceProfile, sport);
     const now = new Date().toISOString();
     onSave({
       ...(initialWorkout ?? {}),
       id: initialWorkout?.id ?? `plan-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       scheduledDate,
-      sport: 'run',
+      sport,
       title: cleanTitle,
       notes: notes.trim(),
       status: initialWorkout?.status ?? 'planned',
@@ -580,10 +749,16 @@ export function RunWorkoutModal({
         <div className="p-4 border-b border-[var(--border-subtle)] flex items-center justify-between">
           <div>
             <h3 className="text-base font-bold">
-              {initialWorkout ? 'Edit Planned Run' : 'Schedule Run Workout'}
+              {initialWorkout
+                ? sport === 'bike'
+                  ? 'Edit Planned Ride'
+                  : 'Edit Planned Run'
+                : sport === 'bike'
+                ? 'Schedule Cycling Workout'
+                : 'Schedule Run Workout'}
             </h3>
             <p className="text-[11px] text-[var(--text-secondary)]">
-              Shapes strength readiness &amp; exports directly to .fit watch workouts
+              Shapes strength readiness &amp; syncs directly to Garmin, Wahoo &amp; watch .fit files
             </p>
           </div>
           <button
@@ -597,13 +772,42 @@ export function RunWorkoutModal({
         </div>
 
         <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-4 space-y-4 safe-bottom text-xs">
+          {!initialWorkout && allowRun && allowBike && (
+            <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-[var(--bg-surface)] p-1">
+              <button
+                type="button"
+                onClick={() => handleSwitchSport('run')}
+                className={`h-8 rounded-lg font-bold flex items-center justify-center gap-1.5 transition ${
+                  sport === 'run'
+                    ? 'bg-[var(--accent)] text-white'
+                    : 'text-[var(--text-secondary)]'
+                }`}
+              >
+                <Footprints className="h-3.5 w-3.5" />
+                Run
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSwitchSport('bike')}
+                className={`h-8 rounded-lg font-bold flex items-center justify-center gap-1.5 transition ${
+                  sport === 'bike'
+                    ? 'bg-[var(--blue)] text-white'
+                    : 'text-[var(--text-secondary)]'
+                }`}
+              >
+                <Bike className="h-3.5 w-3.5" />
+                Bike / Cycling
+              </button>
+            </div>
+          )}
+
           {!initialWorkout && (
             <div className="space-y-1.5">
               <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)] block">
                 Quick Templates
               </span>
               <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-1">
-                {RUN_WORKOUT_TEMPLATES.map((tpl) => (
+                {templates.map((tpl) => (
                   <button
                     key={tpl.id}
                     type="button"
@@ -748,8 +952,10 @@ export function RunWorkoutModal({
                   {node.kind === 'step' ? (
                     <LeafStepEditor
                       step={node}
+                      sport={sport}
                       unit={unit}
                       paceProfile={paceProfile}
+                      cyclingFtpWatts={cyclingFtpWatts}
                       canDelete={false}
                       onChange={(updated) =>
                         setSteps(steps.map((n) => (n.id === node.id ? updated : n)))
@@ -793,7 +999,7 @@ export function RunWorkoutModal({
                             setSteps(
                               steps.map((n) =>
                                 n.id === node.id && n.kind === 'repeat'
-                                  ? { ...n, steps: [...n.steps, createDefaultLeaf(unit)] }
+                                  ? { ...n, steps: [...n.steps, createDefaultLeaf(unit, sport)] }
                                   : n
                               )
                             )
@@ -810,8 +1016,10 @@ export function RunWorkoutModal({
                           <LeafStepEditor
                             key={child.id}
                             step={child}
+                            sport={sport}
                             unit={unit}
                             paceProfile={paceProfile}
+                            cyclingFtpWatts={cyclingFtpWatts}
                             canDelete={node.steps.length > 1}
                             onChange={(updatedChild) =>
                               setSteps(
@@ -849,10 +1057,10 @@ export function RunWorkoutModal({
               })}
             </div>
 
-            <div className="grid grid-cols-3 gap-2">
+            <div className={`grid ${sport === 'bike' ? 'grid-cols-2' : 'grid-cols-3'} gap-2`}>
               <button
                 type="button"
-                onClick={() => setSteps([...steps, createDefaultLeaf(unit)])}
+                onClick={() => setSteps([...steps, createDefaultLeaf(unit, sport)])}
                 className="h-9 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] font-semibold flex items-center justify-center gap-1"
               >
                 <Plus className="h-3.5 w-3.5" />
@@ -866,14 +1074,16 @@ export function RunWorkoutModal({
                 <Repeat className="h-3.5 w-3.5 text-[var(--accent)]" />
                 Add Repeat
               </button>
-              <button
-                type="button"
-                onClick={addStridesBlock}
-                className="h-9 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] font-semibold flex items-center justify-center gap-1"
-              >
-                <Zap className="h-3.5 w-3.5 text-[var(--accent)]" />
-                Add Strides
-              </button>
+              {sport !== 'bike' && (
+                <button
+                  type="button"
+                  onClick={addStridesBlock}
+                  className="h-9 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] font-semibold flex items-center justify-center gap-1"
+                >
+                  <Zap className="h-3.5 w-3.5 text-[var(--accent)]" />
+                  Add Strides
+                </button>
+              )}
             </div>
           </div>
 

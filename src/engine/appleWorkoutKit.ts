@@ -1,4 +1,5 @@
 import { MOBILITY_DAY_KEY, PT_DAY_KEY } from '../data/splits';
+import { resolveLeafStepPowerWatts } from '../lib/enduranceSports';
 import type {
   PlannedWorkout,
   RunLeafStep,
@@ -15,7 +16,12 @@ export interface AppleWorkoutKitStepPayload {
   goalType: 'distance' | 'time' | 'open';
   goalValue?: number;
   goalUnit?: 'meters' | 'seconds';
-  alertType?: 'speed_range' | 'heart_rate_zone' | 'heart_rate_range';
+  alertType?:
+    | 'speed_range'
+    | 'power_range'
+    | 'power_zone'
+    | 'heart_rate_zone'
+    | 'heart_rate_range';
   alertLow?: number;
   alertHigh?: number;
   label?: string;
@@ -27,7 +33,7 @@ export interface AppleWorkoutKitBlockPayload {
 }
 
 export interface AppleWorkoutKitPlanPayload {
-  activityType: 'running';
+  activityType: 'running' | 'cycling';
   location: 'outdoor';
   displayName: string;
   scheduledDate: string;
@@ -56,7 +62,8 @@ export interface NativeHealthWorkoutPayload {
 
 function compileLeafToWorkoutKitStep(
   leaf: RunLeafStep,
-  paceProfile?: RunningPaceProfile | null
+  paceProfile?: RunningPaceProfile | null,
+  cyclingFtpWatts?: number | null
 ): AppleWorkoutKitStepPayload {
   const role: 'work' | 'recovery' =
     leaf.intensity === 'recovery' || leaf.intensity === 'rest' ? 'recovery' : 'work';
@@ -80,8 +87,18 @@ function compileLeafToWorkoutKitStep(
     step.goalUnit = 'seconds';
   }
 
+  const powerWatts = resolveLeafStepPowerWatts(leaf, cyclingFtpWatts);
   const paceBounds = resolveLeafStepPaceBounds(leaf, paceProfile);
-  if (paceBounds && paceBounds.fastSecPerKm > 0 && paceBounds.slowSecPerKm > 0) {
+  if (powerWatts) {
+    step.alertType = 'power_range';
+    step.alertLow = powerWatts.lowWatts;
+    step.alertHigh = powerWatts.highWatts;
+  } else if (leaf.target.type === 'power_zone' && leaf.target.powerZone) {
+    step.alertType = 'power_zone';
+    const zone = Math.max(1, Math.min(7, Math.round(leaf.target.powerZone)));
+    step.alertLow = zone;
+    step.alertHigh = zone;
+  } else if (paceBounds && paceBounds.fastSecPerKm > 0 && paceBounds.slowSecPerKm > 0) {
     step.alertType = 'speed_range';
     // m/s bounds: low = slower speed, high = faster speed
     step.alertLow = Number((1000 / Math.max(paceBounds.fastSecPerKm, paceBounds.slowSecPerKm)).toFixed(3));
@@ -110,8 +127,10 @@ function compileLeafToWorkoutKitStep(
  */
 export function compilePlannedRunToAppleWorkoutKit(
   workout: PlannedWorkout,
-  paceProfile?: RunningPaceProfile | null
+  paceProfile?: RunningPaceProfile | null,
+  cyclingFtpWatts?: number | null
 ): AppleWorkoutKitPlanPayload {
+  const isBike = workout.sport === 'bike';
   const nodes = workout.steps ?? [];
   let warmup: AppleWorkoutKitStepPayload | undefined;
   let cooldown: AppleWorkoutKitStepPayload | undefined;
@@ -120,7 +139,7 @@ export function compilePlannedRunToAppleWorkoutKit(
   for (let i = 0; i < nodes.length; i++) {
     const node = nodes[i];
     if (node.kind === 'step') {
-      const compiled = compileLeafToWorkoutKitStep(node, paceProfile);
+      const compiled = compileLeafToWorkoutKitStep(node, paceProfile, cyclingFtpWatts);
       if (i === 0 && node.intensity === 'warmup') {
         warmup = compiled;
         continue;
@@ -133,7 +152,9 @@ export function compilePlannedRunToAppleWorkoutKit(
     } else if (node.steps.length > 0) {
       blocks.push({
         iterations: Math.max(2, Math.round(node.repeatCount || 2)),
-        steps: node.steps.map((s) => compileLeafToWorkoutKitStep(s, paceProfile)),
+        steps: node.steps.map((s) =>
+          compileLeafToWorkoutKitStep(s, paceProfile, cyclingFtpWatts)
+        ),
       });
     }
   }
@@ -158,9 +179,9 @@ export function compilePlannedRunToAppleWorkoutKit(
   }
 
   return {
-    activityType: 'running',
+    activityType: isBike ? 'cycling' : 'running',
     location: 'outdoor',
-    displayName: (workout.title || 'Foundry Run').slice(0, 64),
+    displayName: (workout.title || (isBike ? 'Foundry Ride' : 'Foundry Run')).slice(0, 64),
     scheduledDate: workout.scheduledDate,
     ...(warmup ? { warmup } : {}),
     blocks,

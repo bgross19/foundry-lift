@@ -73,7 +73,7 @@ export function computeHybridLookahead(
   todayDateStr: string = toLocalDateString()
 ): HybridLookaheadAdvice {
   const upcomingRuns = plannedWorkouts
-    .filter((w) => w.sport === 'run' && w.status === 'planned')
+    .filter((w) => (w.sport === 'run' || w.sport === 'bike') && w.status === 'planned')
     .map((w) => ({ w, daysUntil: diffDaysDateString(todayDateStr, w.scheduledDate) }))
     .filter((item) => item.daysUntil >= 0)
     .sort((a, b) => a.daysUntil - b.daysUntil);
