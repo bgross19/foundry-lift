@@ -3,6 +3,7 @@ import {
   isMobilityContext,
 } from '../lib/effortRating';
 import { formatDuration, formatVolume } from '../lib/format';
+import { getVolumeEquivalency } from '../lib/volumeEquivalency';
 import type {
   ExerciseDef,
   MuscleGroup,
@@ -38,28 +39,37 @@ export function formatLocalIsoDateTime(iso: string): string {
   )}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
 }
 
+export interface FormatWorkoutForStravaOptions {
+  richSummary?: boolean;
+  cumulativeLifetimeVolume?: number;
+}
+
 /**
  * Formats a completed Foundry workout into a clean Strava WeightTraining title & description.
  */
 export function formatWorkoutForStrava(
   workout: Workout,
   exerciseMap: Record<string, ExerciseDef>,
-  units: Units
+  units: Units,
+  options?: FormatWorkoutForStravaOptions
 ): { name: string; description: string; startDateLocal: string; elapsedTimeSec: number } {
+  const richSummary = options?.richSummary !== false;
   const lines: string[] = [];
   const prCount = workout.exercises.reduce(
     (acc, ex) => acc + ex.sets.filter((s) => !s.isWarmup && s.isPr).length,
     0
   );
 
-  const summaryBits = [
-    `Duration: ${formatDuration(workout.durationSec)}`,
-    `Volume: ${formatVolume(workout.totalVolume, units)}`,
-  ];
-  if (workout.sessionRpe != null) summaryBits.push(`RPE: ${workout.sessionRpe}/10`);
-  if (prCount > 0) summaryBits.push(`PRs: ${prCount}`);
-  lines.push(summaryBits.join(' · '));
-  lines.push('');
+  if (richSummary) {
+    const summaryBits = [
+      `Duration: ${formatDuration(workout.durationSec)}`,
+      `Volume: ${formatVolume(workout.totalVolume, units)}`,
+    ];
+    if (workout.sessionRpe != null) summaryBits.push(`RPE: ${workout.sessionRpe}/10`);
+    if (prCount > 0) summaryBits.push(`PRs: ${prCount}`);
+    lines.push(summaryBits.join(' · '));
+    lines.push('');
+  }
 
   workout.exercises.forEach((ex, idx) => {
     const def = exerciseMap[ex.exerciseId];
@@ -72,10 +82,9 @@ export function formatWorkoutForStrava(
       return `${wLabel} × ${s.reps}${s.isPr ? ' 🏆' : ''}`;
     });
 
-    const effortMeta = getEffortRatingMeta(
-      ex.effortRating,
-      isMobilityContext(def, workout.dayKey)
-    );
+    const effortMeta = richSummary
+      ? getEffortRatingMeta(ex.effortRating, isMobilityContext(def, workout.dayKey))
+      : null;
     const effortLabel = effortMeta ? ` [${effortMeta.label}]` : '';
 
     lines.push(`${idx + 1}. ${name}${effortLabel}`);
@@ -86,13 +95,25 @@ export function formatWorkoutForStrava(
     lines.push('');
     lines.push(`Notes: ${workout.notes.trim()}`);
   }
-  lines.push('');
-  lines.push('Logged with Foundry');
+  if (richSummary) {
+    if (
+      typeof options?.cumulativeLifetimeVolume === 'number' &&
+      options.cumulativeLifetimeVolume > 0
+    ) {
+      const equiv = getVolumeEquivalency(options.cumulativeLifetimeVolume, units);
+      if (equiv.headline) {
+        lines.push('');
+        lines.push(equiv.headline);
+      }
+    }
+    lines.push('');
+    lines.push('Logged with Foundry');
+  }
 
   const startDateLocal = formatLocalIsoDateTime(workout.startedAt);
 
   return {
-    name: `Foundry: ${workout.title}`,
+    name: richSummary ? `Foundry: ${workout.title}` : workout.title,
     description: lines.join('\n'),
     startDateLocal,
     elapsedTimeSec: Math.max(60, Math.round(workout.durationSec || 1800)),

@@ -105,6 +105,9 @@ interface Props {
   customMuscles: MuscleGroup[];
   hasActiveDraft?: boolean;
   isSignedIn?: boolean;
+  canUseCloudSync?: boolean;
+  billingEnforced?: boolean;
+  onOpenBilling?: () => void;
   requestedDayKey?: string | null;
   requestedPlannedWorkoutId?: string | null;
   requestedOpenSchedule?: boolean;
@@ -162,6 +165,9 @@ export function TrainView({
   customMuscles,
   hasActiveDraft = false,
   isSignedIn = false,
+  canUseCloudSync = true,
+  billingEnforced = false,
+  onOpenBilling,
   requestedDayKey,
   requestedPlannedWorkoutId,
   requestedOpenSchedule,
@@ -2917,6 +2923,9 @@ export function TrainView({
           muscleFreshness={freshness}
           stravaRuns={stravaRuns}
           isSignedIn={isSignedIn}
+          canUseCloudSync={canUseCloudSync}
+          billingEnforced={billingEnforced}
+          onOpenBilling={onOpenBilling}
           onSchedule={(planned) => {
             onSavePlannedWorkout(planned);
             const dateLabel = new Date(`${planned.scheduledDate}T12:00:00`).toLocaleDateString(

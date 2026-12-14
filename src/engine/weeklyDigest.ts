@@ -72,6 +72,8 @@ export function DEFAULT_WEEKLY_DIGEST_PREFS(
     includeLifts: true,
     includeRuns: true,
     includeUpcoming: true,
+    monthlyWrappedEnabled: false,
+    annualWrappedEnabled: false,
     lastSentAt: null,
     updatedAt: new Date().toISOString(),
   };

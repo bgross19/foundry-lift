@@ -26,8 +26,13 @@ const MARKETING_HOSTS = new Set(['foundrylift.com', 'www.foundrylift.com']);
 const APP_ORIGIN = 'https://app.foundrylift.com';
 const SUPABASE_WEEKLY_DIGEST_URL =
   'https://wsjwfusjjpxpmtplsasq.supabase.co/functions/v1/weekly-digest';
+const SUPABASE_CALENDAR_FEED_URL =
+  'https://wsjwfusjjpxpmtplsasq.supabase.co/functions/v1/calendar-feed';
+const SUPABASE_FOUNDRY_API_URL =
+  'https://wsjwfusjjpxpmtplsasq.supabase.co/functions/v1/foundry-api';
 const EXERCISE_MEDIA_PATH_PREFIX = '/media/exercises/';
 const EXERCISE_MEDIA_FILENAME_RE = /^[a-z0-9_]+\.(mp4|webm)$/i;
+const CALENDAR_FEED_RE = /^\/calendar\/([a-f0-9]{32,64})\.ics$/i;
 
 function parseByteRange(
   rangeHeader: string | null
@@ -135,10 +140,16 @@ async function handleExerciseMediaRequest(
   });
 }
 
+export type FetchLike = (
+  input: RequestInfo | URL,
+  init?: RequestInit
+) => Promise<Response>;
+
 export async function handleRequest(
   request: Request,
   assets: AssetsFetcher,
-  exerciseMedia?: R2BucketLike
+  exerciseMedia?: R2BucketLike,
+  upstreamFetch: FetchLike = fetch
 ): Promise<Response> {
   const url = new URL(request.url);
   const host = url.hostname.toLowerCase();
@@ -148,6 +159,67 @@ export async function handleRequest(
     return handleExerciseMediaRequest(request, rawFilename, exerciseMedia);
   }
 
+  if (url.pathname.startsWith('/calendar/')) {
+    if (request.method !== 'GET' && request.method !== 'HEAD') {
+      return new Response('Method Not Allowed', {
+        status: 405,
+        headers: { Allow: 'GET, HEAD' },
+      });
+    }
+    const calMatch = CALENDAR_FEED_RE.exec(url.pathname);
+    if (!calMatch) {
+      return new Response('Invalid calendar feed URL', { status: 400 });
+    }
+    const targetUrl = `${SUPABASE_CALENDAR_FEED_URL}?token=${encodeURIComponent(calMatch[1])}`;
+    return upstreamFetch(targetUrl, { method: request.method });
+  }
+
+  if (url.pathname.startsWith('/api/v1/')) {
+    const subpath = url.pathname.slice('/api/v1/'.length);
+    const upstreamUrl = new URL(SUPABASE_FOUNDRY_API_URL);
+    url.searchParams.forEach((value, key) => {
+      upstreamUrl.searchParams.append(key, value);
+    });
+    upstreamUrl.searchParams.set('route', subpath);
+
+    const headers = new Headers();
+    for (const h of ['authorization', 'x-api-key', 'content-type', 'accept']) {
+      const val = request.headers.get(h);
+      if (val) headers.set(h, val);
+    }
+
+    const body =
+      request.method !== 'GET' && request.method !== 'HEAD' && request.method !== 'OPTIONS'
+        ? await request.arrayBuffer()
+        : undefined;
+
+    return upstreamFetch(upstreamUrl.toString(), {
+      method: request.method,
+      headers,
+      body,
+    });
+  }
+
+  if (url.pathname === '/mcp' || url.pathname === '/mcp/') {
+    const upstreamUrl = `${SUPABASE_FOUNDRY_API_URL}?mcp=1`;
+    const headers = new Headers();
+    for (const h of ['authorization', 'x-api-key', 'content-type', 'accept']) {
+      const val = request.headers.get(h);
+      if (val) headers.set(h, val);
+    }
+
+    const body =
+      request.method !== 'GET' && request.method !== 'HEAD' && request.method !== 'OPTIONS'
+        ? await request.arrayBuffer()
+        : undefined;
+
+    return upstreamFetch(upstreamUrl, {
+      method: request.method,
+      headers,
+      body,
+    });
+  }
+
   if (url.pathname === '/unsubscribe') {
     const token = url.searchParams.get('token')?.trim() ?? '';
     if (!token) {
@@ -155,7 +227,7 @@ export async function handleRequest(
     }
     const upstreamUrl = `${SUPABASE_WEEKLY_DIGEST_URL}?unsubscribe=${encodeURIComponent(token)}`;
     const upstreamMethod = request.method === 'POST' ? 'POST' : 'GET';
-    const upstreamRes = await fetch(upstreamUrl, {
+    const upstreamRes = await upstreamFetch(upstreamUrl, {
       method: upstreamMethod,
       headers: {
         'Content-Type':
