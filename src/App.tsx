@@ -371,6 +371,7 @@ export function App() {
   );
   const [updateAvailable, setUpdateAvailable] = useState(false);
   const [updateDismissed, setUpdateDismissed] = useState(false);
+  const [applyingUpdate, setApplyingUpdate] = useState(false);
   const pwaUpdaterRef = useRef<PwaUpdaterControls | null>(null);
   const dismissedStravaMatchIdsRef = useRef<Set<string>>(new Set());
   const [demoMode, setDemoMode] = useState(false);
@@ -2438,11 +2439,27 @@ export function App() {
             </span>
             <div className="flex items-center gap-1.5 shrink-0">
               <button
-                onClick={() => void pwaUpdaterRef.current?.applyUpdate()}
-                className="px-2.5 py-1 rounded-lg bg-[var(--accent)] text-white font-bold flex items-center gap-1 active:scale-95"
+                type="button"
+                disabled={applyingUpdate}
+                onClick={async () => {
+                  if (applyingUpdate) return;
+                  setApplyingUpdate(true);
+                  try {
+                    if (pwaUpdaterRef.current) {
+                      await pwaUpdaterRef.current.applyUpdate();
+                    } else if (typeof window !== 'undefined') {
+                      window.location.reload();
+                    }
+                  } catch {
+                    if (typeof window !== 'undefined') {
+                      window.location.reload();
+                    }
+                  }
+                }}
+                className="px-2.5 py-1 rounded-lg bg-[var(--accent)] text-white font-bold flex items-center gap-1 active:scale-95 disabled:opacity-70"
               >
-                <RefreshCw className="h-3 w-3" />
-                Refresh
+                <RefreshCw className={`h-3 w-3 ${applyingUpdate ? 'animate-spin' : ''}`} />
+                {applyingUpdate ? 'Refreshing...' : 'Refresh'}
               </button>
               <button
                 onClick={() => setUpdateDismissed(true)}
