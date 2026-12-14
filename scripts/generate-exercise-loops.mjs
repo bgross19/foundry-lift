@@ -10,6 +10,8 @@
  *
  * Usage examples:
  *   node scripts/generate-exercise-loops.mjs --pilot --dry-run
+ *   node scripts/generate-exercise-loops.mjs --mobility --dry-run
+ *   node scripts/generate-exercise-loops.mjs --strength-1 --dry-run
  *   GEMINI_API_KEY=... node scripts/generate-exercise-loops.mjs --ids pt_clamshell --skip-upload
  *   GEMINI_API_KEY=... node scripts/generate-exercise-loops.mjs --pilot
  */
@@ -61,6 +63,8 @@ function parseArgs(argv) {
       opts.mode = 'pilot';
     } else if (arg === '--mobility') {
       opts.mode = 'mobility';
+    } else if (arg === '--strength-1') {
+      opts.mode = 'strength-1';
     } else if (arg === '--all') {
       opts.mode = 'all';
     } else if (arg === '--ids' && argv[i + 1]) {
@@ -115,6 +119,34 @@ function loadPoseCatalog() {
   return entries;
 }
 
+const STRENGTH_BATCH_1_IDS = [
+  'bb_back_squat',
+  'bb_front_squat',
+  'goblet_squat',
+  'db_bulgarian_split_squat',
+  'db_walking_lunge',
+  'db_reverse_lunge',
+  'db_step_up',
+  'bb_rdl',
+  'db_rdl',
+  'single_leg_db_rdl',
+  'bb_conventional_dl',
+  'trap_bar_deadlift',
+  'trap_bar_farmers_carry',
+  'bb_hip_thrust',
+  'kb_swing',
+  'nordic_curl',
+  'db_hamstring_curl',
+  'band_glute_bridge',
+  'standing_bb_calf_raise',
+  'single_leg_db_calf_raise',
+  'seated_db_calf_raise',
+  'leg_press',
+  'hack_squat',
+  'leg_extension',
+  'seated_leg_curl',
+];
+
 const MOTION_CUES_BY_ID = {
   pt_clamshell:
     'Keep both heels and feet pressed firmly together on the mat throughout the entire movement; only the top knee hinges smoothly upward against the mini band and lowers cleanly back down—never lift the top foot or roll the hips backward.',
@@ -164,6 +196,56 @@ const MOTION_CUES_BY_ID = {
     'Lying on his side with both bent knees staying firmly stacked and grounded on the mat on the RIGHT and the bottom arm resting flat on the LEFT. Smoothly sweep the top arm up and over in a wide overhead rainbow arc across the chest toward the bottom hand on the LEFT while turning the head to follow the moving hand, then sweep smoothly back open along the same arc to the starting open-book position without letting the knees lift.',
   mob_worlds_greatest:
     'In a deep runner lunge facing RIGHT with the front foot, rear toes, and planted support hand staying completely anchored on the mat. Smoothly lower the raised top arm down to bring the elbow toward the inside of the front ankle while rotating the chest downward, then smoothly rotate the upper back open and reach that arm straight back up toward the ceiling while turning the gaze upward to match the starting pose.',
+  bb_back_squat:
+    'Starting at the parallel bottom of the barbell back squat facing 3/4 RIGHT in the rack with feet planted firmly flat, drive straight UP through mid-foot to a tall standing lockout with knees and hips extended, pause briefly, then squat smoothly back DOWN to the starting parallel depth with chest proud and knees tracking over toes.',
+  bb_front_squat:
+    'Starting at the parallel bottom of the barbell front squat facing 3/4 RIGHT in the rack with elbows high and torso upright, drive straight UP through mid-foot to a tall standing lockout while keeping the elbows elevated, pause briefly, then squat smoothly back DOWN to the starting parallel depth.',
+  goblet_squat:
+    'Starting at the bottom of the dumbbell goblet squat facing 3/4 RIGHT on the mat with the dumbbell cupped vertically tight against the chest, drive straight UP to tall standing with knees and hips extended, pause briefly, then squat smoothly back DOWN between the hips to the starting bottom pose.',
+  db_bulgarian_split_squat:
+    'Facing RIGHT with the rear left foot resting steadily on the bench to the LEFT, front right foot planted flat on the floor to the RIGHT, and dumbbells held vertically at the sides, drive smoothly straight UP through the front right heel to straighten the front leg while keeping torso tall, pause briefly, then lower smoothly back DOWN to the starting bottom split squat.',
+  db_walking_lunge:
+    'Facing RIGHT with dumbbells held at the sides and both feet anchored in the split lunge stance without sliding off-frame, drive smoothly straight UP through the front right foot until both legs nearly straighten, pause briefly, then lower smoothly straight back DOWN into the starting bottom lunge with front shin vertical.',
+  db_reverse_lunge:
+    'Facing RIGHT in the bottom lunge with dumbbells at the sides, drive smoothly UP through the planted front right foot while stepping the rear left foot forward beside the front foot to stand tall, pause briefly, then step the left foot smoothly backward to the LEFT and lower cleanly back into the starting bottom lunge.',
+  db_step_up:
+    'Facing RIGHT with dumbbells at the sides, right foot planted flat atop the step box on the RIGHT, and trailing left foot on the floor to the LEFT, drive straight UP through the top right heel to stand tall atop the box bringing the left foot up beside it, pause briefly, then step the left foot slowly back DOWN to the floor on the LEFT to return cleanly to the starting pose.',
+  bb_rdl:
+    'Facing RIGHT in the bottom hinged Romanian deadlift pose with soft knees, flat back, and barbell skimming the shins, keep the bar close to the legs and snap the hips smoothly forward to the RIGHT to stand completely tall at lockout, pause briefly, then hinge the hips smoothly back to the LEFT while sliding the barbell down the thighs to the starting hinged pose.',
+  db_rdl:
+    'Facing RIGHT on the mat in the bottom hinged pose holding dumbbells close to the shins with a flat spine, drive the hips smoothly forward to the RIGHT to stand tall with dumbbells against the thighs, pause briefly, then push the hips smoothly back to the LEFT in a controlled hip hinge to return to the starting pose.',
+  single_leg_db_rdl:
+    'Facing LEFT on the mat in the hinged horizontal T-position with the stance foot planted flat, free leg extended straight back to the RIGHT, and dumbbell hanging straight below the shoulders, keep hips square and spine flat while driving smoothly UP to tall standing as the extended right-side leg lowers beside the stance leg, then hinge cleanly forward to the LEFT while extending the rear leg straight back to the RIGHT to return to the starting T-pose.',
+  bb_conventional_dl:
+    'Facing 3/4 RIGHT in the bottom deadlift setup gripping the barbell over mid-foot with straight arms and a flat back, push the floor away and drive smoothly straight UP to a tall standing lockout with the bar gliding close up the shins and thighs, pause briefly, then hinge the hips and bend the knees smoothly to lower the barbell straight back DOWN to the starting position.',
+  trap_bar_deadlift:
+    'Facing 3/4 RIGHT inside the loaded hex trap bar on the mat in the bottom setup with chest proud and arms straight, drive straight UP through mid-foot to a tall standing lockout holding the handles at thigh height, pause briefly, then lower the hex bar smoothly straight back DOWN to the starting bottom position.',
+  trap_bar_farmers_carry:
+    'Facing RIGHT holding the loaded hex trap bar steadily at arm length with packed shoulders and tall upright posture, take smooth, brisk treadmill-style walking steps in place facing RIGHT—alternating strides cleanly without drifting off-frame or letting the hex bar sway—returning smoothly to the starting mid-stride pose.',
+  bb_hip_thrust:
+    'Facing RIGHT at the top locked-out hip thrust with upper back anchored on the bench on the LEFT, barbell across the hips, and feet planted flat on the RIGHT, keep chin tucked and upper back steady while smoothly hinging the hips DOWN halfway toward the floor, then drive straight UP through the heels to full glute lockout matching the starting pose.',
+  kb_swing:
+    'Facing RIGHT on the mat at the top lockout standing tall with straight arms holding the kettlebell at chest height, let the kettlebell swing smoothly DOWN between the thighs while hinging the hips cleanly backward to the LEFT with a flat back and soft knees, then snap the hips crisply forward to the RIGHT to float the kettlebell with straight arms back UP to chest height matching the starting pose.',
+  nordic_curl:
+    'Kneeling on the mat facing RIGHT with ankles anchored under the roller on the LEFT and hands ready in front of the chest, maintain a rigid straight line from knees through hips to shoulders (never bending at the waist) while slowly lowering the torso smoothly forward and downward to the RIGHT toward the mat, pause briefly near low control, then pull smoothly back UP and LEFT using the hamstrings to the starting angle.',
+  db_hamstring_curl:
+    'Lying face-down on the flat bench facing LEFT with the dumbbell pinched securely between the feet on the RIGHT at the top curled position, keep hips and chest pressed flat into the bench while slowly straightening both knees to lower the dumbbell smoothly DOWN and RIGHT toward horizontal legs, then curl both heels smoothly back UP and LEFT toward the glutes to the starting top curl.',
+  band_glute_bridge:
+    'Lying flat on the mat with head on the LEFT, mini-band above the knees, stance foot planted flat on the RIGHT, and opposite leg extended straight to the RIGHT in the top glute bridge, keep shoulders flat and extended leg aligned with the stance thigh while smoothly lowering the hips straight DOWN to lightly tap the mat, then driving straight UP through the planted heel to full glute lockout.',
+  standing_bb_calf_raise:
+    'Facing 3/4 RIGHT in the squat rack standing high on tiptoes on the block edge with the barbell steady across the upper back, keep knees straight and torso tall while slowly lowering both heels straight DOWN past the block edge into a deep calf stretch, pause briefly, then press smoothly straight UP onto the balls of the feet back to peak tiptoe height.',
+  single_leg_db_calf_raise:
+    'Facing RIGHT holding the dumbbell at the side and balancing high on the ball of one foot on the step edge with the opposite foot tucked behind, keep the standing knee straight and torso tall while slowly lowering the standing heel straight DOWN below step height into a deep calf stretch, pause briefly, then press smoothly straight UP onto the ball of the foot back to peak height.',
+  seated_db_calf_raise:
+    'Seated upright on the flat bench facing 3/4 RIGHT with two vertical dumbbells resting steadily on the knees and heels raised high, keep torso still while slowly lowering both heels straight DOWN to lightly touch the floor, pause briefly, then press smoothly straight UP onto the balls of the feet lifting knees and dumbbells back to peak height.',
+  leg_press:
+    'Reclined in the 45-degree leg press machine facing RIGHT at the bottom bent-knee position with lower back and hips glued to the seat pad, press smoothly diagonally UP and RIGHT along the rails until both legs extend nearly straight (soft knee lockout, never hyperextending), pause briefly, then lower the sled smoothly back DOWN and LEFT along the rails to the starting bent-knee pose.',
+  hack_squat:
+    'Leaning back against the 45-degree hack squat sled facing RIGHT at the bottom bent-knee position with shoulders and back firmly against the pad and feet flat on the footplate, drive smoothly diagonally UP and LEFT along the sled rails until both legs extend nearly straight, pause briefly, then lower smoothly back DOWN and RIGHT along the rails to the starting bottom squat.',
+  leg_extension:
+    'Seated upright in the leg extension machine facing RIGHT at the top extended position with both legs straight out horizontally to the RIGHT against the ankle roller, keep torso and hips planted while slowly bending both knees to lower the ankle roller smoothly DOWN and LEFT into a 90-degree bend, then smoothly extending both legs back UP and RIGHT along the arc to a full straight-leg quad squeeze.',
+  seated_leg_curl:
+    'Seated upright in the seated leg curl machine facing RIGHT with the thigh pad locked over the legs and both legs extended diagonally out to the RIGHT, keep torso upright and thighs pinned flat under the pad while smoothly curling both heels DOWN and LEFT back underneath the seat along the red arrow arc to full hamstring contraction, pause briefly, then smoothly extending back UP and RIGHT to the starting pose.',
 };
 
 function buildMotionPrompt(entry) {
@@ -400,6 +482,14 @@ async function main() {
     selected = catalog.filter((e) => e.id.startsWith('pt_'));
   } else if (opts.mode === 'mobility') {
     selected = catalog.filter((e) => e.id.startsWith('mob_'));
+  } else if (opts.mode === 'strength-1') {
+    selected = STRENGTH_BATCH_1_IDS.map((id) => {
+      const found = byId.get(id);
+      if (!found) {
+        throw new Error(`Unknown Strength Batch 1 exercise ID: ${id}`);
+      }
+      return found;
+    });
   } else if (opts.mode === 'ids') {
     selected = opts.ids.map((id) => {
       const found = byId.get(id);
