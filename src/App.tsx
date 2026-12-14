@@ -93,6 +93,8 @@ import {
   isPractitionerPreviewEnabled,
   isPtWorkspaceAvailable,
 } from './lib/featureFlags';
+import type { CloudSnapshotPayload } from './lib/cloudSnapshots';
+import { computeCumulativeVolume } from './lib/volumeEquivalency';
 import {
   captureCoachInviteFromUrl,
   capturePtPlanTokenFromUrl,
@@ -1159,7 +1161,13 @@ export function App() {
     }
     // Ensure workout is synced first so the Edge Function can record strava_activity_id
     await runSync(userId, false);
-    const res = await postWorkoutToStrava(workout, exerciseMap, settings.units);
+    const cumulativeLifetimeVolume = computeCumulativeVolume(
+      workouts.some((w) => w.id === workout.id) ? workouts : [workout, ...workouts]
+    );
+    const res = await postWorkoutToStrava(workout, exerciseMap, settings.units, {
+      richSummary: settings.stravaRichSummary !== false,
+      cumulativeLifetimeVolume,
+    });
     if (res.stravaActivityId != null) {
       const updated: Workout = {
         ...workout,
@@ -1545,6 +1553,39 @@ export function App() {
       JSON.stringify(backup, null, 2),
       'application/json'
     );
+  };
+
+  const handleRestoreCloudSnapshot = (snapshot: CloudSnapshotPayload) => {
+    const stamp = new Date().toISOString();
+    const restoredSettings: UserSettings = {
+      ...snapshot.settings,
+      updatedAt: stamp,
+    };
+    setSettings(restoredSettings);
+    setWorkouts(snapshot.workouts ?? []);
+    setPlannedWorkouts(snapshot.plannedWorkouts ?? []);
+    setPreferences(snapshot.preferences ?? {});
+    setCustomExercises(snapshot.customExercises ?? []);
+    if (demoModeRef.current) return;
+    saveSettings(restoredSettings);
+    saveWorkouts(snapshot.workouts ?? []);
+    savePlannedWorkouts(snapshot.plannedWorkouts ?? []);
+    savePreferences(snapshot.preferences ?? {});
+    saveCustomExercises(snapshot.customExercises ?? []);
+    enqueueSyncOp({ type: 'upsert_settings', payload: restoredSettings });
+    for (const w of snapshot.workouts ?? []) {
+      enqueueSyncOp({ type: 'upsert_workout', payload: w });
+    }
+    for (const pw of snapshot.plannedWorkouts ?? []) {
+      enqueueSyncOp({ type: 'upsert_planned_workout', payload: pw });
+    }
+    for (const pref of Object.values(snapshot.preferences ?? {})) {
+      enqueueSyncOp({ type: 'upsert_preference', payload: pref });
+    }
+    for (const ex of snapshot.customExercises ?? []) {
+      enqueueSyncOp({ type: 'upsert_custom_exercise', payload: ex });
+    }
+    if (userId) runSync(userId, false);
   };
 
   const handleChangeDraft = (next: Workout | null) => {
@@ -2294,6 +2335,9 @@ export function App() {
               customMuscles={customMuscles}
               hasActiveDraft={Boolean(activeDraft)}
               isSignedIn={Boolean(userId)}
+              canUseCloudSync={entitlementAccess.canUseCloudSync}
+              billingEnforced={entitlementAccess.billingEnforced}
+              onOpenBilling={() => setShowBillingModal(true)}
               requestedDayKey={requestedTrainDayKey}
               requestedPlannedWorkoutId={requestedPlannedWorkoutId}
               requestedOpenSchedule={requestedOpenSchedule}
@@ -2418,6 +2462,8 @@ export function App() {
                 syncStatus={syncStatus}
                 pendingSyncCount={pendingSyncCount}
                 lastSyncedAt={lastSyncedAt}
+                entitlementAccess={entitlementAccess}
+                onRestoreCloudSnapshot={handleRestoreCloudSnapshot}
                 stravaStatus={stravaStatus}
                 stravaRunsCount={stravaRuns.length}
                 stravaRuns={effectiveStravaRuns}

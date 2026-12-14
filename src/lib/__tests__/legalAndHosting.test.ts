@@ -235,4 +235,82 @@ describe('legal notices & Cloudflare hosting config', () => {
     expect(rangeRes.headers.get('content-length')).toBe('4');
     expect(await rangeRes.text()).toBe('0123');
   });
+
+  it('proxies /calendar/*.ics, /api/v1/*, and /mcp routes to Supabase Edge Functions and rejects bad ICS tokens', async () => {
+    const calls: Array<{ url: string; method: string; auth: string | null }> = [];
+    const mockUpstream = async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      const headers = new Headers(init?.headers);
+      calls.push({
+        url,
+        method: init?.method ?? 'GET',
+        auth: headers.get('Authorization'),
+      });
+      return new Response('ok-upstream', { status: 200 });
+    };
+    const mockAssets = {
+      fetch: async () => new Response('asset-ok', { status: 200 }),
+    };
+
+    const badIcsRes = await handleRequest(
+      new Request('https://app.foundrylift.com/calendar/bad.ics'),
+      mockAssets,
+      undefined,
+      mockUpstream
+    );
+    expect(badIcsRes.status).toBe(400);
+
+    const validToken = 'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4';
+    const goodIcsRes = await handleRequest(
+      new Request(`https://app.foundrylift.com/calendar/${validToken}.ics`),
+      mockAssets,
+      undefined,
+      mockUpstream
+    );
+    expect(goodIcsRes.status).toBe(200);
+    expect(calls[0].url).toContain(`/functions/v1/calendar-feed?token=${validToken}`);
+
+    const apiRes = await handleRequest(
+      new Request('https://app.foundrylift.com/api/v1/workouts?limit=5', {
+        method: 'GET',
+        headers: { Authorization: 'Bearer fnd_live_secret' },
+      }),
+      mockAssets,
+      undefined,
+      mockUpstream
+    );
+    expect(apiRes.status).toBe(200);
+    expect(calls[1].url).toContain('/functions/v1/foundry-api');
+    expect(calls[1].url).toContain('route=workouts');
+    expect(calls[1].url).toContain('limit=5');
+    expect(calls[1].auth).toBe('Bearer fnd_live_secret');
+
+    const mcpRes = await handleRequest(
+      new Request('https://app.foundrylift.com/mcp', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer fnd_live_secret', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping' }),
+      }),
+      mockAssets,
+      undefined,
+      mockUpstream
+    );
+    expect(mcpRes.status).toBe(200);
+    expect(calls[2].url).toContain('/functions/v1/foundry-api?mcp=1');
+    expect(calls[2].method).toBe('POST');
+  });
+
+  it('lists Sync Pass upgrades including Foundry Wrapped, .ics feed, and Remote MCP Server on landing.html', async () => {
+    const nodeFs = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ nodeFs)) as {
+      readFileSync(fileUrl: URL, encoding: 'utf8'): string;
+    };
+    const landingHtml = fs.readFileSync(
+      new URL('../../../public/landing.html', import.meta.url),
+      'utf8'
+    );
+    expect(landingHtml).toContain('Foundry Wrapped');
+    expect(landingHtml).toContain('.ics');
+    expect(landingHtml).toContain('MCP');
+  });
 });

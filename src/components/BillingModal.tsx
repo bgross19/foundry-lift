@@ -690,11 +690,19 @@ export function BillingModal({
               <ul className="space-y-1.5 text-[11px] text-[var(--text-secondary)] pt-1">
                 <li className="flex items-start gap-1.5">
                   <CheckCircle2 className="h-3.5 w-3.5 text-[var(--blue)] shrink-0 mt-0.5" />
-                  Encrypted Supabase multi-device sync (Desktop &harr; Phone PWA)
+                  Encrypted Supabase multi-device sync + rolling cloud backup snapshots
                 </li>
-                  <li className="flex items-start gap-1.5">
+                <li className="flex items-start gap-1.5">
                   <CheckCircle2 className="h-3.5 w-3.5 text-[var(--blue)] shrink-0 mt-0.5" />
-                  Live Strava auto-sync + TempoHQ, Intervals.icu &amp; Garmin Connect sync
+                  Strava auto-sync (with rich summaries), TempoHQ, Intervals.icu &amp; Garmin Connect
+                </li>
+                <li className="flex items-start gap-1.5">
+                  <CheckCircle2 className="h-3.5 w-3.5 text-[var(--blue)] shrink-0 mt-0.5" />
+                  Weekly Progress Digest, Monthly/Annual Foundry Wrapped &amp; workout email reminders
+                </li>
+                <li className="flex items-start gap-1.5">
+                  <CheckCircle2 className="h-3.5 w-3.5 text-[var(--blue)] shrink-0 mt-0.5" />
+                  Live .ics calendar feed + Personal REST API &amp; MCP Server (bring your own AI)
                 </li>
                 <li className="flex items-start gap-1.5">
                   <CheckCircle2 className="h-3.5 w-3.5 text-[var(--blue)] shrink-0 mt-0.5" />

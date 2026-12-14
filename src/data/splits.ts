@@ -390,6 +390,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   keepScreenAwake: true,
   trainingModifier: 'normal',
   stravaAutoPost: false,
+  stravaRichSummary: true,
   units: 'lbs',
   theme: 'light',
   autoWarmups: true,

@@ -85,8 +85,55 @@ function computeVolumeEquivalencyHeadline(totalVolume: number, units: string): s
   return `So far, you've lifted about ${countLabel} ${noun} — ${tier.signOff}`;
 }
 
+const SYNC_PASS_GRACE_MS = 7 * 86400 * 1000;
+const TRIAL_WINDOW_MS = 7 * 86400 * 1000;
+
+async function hasActiveSyncPassOrEarlyAccess(
+  admin: ReturnType<typeof createClient>,
+  userId: string,
+  now = new Date()
+): Promise<boolean> {
+  if (Deno.env.get("BILLING_ENFORCEMENT_ENABLED") !== "true") {
+    return true;
+  }
+
+  const nowMs = now.getTime();
+  const { data: ent } = await admin
+    .from("user_entitlements")
+    .select("sync_pass_status, sync_pass_expires_at")
+    .eq("user_id", userId)
+    .maybeSingle();
+
+  const status = String(ent?.sync_pass_status ?? "none");
+  if (status === "active" || status === "grace") {
+    if (!ent?.sync_pass_expires_at) {
+      return true;
+    }
+    const expMs = new Date(String(ent.sync_pass_expires_at)).getTime();
+    if (Number.isFinite(expMs)) {
+      if (nowMs <= expMs + SYNC_PASS_GRACE_MS) {
+        return true;
+      }
+    }
+  }
+
+  const { data: userRes } = await admin.auth.admin.getUserById(userId);
+  const createdAt = userRes?.user?.created_at;
+  if (createdAt) {
+    const createdMs = new Date(createdAt).getTime();
+    if (Number.isFinite(createdMs) && nowMs - createdMs <= TRIAL_WINDOW_MS) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
 function getLocalClock(now: Date, tz: string): {
   dateStr: string;
+  year: number;
+  month: number;
+  dayOfMonth: number;
   dayOfWeek: number;
   hour: number;
   hmStr: string;
@@ -130,6 +177,9 @@ function getLocalClock(now: Date, tz: string): {
 
   return {
     dateStr: `${year}-${month}-${day}`,
+    year: Number(year),
+    month: Number(month),
+    dayOfMonth: Number(day),
     dayOfWeek,
     hour: rawHour,
     hmStr: `${String(rawHour).padStart(2, "0")}:${minute}`,
@@ -503,6 +553,214 @@ async function buildUserDigestPayload(
   return { subject, html, text: textLines.join("\n") };
 }
 
+async function buildWrappedEmailPayload(
+  admin: ReturnType<typeof createClient>,
+  userId: string,
+  period: "monthly" | "annual",
+  appUrl: string,
+  unsubscribeUrl: string,
+  range?: { startIso: string; endIso: string; periodTitle: string }
+): Promise<{ subject: string; html: string; text: string }> {
+  const now = new Date();
+  const defaultDays = period === "monthly" ? 30 : 365;
+  const startIso =
+    range?.startIso ??
+    new Date(now.getTime() - defaultDays * 86400 * 1000).toISOString();
+  const endIso = range?.endIso ?? now.toISOString();
+  const periodTitle =
+    range?.periodTitle ??
+    (period === "monthly" ? "Last 30 Days" : `${now.getUTCFullYear()} Training Recap`);
+
+  const [settingsRes, periodWorkoutsRes, lifetimeWorkoutsRes] = await Promise.all([
+    admin
+      .from("user_settings")
+      .select("units")
+      .eq("user_id", userId)
+      .maybeSingle(),
+    admin
+      .from("workouts")
+      .select("id, title, completed_at, total_volume")
+      .eq("user_id", userId)
+      .gte("completed_at", startIso)
+      .lt("completed_at", endIso)
+      .order("completed_at", { ascending: false }),
+    admin
+      .from("workouts")
+      .select("total_volume")
+      .eq("user_id", userId)
+      .not("completed_at", "is", null),
+  ]);
+
+  const units = String(settingsRes.data?.units ?? "lbs");
+  const periodWorkouts = periodWorkoutsRes.data ?? [];
+  const periodVolume = Math.round(
+    periodWorkouts.reduce((sum, w) => sum + (Number(w.total_volume ?? 0) || 0), 0)
+  );
+  const cumulativeVolume = Math.round(
+    (lifetimeWorkoutsRes.data ?? []).reduce(
+      (sum, row) => sum + (Number(row.total_volume ?? 0) || 0),
+      0
+    )
+  );
+  const lifetimeEquivHeadline = computeVolumeEquivalencyHeadline(cumulativeVolume, units);
+
+  const workoutIds = periodWorkouts.map((w) => String(w.id));
+  let workingSets = 0;
+  let prCount = 0;
+  const topLifts: Array<{ label: string; weight: number; reps: number; est1Rm: number }> = [];
+
+  if (workoutIds.length > 0) {
+    const [exRes, setRes] = await Promise.all([
+      admin
+        .from("workout_exercises")
+        .select("id, exercise_id")
+        .in("workout_id", workoutIds),
+      admin
+        .from("workout_sets")
+        .select("workout_exercise_id, weight, reps, completed, is_warmup, is_pr")
+        .in("workout_id", workoutIds)
+        .eq("completed", true)
+        .eq("is_warmup", false),
+    ]);
+
+    const exNameById = new Map<string, string>();
+    for (const ex of exRes.data ?? []) {
+      exNameById.set(String(ex.id), formatExerciseLabel(String(ex.exercise_id)));
+    }
+
+    const bestByExercise = new Map<
+      string,
+      { label: string; weight: number; reps: number; est1Rm: number }
+    >();
+    for (const s of setRes.data ?? []) {
+      workingSets += 1;
+      if (s.is_pr) prCount += 1;
+      const weight = Number(s.weight ?? 0);
+      const reps = Number(s.reps ?? 0);
+      if (reps <= 0) continue;
+      const label = exNameById.get(String(s.workout_exercise_id)) ?? "";
+      if (!label) continue;
+      const est1Rm = weight * (1 + reps / 30);
+      const existing = bestByExercise.get(label);
+      if (!existing || est1Rm > existing.est1Rm) {
+        bestByExercise.set(label, { label, weight, reps, est1Rm });
+      }
+    }
+
+    topLifts.push(
+      ...Array.from(bestByExercise.values())
+        .sort((a, b) => b.est1Rm - a.est1Rm)
+        .slice(0, 3)
+    );
+  }
+
+  const labelCap = period === "monthly" ? "Monthly" : "Annual";
+  const subject = `Foundry ${labelCap} Wrapped (${periodTitle}): ${periodWorkouts.length} sessions · ${periodVolume.toLocaleString()} ${units}`;
+
+  const topLiftsHtml =
+    topLifts.length > 0
+      ? `<div style="margin:20px 0;">
+          <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:#475569;margin-bottom:10px;">Top 3 Lifts (${escapeHtml(periodTitle)})</div>
+          ${topLifts
+            .map(
+              (l, idx) =>
+                `<div style="padding:10px 14px;margin-bottom:6px;border-radius:10px;background:#f8fafc;border:1px solid #e2e8f0;font-size:13px;color:#0f172a;">
+                  <strong>#${idx + 1} ${escapeHtml(l.label)}</strong> &mdash; ${l.weight} ${escapeHtml(units)} &times; ${l.reps}
+                </div>`
+            )
+            .join("")}
+        </div>`
+      : "";
+
+  const html = `<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /></head>
+<body style="margin:0;padding:0;background:#f8fafc;color:#0f172a;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f8fafc;padding:24px 12px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px;background:#ffffff;border:1px solid #e2e8f0;border-radius:16px;overflow:hidden;">
+          <tr>
+            <td style="padding:24px 24px 16px;border-bottom:1px solid #e2e8f0;">
+              <div style="font-size:11px;font-weight:800;letter-spacing:0.12em;text-transform:uppercase;color:#ea580c;">FOUNDRY WRAPPED &middot; ${escapeHtml(labelCap.toUpperCase())}</div>
+              <h1 style="margin:6px 0 4px;font-size:22px;color:#0f172a;">${escapeHtml(periodTitle)} Recap</h1>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:20px 24px;">
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin-bottom:16px;">
+                <tr>
+                  <td width="33%" style="padding:12px;background:#f8fafc;border-radius:12px;border:1px solid #e2e8f0;">
+                    <div style="font-size:10px;text-transform:uppercase;color:#64748b;">Sessions</div>
+                    <div style="font-size:20px;font-weight:800;color:#0f172a;margin-top:2px;">${periodWorkouts.length}</div>
+                  </td>
+                  <td width="8"></td>
+                  <td width="33%" style="padding:12px;background:#f8fafc;border-radius:12px;border:1px solid #e2e8f0;">
+                    <div style="font-size:10px;text-transform:uppercase;color:#64748b;">Volume (${escapeHtml(units)})</div>
+                    <div style="font-size:20px;font-weight:800;color:#0f172a;margin-top:2px;">${periodVolume.toLocaleString()}</div>
+                  </td>
+                  <td width="8"></td>
+                  <td width="33%" style="padding:12px;background:#f8fafc;border-radius:12px;border:1px solid #e2e8f0;">
+                    <div style="font-size:10px;text-transform:uppercase;color:#64748b;">Sets / PRs</div>
+                    <div style="font-size:20px;font-weight:800;color:#0f172a;margin-top:2px;">${workingSets} <span style="font-size:13px;color:#ea580c;">(${prCount} PR)</span></div>
+                  </td>
+                </tr>
+              </table>
+              ${
+                lifetimeEquivHeadline
+                  ? `<div style="margin:0 0 18px;padding:14px 16px;border-radius:12px;background:#fff7ed;border:1px solid #fed7aa;">
+                      <div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:#ea580c;margin-bottom:4px;">Cumulative Lifetime Milestone</div>
+                      <div style="font-size:14px;font-weight:700;color:#0f172a;">${escapeHtml(lifetimeEquivHeadline)}</div>
+                      <div style="font-size:11px;color:#64748b;margin-top:3px;">${cumulativeVolume.toLocaleString()} ${escapeHtml(units)} total lifted across all logged Foundry sessions.</div>
+                    </div>`
+                  : ""
+              }
+              ${topLiftsHtml}
+              <div style="text-align:center;margin:26px 0 8px;">
+                <a href="${escapeHtml(appUrl)}" style="display:inline-block;padding:12px 24px;border-radius:12px;background:#ea580c;color:#ffffff;font-size:14px;font-weight:700;text-decoration:none;">Open Foundry Studio &rarr;</a>
+              </div>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:16px 24px;border-top:1px solid #e2e8f0;text-align:center;font-size:11px;color:#64748b;">
+              Included with your Cloud &amp; Watch Sync Pass.<br />
+              <a href="${escapeHtml(unsubscribeUrl)}" style="color:#475569;text-decoration:underline;">Unsubscribe in 1 click</a> &middot; Bebop Solutions LLC
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+
+  const textLines = [
+    `FOUNDRY ${labelCap.toUpperCase()} WRAPPED — ${periodTitle}`,
+    "",
+    `Sessions Logged: ${periodWorkouts.length}`,
+    `Working Sets: ${workingSets} (${prCount} PRs)`,
+    `Period Volume: ${periodVolume.toLocaleString()} ${units}`,
+    ...(lifetimeEquivHeadline
+      ? [
+          `Lifetime Milestone: ${lifetimeEquivHeadline} (${cumulativeVolume.toLocaleString()} ${units} total)`,
+        ]
+      : []),
+    ...(topLifts.length > 0
+      ? [
+          "",
+          "TOP 3 LIFTS:",
+          ...topLifts.map((l, idx) => `#${idx + 1} ${l.label}: ${l.weight} ${units} x ${l.reps}`),
+        ]
+      : []),
+    "",
+    `Open Foundry Studio: ${appUrl}`,
+    `Unsubscribe: ${unsubscribeUrl}`,
+    "Bebop Solutions LLC",
+  ];
+
+  return { subject, html, text: textLines.join("\n") };
+}
+
 function buildReminderEmailPayload(params: {
   title: string;
   scheduledDate: string;
@@ -721,7 +979,12 @@ Deno.serve(async (req: Request) => {
     await Promise.all([
       admin
         .from("user_email_preferences")
-        .update({ weekly_digest_enabled: false, updated_at: new Date().toISOString() })
+        .update({
+          weekly_digest_enabled: false,
+          monthly_wrapped_enabled: false,
+          annual_wrapped_enabled: false,
+          updated_at: new Date().toISOString(),
+        })
         .eq("unsubscribe_token", unsubToken),
       admin
         .from("trial_lifecycle_emails")
@@ -776,13 +1039,27 @@ Deno.serve(async (req: Request) => {
       let skipped = 0;
       const errors: string[] = [];
 
-      // 1. Weekly Digests due this hour
+      // 1. Weekly Digests due this hour (Sync Pass gated when billing enforcement active)
       const { data: emailPrefs } = await admin
         .from("user_email_preferences")
-        .select("*")
-        .eq("weekly_digest_enabled", true);
+        .select("*");
+
+      let monthlyWrappedSent = 0;
+      let annualWrappedSent = 0;
+      const syncPassCache = new Map<string, boolean>();
+      const checkSyncPass = async (uid: string): Promise<boolean> => {
+        if (syncPassCache.has(uid)) return syncPassCache.get(uid)!;
+        const ok = await hasActiveSyncPassOrEarlyAccess(admin, uid, now);
+        syncPassCache.set(uid, ok);
+        return ok;
+      };
 
       for (const pref of emailPrefs ?? []) {
+        if (!pref.weekly_digest_enabled) continue;
+        if (!(await checkSyncPass(String(pref.user_id)))) {
+          skipped += 1;
+          continue;
+        }
         const local = getLocalClock(now, String(pref.timezone ?? ""));
         if (
           local.dayOfWeek !== Number(pref.digest_day_of_week) ||
@@ -845,7 +1122,7 @@ Deno.serve(async (req: Request) => {
         }
       }
 
-      // 2. Scheduled Workout Email Reminders due today
+      // 2. Scheduled Workout Email Reminders due today (Sync Pass gated when billing enforcement active)
       const yesterdayYmd = new Date(now.getTime() - 86400 * 1000)
         .toISOString()
         .slice(0, 10);
@@ -865,6 +1142,10 @@ Deno.serve(async (req: Request) => {
         .lte("scheduled_date", tomorrowYmd);
 
       for (const pw of duePlanned ?? []) {
+        if (!(await checkSyncPass(String(pw.user_id)))) {
+          skipped += 1;
+          continue;
+        }
         const local = getLocalClock(
           now,
           String(pw.reminder_timezone ?? "America/Indiana/Indianapolis")
@@ -908,6 +1189,122 @@ Deno.serve(async (req: Request) => {
             .eq("id", pw.id);
         } else if (sent.error) {
           errors.push(`reminder(${pw.id}): ${sent.error}`);
+        }
+      }
+
+      // 4. Monthly & Annual Foundry Wrapped Emails (Sync Pass gated)
+      for (const pref of emailPrefs ?? []) {
+        const uid = String(pref.user_id);
+        if (!pref.monthly_wrapped_enabled && !pref.annual_wrapped_enabled) continue;
+        if (!(await checkSyncPass(uid))) {
+          skipped += 1;
+          continue;
+        }
+        const local = getLocalClock(now, String(pref.timezone ?? ""));
+        if (local.dayOfMonth !== 1 || local.hour !== Number(pref.digest_hour ?? 18)) {
+          continue;
+        }
+
+        const { data: userRes } = await admin.auth.admin.getUserById(uid);
+        const toEmail = userRes?.user?.email;
+        if (!toEmail) continue;
+
+        const unsubUrl = `${unsubscribeBaseUrl}?token=${encodeURIComponent(
+          String(pref.unsubscribe_token)
+        )}`;
+
+        if (pref.monthly_wrapped_enabled) {
+          const daysSinceMonthly = pref.last_monthly_wrapped_sent_at
+            ? (now.getTime() - new Date(String(pref.last_monthly_wrapped_sent_at)).getTime()) /
+              (86400 * 1000)
+            : 999;
+          if (daysSinceMonthly >= 25) {
+            const prevMonthStart = new Date(Date.UTC(local.year, local.month - 2, 1));
+            const currMonthStart = new Date(Date.UTC(local.year, local.month - 1, 1));
+            const monthLabel = prevMonthStart.toLocaleDateString("en-US", {
+              month: "long",
+              year: "numeric",
+              timeZone: "UTC",
+            });
+            const wrapped = await buildWrappedEmailPayload(
+              admin,
+              uid,
+              "monthly",
+              publicAppUrl,
+              unsubUrl,
+              {
+                startIso: prevMonthStart.toISOString(),
+                endIso: currMonthStart.toISOString(),
+                periodTitle: monthLabel,
+              }
+            );
+            const sent = await sendResendEmail({
+              apiKey: resendApiKey,
+              from: fromEmail,
+              to: toEmail,
+              subject: wrapped.subject,
+              html: wrapped.html,
+              text: wrapped.text,
+              headers: {
+                "List-Unsubscribe": `<${unsubUrl}>`,
+                "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+              },
+            });
+            if (sent.ok) {
+              monthlyWrappedSent += 1;
+              await admin
+                .from("user_email_preferences")
+                .update({ last_monthly_wrapped_sent_at: nowIso, updated_at: nowIso })
+                .eq("user_id", uid);
+            } else if (sent.error) {
+              errors.push(`monthly_wrapped(${uid}): ${sent.error}`);
+            }
+          }
+        }
+
+        if (pref.annual_wrapped_enabled && local.month === 1) {
+          const daysSinceAnnual = pref.last_annual_wrapped_sent_at
+            ? (now.getTime() - new Date(String(pref.last_annual_wrapped_sent_at)).getTime()) /
+              (86400 * 1000)
+            : 999;
+          if (daysSinceAnnual >= 300) {
+            const prevYear = local.year - 1;
+            const prevYearStart = new Date(Date.UTC(prevYear, 0, 1));
+            const currYearStart = new Date(Date.UTC(local.year, 0, 1));
+            const wrapped = await buildWrappedEmailPayload(
+              admin,
+              uid,
+              "annual",
+              publicAppUrl,
+              unsubUrl,
+              {
+                startIso: prevYearStart.toISOString(),
+                endIso: currYearStart.toISOString(),
+                periodTitle: `${prevYear} Year in Review`,
+              }
+            );
+            const sent = await sendResendEmail({
+              apiKey: resendApiKey,
+              from: fromEmail,
+              to: toEmail,
+              subject: wrapped.subject,
+              html: wrapped.html,
+              text: wrapped.text,
+              headers: {
+                "List-Unsubscribe": `<${unsubUrl}>`,
+                "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+              },
+            });
+            if (sent.ok) {
+              annualWrappedSent += 1;
+              await admin
+                .from("user_email_preferences")
+                .update({ last_annual_wrapped_sent_at: nowIso, updated_at: nowIso })
+                .eq("user_id", uid);
+            } else if (sent.error) {
+              errors.push(`annual_wrapped(${uid}): ${sent.error}`);
+            }
+          }
         }
       }
 
@@ -1069,6 +1466,8 @@ Deno.serve(async (req: Request) => {
         digestsSent,
         remindersSent,
         trialDay5Sent,
+        monthlyWrappedSent,
+        annualWrappedSent,
         skipped,
         errors,
       });
@@ -1114,6 +1513,8 @@ Deno.serve(async (req: Request) => {
               includeLifts: Boolean(row.include_lifts ?? true),
               includeRuns: Boolean(row.include_runs ?? true),
               includeUpcoming: Boolean(row.include_upcoming ?? true),
+              monthlyWrappedEnabled: Boolean(row.monthly_wrapped_enabled ?? false),
+              annualWrappedEnabled: Boolean(row.annual_wrapped_enabled ?? false),
               lastSentAt: row.last_digest_sent_at ?? null,
               updatedAt: row.updated_at,
             }
@@ -1123,6 +1524,25 @@ Deno.serve(async (req: Request) => {
 
     if (action === "save_preferences") {
       const p = (payload?.preferences as Record<string, unknown> | undefined) ?? {};
+      const enablingAnyEmail =
+        Boolean(p.enabled) ||
+        Boolean(p.monthlyWrappedEnabled) ||
+        Boolean(p.annualWrappedEnabled);
+      if (enablingAnyEmail && serviceRoleKey) {
+        const admin = createClient(supabaseUrl, serviceRoleKey, {
+          auth: { autoRefreshToken: false, persistSession: false },
+        });
+        if (!(await hasActiveSyncPassOrEarlyAccess(admin, user.id))) {
+          return jsonResponse(
+            {
+              error: "Cloud & Watch Sync Pass required for automated progress emails.",
+              requiresSyncPass: true,
+            },
+            402
+          );
+        }
+      }
+
       const day = Math.max(0, Math.min(6, Math.round(Number(p.dayOfWeek ?? 0))));
       const hour = Math.max(0, Math.min(23, Math.round(Number(p.hour ?? 18))));
       const timezone = String(p.timezone ?? "America/Indiana/Indianapolis");
@@ -1138,6 +1558,8 @@ Deno.serve(async (req: Request) => {
           include_lifts: p.includeLifts !== false,
           include_runs: p.includeRuns !== false,
           include_upcoming: p.includeUpcoming !== false,
+          monthly_wrapped_enabled: Boolean(p.monthlyWrappedEnabled ?? false),
+          annual_wrapped_enabled: Boolean(p.annualWrappedEnabled ?? false),
           updated_at: new Date().toISOString(),
         });
 
@@ -1164,6 +1586,15 @@ Deno.serve(async (req: Request) => {
       const admin = createClient(supabaseUrl, serviceRoleKey, {
         auth: { autoRefreshToken: false, persistSession: false },
       });
+      if (!(await hasActiveSyncPassOrEarlyAccess(admin, user.id))) {
+        return jsonResponse(
+          {
+            error: "Cloud & Watch Sync Pass required for automated progress emails.",
+            requiresSyncPass: true,
+          },
+          402
+        );
+      }
       const p = (payload?.preferences as Record<string, unknown> | undefined) ?? {};
       const appUrl =
         typeof payload?.appUrl === "string" && payload.appUrl.startsWith("https://")
@@ -1215,6 +1646,72 @@ Deno.serve(async (req: Request) => {
       return jsonResponse({
         ok: true,
         message: `Weekly progress email sent to ${user.email}.`,
+      });
+    }
+
+    if (action === "send_test_wrapped") {
+      if (!resendApiKey) {
+        return jsonResponse({ error: "RESEND_API_KEY is not configured yet." }, 400);
+      }
+      if (!user.email) {
+        return jsonResponse({ error: "No email address on this account." }, 400);
+      }
+      const period = payload?.period === "annual" ? "annual" : "monthly";
+      const admin = createClient(supabaseUrl, serviceRoleKey, {
+        auth: { autoRefreshToken: false, persistSession: false },
+      });
+      if (!(await hasActiveSyncPassOrEarlyAccess(admin, user.id))) {
+        return jsonResponse(
+          {
+            error: "Cloud & Watch Sync Pass required for automated progress emails.",
+            requiresSyncPass: true,
+          },
+          402
+        );
+      }
+      const appUrl =
+        typeof payload?.appUrl === "string" && payload.appUrl.startsWith("https://")
+          ? payload.appUrl
+          : publicAppUrl;
+      const { data: prefRow } = await admin
+        .from("user_email_preferences")
+        .select("unsubscribe_token")
+        .eq("user_id", user.id)
+        .maybeSingle();
+      const unsubUrl = prefRow?.unsubscribe_token
+        ? `${unsubscribeBaseUrl}?token=${encodeURIComponent(String(prefRow.unsubscribe_token))}`
+        : appUrl;
+
+      const wrapped = await buildWrappedEmailPayload(
+        admin,
+        user.id,
+        period,
+        appUrl,
+        unsubUrl
+      );
+      const sent = await sendResendEmail({
+        apiKey: resendApiKey,
+        from: fromEmail,
+        to: user.email,
+        subject: wrapped.subject,
+        html: wrapped.html,
+        text: wrapped.text,
+        headers: prefRow?.unsubscribe_token
+          ? {
+              "List-Unsubscribe": `<${unsubUrl}>`,
+              "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+            }
+          : undefined,
+      });
+      if (!sent.ok) {
+        return jsonResponse(
+          { error: sent.error ?? "Failed to send test Wrapped email." },
+          400
+        );
+      }
+      return jsonResponse({
+        ok: true,
+        message: `${period === "annual" ? "Annual" : "Monthly"} Foundry Wrapped sent to ${user.email}.`,
       });
     }
 

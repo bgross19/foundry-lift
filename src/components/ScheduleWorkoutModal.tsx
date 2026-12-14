@@ -42,6 +42,9 @@ interface Props {
   muscleFreshness?: Record<MuscleGroup, MuscleFreshness>;
   stravaRuns?: StravaRunSummary[];
   isSignedIn: boolean;
+  canUseCloudSync?: boolean;
+  billingEnforced?: boolean;
+  onOpenBilling?: () => void;
   onSchedule: (planned: PlannedWorkout) => void;
   onScheduleBatch?: (plannedList: PlannedWorkout[]) => void;
   onClose: () => void;
@@ -89,6 +92,9 @@ export function ScheduleWorkoutModal({
   muscleFreshness,
   stravaRuns = [],
   isSignedIn,
+  canUseCloudSync = true,
+  billingEnforced = false,
+  onOpenBilling,
   onSchedule,
   onScheduleBatch,
   onClose,
@@ -618,10 +624,21 @@ export function ScheduleWorkoutModal({
                     Send Reminder Notification?
                   </div>
                   <div className="text-[11px] text-[var(--text-muted)] leading-snug mt-0.5">
-                    {isSignedIn
-                      ? 'Sends a phone alert (native app), email reminder, and in-app banner at the chosen time.'
-                      : 'Sends a local phone/browser alert and in-app banner (sign in to also receive email reminders).'}
+                    {!isSignedIn
+                      ? 'Sends a local phone/browser alert and in-app banner (sign in + Sync Pass required for cloud email reminders).'
+                      : billingEnforced && !canUseCloudSync
+                      ? 'Local phone/browser alerts included. Cloud email reminders require Cloud & Watch Sync Pass.'
+                      : 'Sends a phone alert (native app), email reminder (Sync Pass), and in-app banner at the chosen time.'}
                   </div>
+                  {isSignedIn && billingEnforced && !canUseCloudSync && onOpenBilling && (
+                    <button
+                      type="button"
+                      onClick={onOpenBilling}
+                      className="mt-1.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[var(--blue-soft)] text-[var(--blue)] text-[10px] font-bold hover:underline"
+                    >
+                      Upgrade to Sync Pass
+                    </button>
+                  )}
                 </div>
               </div>
               <input

@@ -175,4 +175,69 @@ describe('Strava integration engine', () => {
     expect(formatted.description).toContain('RPE: 4/10');
     expect(formatted.description).toContain('[Very Tight]');
   });
+
+  it('supports minimal Strava summaries and rich summaries with cumulative volume equivalency', () => {
+    const sampleExId = Object.keys(EXERCISE_MAP)[0]!;
+    const sampleExName = EXERCISE_MAP[sampleExId]!.name;
+    const workout: Workout = {
+      id: 'w-strava-opt',
+      splitId: 'ppl',
+      dayKey: 'push',
+      title: 'Push',
+      gymProfile: 'school',
+      startedAt: '2026-12-02T17:00:00.000Z',
+      completedAt: '2026-12-02T17:45:00.000Z',
+      durationSec: 2700,
+      totalVolume: 8500,
+      notes: 'Clean lockout',
+      cooldownCompleted: true,
+      updatedAt: '2026-12-02T17:45:00.000Z',
+      exercises: [
+        {
+          id: 'e1',
+          exerciseId: sampleExId,
+          orderIndex: 0,
+          supersetGroup: null,
+          targetRepMin: 5,
+          targetRepMax: 8,
+          restSec: 180,
+          effortRating: 'target',
+          updatedAt: '2026-12-02T17:45:00.000Z',
+          sets: [
+            {
+              id: 's1',
+              setIndex: 0,
+              isWarmup: false,
+              weight: 185,
+              reps: 5,
+              completed: true,
+              isPr: true,
+              completedAt: '2026-12-02T17:15:00.000Z',
+              updatedAt: '2026-12-02T17:15:00.000Z',
+            },
+          ],
+        },
+      ],
+    };
+
+    const minimal = formatWorkoutForStrava(workout, EXERCISE_MAP, 'lbs', {
+      richSummary: false,
+      cumulativeLifetimeVolume: 66000,
+    });
+    expect(minimal.name).toBe('Push');
+    expect(minimal.description).not.toContain('Logged with Foundry');
+    expect(minimal.description).not.toContain('Duration:');
+    expect(minimal.description).not.toContain('Volkswagens');
+    expect(minimal.description).toContain(sampleExName);
+    expect(minimal.description).toContain('Notes: Clean lockout');
+
+    const rich = formatWorkoutForStrava(workout, EXERCISE_MAP, 'lbs', {
+      richSummary: true,
+      cumulativeLifetimeVolume: 66000,
+    });
+    expect(rich.name).toBe('Foundry: Push');
+    expect(rich.description).toContain('Duration: 45:00');
+    expect(rich.description).toContain('22 Volkswagens');
+    expect(rich.description).toContain('Logged with Foundry');
+  });
 });

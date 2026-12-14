@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import {
   Activity,
   Calculator,
+  Calendar,
   CalendarPlus,
   Check,
   CheckCircle2,
@@ -9,12 +10,14 @@ import {
   ChevronUp,
   Cloud,
   CloudOff,
+  Copy,
   Download,
   Dumbbell,
   ExternalLink,
   Eye,
   Footprints,
   HeartPulse,
+  KeyRound,
   LayoutGrid,
   LogOut,
   Mail,
@@ -22,11 +25,13 @@ import {
   Pencil,
   Plus,
   RefreshCw,
+  RotateCcw,
   Send,
   ShieldCheck,
   SlidersHorizontal,
   Sparkles,
   Sun,
+  Terminal,
   Trash2,
   Users,
   Watch,
@@ -73,7 +78,32 @@ import {
   fetchEmailDigestStatus,
   saveEmailDigestPreferences,
   sendTestWeeklyDigestEmail,
+  sendTestWrappedEmail,
 } from '../lib/digestClient';
+import type { EntitlementAccess } from '../lib/entitlements';
+import {
+  fetchCalendarFeedInfo,
+  rotateCalendarFeedToken,
+  type CalendarFeedInfo,
+} from '../lib/calendarFeed';
+import {
+  createCloudSnapshot,
+  deleteCloudSnapshot,
+  fetchCloudSnapshotById,
+  listCloudSnapshots,
+  type CloudSnapshotPayload,
+  type CloudSnapshotSummary,
+} from '../lib/cloudSnapshots';
+import {
+  buildMcpConfigSnippet,
+  createApiKey,
+  FOUNDRY_API_BASE_URL,
+  FOUNDRY_MCP_URL,
+  listApiKeys,
+  revokeApiKey,
+  type ApiKeyScope,
+  type FoundryApiKeyRecord,
+} from '../lib/apiKeysClient';
 import { isCoachingFeaturesAvailable, isPtWorkspaceAvailable } from '../lib/featureFlags';
 import { downloadFile, workoutsToCsv } from '../lib/format';
 import { signInWithGoogle } from '../lib/googleAuth';
@@ -137,6 +167,8 @@ interface Props {
   syncStatus: SyncStatus;
   pendingSyncCount: number;
   lastSyncedAt: string | null;
+  entitlementAccess?: EntitlementAccess;
+  onRestoreCloudSnapshot?: (snapshot: CloudSnapshotPayload) => void;
   stravaStatus: StravaStatus;
   stravaRunsCount: number;
   stravaRuns?: StravaRunSummary[];
@@ -195,6 +227,7 @@ export type DesktopSettingsSectionId =
   | 'custom_exercises'
   | 'runner'
   | 'strava'
+  | 'developer_api'
   | 'coach'
   | 'cloud'
   | 'all';
@@ -290,6 +323,8 @@ export function SettingsView({
   syncStatus,
   pendingSyncCount,
   lastSyncedAt,
+  entitlementAccess,
+  onRestoreCloudSnapshot,
   stravaStatus,
   stravaRunsCount,
   stravaRuns = [],
@@ -350,6 +385,7 @@ export function SettingsView({
     custom_exercises: true,
     runner: true,
     strava: true,
+    developer_api: true,
     coach: true,
     cloud: true,
   });
@@ -388,8 +424,26 @@ export function SettingsView({
   const [tempoHqFeedback, setTempoHqFeedback] = useState<string | null>(null);
   const [showDigestPreview, setShowDigestPreview] = useState(false);
   const [digestSending, setDigestSending] = useState(false);
+  const [wrappedSending, setWrappedSending] = useState(false);
   const [digestFeedback, setDigestFeedback] = useState<{ ok: boolean; text: string } | null>(null);
   const [emailServiceConfigured, setEmailServiceConfigured] = useState<boolean | null>(null);
+  const [snapshots, setSnapshots] = useState<CloudSnapshotSummary[]>([]);
+  const [snapshotLabel, setSnapshotLabel] = useState('');
+  const [snapshotBusy, setSnapshotBusy] = useState(false);
+  const [snapshotFeedback, setSnapshotFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+  const [confirmRestoreSnapshotId, setConfirmRestoreSnapshotId] = useState<string | null>(null);
+  const [calendarFeed, setCalendarFeed] = useState<CalendarFeedInfo | null>(null);
+  const [calendarFeedLoading, setCalendarFeedLoading] = useState(false);
+  const [calendarFeedCopied, setCalendarFeedCopied] = useState(false);
+  const [calendarFeedError, setCalendarFeedError] = useState<string | null>(null);
+  const [apiKeys, setApiKeys] = useState<FoundryApiKeyRecord[]>([]);
+  const [apiKeysLoading, setApiKeysLoading] = useState(false);
+  const [newKeyName, setNewKeyName] = useState('');
+  const [newKeyScope, setNewKeyScope] = useState<ApiKeyScope>('read');
+  const [newKeyPlaintext, setNewKeyPlaintext] = useState<string | null>(null);
+  const [apiKeyBusy, setApiKeyBusy] = useState(false);
+  const [apiKeyFeedback, setApiKeyFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+  const [copiedTarget, setCopiedTarget] = useState<string | null>(null);
   const [useDesktopActions, setUseDesktopActions] = useState<boolean>(() =>
     shouldUseDesktopLineupButtons()
   );
@@ -413,6 +467,9 @@ export function SettingsView({
   useEffect(() => {
     if (!userEmail) {
       setEmailServiceConfigured(null);
+      setSnapshots([]);
+      setCalendarFeed(null);
+      setApiKeys([]);
       return;
     }
     fetchEmailDigestStatus().then((res) => {
@@ -421,6 +478,43 @@ export function SettingsView({
         onUpdateSettings({ weeklyDigest: res.preferences });
       }
     });
+
+    let cancelled = false;
+    const sb = getSupabaseClient();
+    if (sb) {
+      void sb.auth.getUser().then(({ data }) => {
+        const uid = data.user?.id;
+        if (!uid || cancelled) return;
+        void listCloudSnapshots(uid)
+          .then((list) => {
+            if (!cancelled) setSnapshots(list);
+          })
+          .catch(() => {});
+      });
+    }
+
+    setCalendarFeedLoading(true);
+    void fetchCalendarFeedInfo().then((res) => {
+      if (cancelled) return;
+      if (res.data) {
+        setCalendarFeed(res.data);
+        setCalendarFeedError(null);
+      } else if (res.error) {
+        setCalendarFeedError(res.error);
+      }
+      setCalendarFeedLoading(false);
+    });
+
+    setApiKeysLoading(true);
+    void listApiKeys().then((res) => {
+      if (cancelled) return;
+      setApiKeys(res.keys);
+      setApiKeysLoading(false);
+    });
+
+    return () => {
+      cancelled = true;
+    };
   }, [userEmail]);
 
   const updateWeeklyDigest = (patch: Partial<WeeklyDigestPreferences>) => {
@@ -806,6 +900,11 @@ export function SettingsView({
               },
             ]
           : []),
+        {
+          id: 'developer_api',
+          label: 'Developer API & MCP',
+          icon: <Terminal className="h-4 w-4 shrink-0" />,
+        },
       ],
     },
     {
@@ -1342,23 +1441,44 @@ export function SettingsView({
             </div>
 
             <div className="space-y-3 pt-3 border-t border-[var(--border-subtle)] text-xs">
-              <label className="flex items-start justify-between gap-3 cursor-pointer">
+              <div className="flex items-start justify-between gap-3">
                 <div className="flex items-start gap-2">
                   <Mail className="h-4 w-4 mt-0.5 text-[var(--accent)] shrink-0" />
                   <div>
-                    <div className="font-semibold">Weekly Progress Email (Opt-In)</div>
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="font-semibold">Weekly Progress Email &amp; Foundry Wrapped</span>
+                      <span className="px-1.5 py-0.5 rounded-full bg-[var(--blue-soft)] text-[var(--blue)] text-[10px] font-bold">
+                        Sync Pass
+                      </span>
+                    </div>
                     <div className="text-[11px] text-[var(--text-muted)]">
-                      Receive an encouraging weekly recap of sessions, tonnage, PRs, previous lifts, and upcoming scheduled workouts.
+                      Opt-in weekly recaps plus monthly &amp; annual Foundry Wrapped summaries (included with Cloud &amp; Watch Sync Pass).
                     </div>
                   </div>
                 </div>
                 <input
                   type="checkbox"
                   checked={weeklyDigestPrefs.enabled}
+                  disabled={Boolean(entitlementAccess?.billingEnforced && !entitlementAccess?.canUseCloudSync)}
                   onChange={(e) => updateWeeklyDigest({ enabled: e.target.checked })}
-                  className="h-4 w-4 mt-0.5 accent-[var(--accent)] shrink-0"
+                  className="h-4 w-4 mt-0.5 accent-[var(--accent)] shrink-0 disabled:opacity-45"
                 />
-              </label>
+              </div>
+
+              {entitlementAccess?.billingEnforced && !entitlementAccess?.canUseCloudSync && onOpenBilling && (
+                <div className="rounded-xl border border-[var(--blue)]/35 bg-[var(--blue-soft)]/50 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                  <span className="text-[var(--text-secondary)]">
+                    Cloud email progress digests, Foundry Wrapped &amp; workout email reminders require Cloud &amp; Watch Sync Pass.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={onOpenBilling}
+                    className="px-2.5 py-1 rounded-lg bg-[var(--blue)] text-white font-bold text-[10px] shrink-0"
+                  >
+                    Upgrade to Sync Pass
+                  </button>
+                </div>
+              )}
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 <label className="block space-y-1">
@@ -1437,6 +1557,26 @@ export function SettingsView({
                   />
                   <span>Upcoming Scheduled</span>
                 </label>
+                <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(weeklyDigestPrefs.monthlyWrappedEnabled)}
+                    disabled={Boolean(entitlementAccess?.billingEnforced && !entitlementAccess?.canUseCloudSync)}
+                    onChange={(e) => updateWeeklyDigest({ monthlyWrappedEnabled: e.target.checked })}
+                    className="h-3.5 w-3.5 accent-[var(--blue)]"
+                  />
+                  <span>Monthly Wrapped Email</span>
+                </label>
+                <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(weeklyDigestPrefs.annualWrappedEnabled)}
+                    disabled={Boolean(entitlementAccess?.billingEnforced && !entitlementAccess?.canUseCloudSync)}
+                    onChange={(e) => updateWeeklyDigest({ annualWrappedEnabled: e.target.checked })}
+                    className="h-3.5 w-3.5 accent-[var(--blue)]"
+                  />
+                  <span>Annual Wrapped Email</span>
+                </label>
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
@@ -1450,7 +1590,7 @@ export function SettingsView({
                 </button>
                 <button
                   type="button"
-                  disabled={!userEmail || digestSending}
+                  disabled={!userEmail || digestSending || wrappedSending}
                   onClick={async () => {
                     setDigestSending(true);
                     setDigestFeedback(null);
@@ -1462,6 +1602,21 @@ export function SettingsView({
                 >
                   <Send className="h-3.5 w-3.5" />
                   {digestSending ? 'Sending...' : 'Send Test Email'}
+                </button>
+                <button
+                  type="button"
+                  disabled={!userEmail || digestSending || wrappedSending}
+                  onClick={async () => {
+                    setWrappedSending(true);
+                    setDigestFeedback(null);
+                    const res = await sendTestWrappedEmail('monthly');
+                    setDigestFeedback({ ok: res.ok, text: res.message });
+                    setWrappedSending(false);
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-[var(--blue-soft)] text-[11px] font-semibold text-[var(--blue)] flex items-center gap-1.5 disabled:opacity-50"
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  {wrappedSending ? 'Sending...' : 'Send Test Monthly Wrapped'}
                 </button>
                 {!userEmail && (
                   <span className="text-[11px] text-[var(--text-muted)]">
@@ -2974,6 +3129,21 @@ export function SettingsView({
                     className="h-4 w-4 accent-[#FC4C02]"
                   />
                 </label>
+
+                <label className="flex items-center justify-between text-xs cursor-pointer">
+                  <div>
+                    <div className="font-medium">Include Foundry rich summary &amp; milestones on Strava posts</div>
+                    <div className="text-[11px] text-[var(--text-muted)]">
+                      Includes PR count, session RPE &amp; lifetime tonnage equivalency; turn off for minimal exercise sets only
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={settings.stravaRichSummary !== false}
+                    onChange={(e) => onUpdateSettings({ stravaRichSummary: e.target.checked })}
+                    className="h-4 w-4 accent-[#FC4C02]"
+                  />
+                </label>
               </div>
             ) : (
               <div className="space-y-2.5">
@@ -3221,6 +3391,245 @@ export function SettingsView({
           )}
 
           <SettingsCard
+            wrapperClassName={getCardWrapperClass(showIntegrations, 'developer_api')}
+            title="Developer API & MCP Access"
+            subtitle="Connect Claude, ChatGPT, Shortcuts, or scripts with a personal API key"
+            icon={<Terminal className="h-4 w-4 text-[var(--blue)]" />}
+            badge={
+              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[var(--blue-soft)] text-[var(--blue)]">
+                Sync Pass
+              </span>
+            }
+            isOpen={isSectionOpen('developer_api')}
+            onToggle={() => toggleSection('developer_api')}
+          >
+            <div className="space-y-3 text-xs">
+              <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
+                Generate scoped bearer keys (<code className="font-mono">fnd_live_...</code>) to read workouts, PRs &amp; schedules via REST API or connect any AI assistant via Remote MCP.
+              </p>
+
+              <div className="space-y-2 rounded-xl bg-[var(--bg-surface)] p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="text-[10px] font-bold uppercase text-[var(--text-muted)]">Remote MCP Server URL</div>
+                    <div className="font-mono text-[11px] truncate">{FOUNDRY_MCP_URL}</div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await navigator.clipboard?.writeText(FOUNDRY_MCP_URL).catch(() => {});
+                      setCopiedTarget('mcp_url');
+                      setTimeout(() => setCopiedTarget(null), 2000);
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[10px] font-bold flex items-center gap-1 shrink-0"
+                  >
+                    <Copy className="h-3 w-3" />
+                    {copiedTarget === 'mcp_url' ? 'Copied' : 'Copy'}
+                  </button>
+                </div>
+                <div className="flex items-center justify-between gap-2 pt-2 border-t border-[var(--border-subtle)]">
+                  <div className="min-w-0">
+                    <div className="text-[10px] font-bold uppercase text-[var(--text-muted)]">REST API Base URL</div>
+                    <div className="font-mono text-[11px] truncate">{FOUNDRY_API_BASE_URL}</div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await navigator.clipboard?.writeText(FOUNDRY_API_BASE_URL).catch(() => {});
+                      setCopiedTarget('api_url');
+                      setTimeout(() => setCopiedTarget(null), 2000);
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[10px] font-bold flex items-center gap-1 shrink-0"
+                  >
+                    <Copy className="h-3 w-3" />
+                    {copiedTarget === 'api_url' ? 'Copied' : 'Copy'}
+                  </button>
+                </div>
+              </div>
+
+              {!userEmail ? (
+                <p className="text-[11px] text-[var(--text-muted)]">
+                  Sign in under Cloud Sync &amp; Account below to create API &amp; MCP keys.
+                </p>
+              ) : (
+                <>
+                  <form
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      const trimmed = newKeyName.trim() || 'Personal Assistant';
+                      setApiKeyBusy(true);
+                      setApiKeyFeedback(null);
+                      const res = await createApiKey({ name: trimmed, scope: newKeyScope });
+                      if (res.key && res.record) {
+                        setNewKeyPlaintext(res.key);
+                        setApiKeys((prev) => [res.record!, ...prev]);
+                        setNewKeyName('');
+                        setApiKeyFeedback({
+                          ok: true,
+                          text: 'API key created! Copy it now — it will not be shown again.',
+                        });
+                      } else {
+                        setApiKeyFeedback({
+                          ok: false,
+                          text: res.error ?? 'Unable to create API key.',
+                        });
+                      }
+                      setApiKeyBusy(false);
+                    }}
+                    className="space-y-2"
+                  >
+                    <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto_auto] gap-2">
+                      <input
+                        type="text"
+                        value={newKeyName}
+                        onChange={(e) => setNewKeyName(e.target.value)}
+                        placeholder="Key label (e.g. Claude Desktop)"
+                        maxLength={60}
+                        className="h-9 px-3 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)] text-xs"
+                      />
+                      <select
+                        value={newKeyScope}
+                        onChange={(e) =>
+                          setNewKeyScope(e.target.value === 'read_write' ? 'read_write' : 'read')
+                        }
+                        aria-label="API key permissions"
+                        className="h-9 px-2.5 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)] text-xs font-semibold"
+                      >
+                        <option value="read">Read Only</option>
+                        <option value="read_write">Read &amp; Schedule</option>
+                      </select>
+                      <button
+                        type="submit"
+                        disabled={apiKeyBusy}
+                        className="h-9 px-3.5 rounded-xl bg-[var(--blue)] text-white text-xs font-bold flex items-center justify-center gap-1.5 disabled:opacity-50"
+                      >
+                        <KeyRound className="h-3.5 w-3.5" />
+                        {apiKeyBusy ? 'Creating...' : 'Create Key'}
+                      </button>
+                    </div>
+                  </form>
+
+                  {newKeyPlaintext && (
+                    <div className="rounded-xl border border-[var(--emerald)]/45 bg-[var(--emerald-soft)]/50 p-3 space-y-2">
+                      <div className="text-[11px] font-bold text-[var(--emerald)]">
+                        Save your new key now (shown once):
+                      </div>
+                      <div className="font-mono text-[11px] break-all rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] px-2.5 py-2">
+                        {newKeyPlaintext}
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await navigator.clipboard?.writeText(newKeyPlaintext).catch(() => {});
+                            setCopiedTarget('plaintext_key');
+                            setTimeout(() => setCopiedTarget(null), 2000);
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-[var(--emerald)] text-white text-[10px] font-bold flex items-center gap-1"
+                        >
+                          <Copy className="h-3 w-3" />
+                          {copiedTarget === 'plaintext_key' ? 'Key Copied!' : 'Copy Key'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await navigator.clipboard
+                              ?.writeText(buildMcpConfigSnippet(newKeyPlaintext))
+                              .catch(() => {});
+                            setCopiedTarget('mcp_json');
+                            setTimeout(() => setCopiedTarget(null), 2000);
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[10px] font-bold flex items-center gap-1"
+                        >
+                          <Copy className="h-3 w-3" />
+                          {copiedTarget === 'mcp_json' ? 'MCP JSON Copied!' : 'Copy MCP Config JSON'}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {apiKeyFeedback && (
+                    <div
+                      className={`rounded-xl px-3 py-2 text-[11px] font-medium border ${
+                        apiKeyFeedback.ok
+                          ? 'bg-[var(--emerald-soft)] border-[var(--emerald)]/40 text-[var(--emerald)]'
+                          : 'bg-[var(--amber-soft)] border-[var(--amber)]/40 text-[var(--amber)]'
+                      }`}
+                    >
+                      {apiKeyFeedback.text}
+                    </div>
+                  )}
+
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] font-bold text-[var(--text-secondary)]">
+                      Your Keys {apiKeysLoading ? '(Loading...)' : `(${apiKeys.filter((k) => !k.revokedAt).length} active)`}
+                    </div>
+                    {apiKeys.length === 0 ? (
+                      <p className="text-[11px] text-[var(--text-muted)]">
+                        No keys yet. Create one above to connect Claude, ChatGPT, or scripts.
+                      </p>
+                    ) : (
+                      <div className="space-y-1.5">
+                        {apiKeys.map((k) => (
+                          <div
+                            key={k.id}
+                            className="rounded-xl bg-[var(--bg-surface)] px-3 py-2 flex items-center justify-between gap-2 text-[11px]"
+                          >
+                            <div className="min-w-0">
+                              <div className="font-semibold truncate flex items-center gap-1.5">
+                                <span>{k.name}</span>
+                                <span className="px-1.5 py-0.5 rounded-md bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[9px] font-bold uppercase">
+                                  {k.scope === 'read_write' ? 'Read + Schedule' : 'Read Only'}
+                                </span>
+                                {k.revokedAt && (
+                                  <span className="px-1.5 py-0.5 rounded-md bg-red-500/15 text-red-400 text-[9px] font-bold uppercase">
+                                    Revoked
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-[10px] text-[var(--text-muted)] font-mono">
+                                {k.keyPrefix}••••••••
+                                {k.lastUsedAt
+                                  ? ` · Last used ${new Date(k.lastUsedAt).toLocaleDateString()}`
+                                  : ' · Never used'}
+                              </div>
+                            </div>
+                            {!k.revokedAt && (
+                              <button
+                                type="button"
+                                disabled={apiKeyBusy}
+                                onClick={async () => {
+                                  setApiKeyBusy(true);
+                                  const res = await revokeApiKey(k.id);
+                                  if (res.ok) {
+                                    setApiKeys((prev) =>
+                                      prev.map((row) =>
+                                        row.id === k.id
+                                          ? { ...row, revokedAt: new Date().toISOString() }
+                                          : row
+                                      )
+                                    );
+                                  } else if (res.error) {
+                                    setApiKeyFeedback({ ok: false, text: res.error });
+                                  }
+                                  setApiKeyBusy(false);
+                                }}
+                                className="px-2.5 py-1 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[10px] font-semibold text-red-500 hover:border-red-500 shrink-0"
+                              >
+                                Revoke
+                              </button>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
+          </SettingsCard>
+
+          <SettingsCard
             wrapperClassName={getCardWrapperClass(showIntegrations, 'cloud')}
             title="Cloud Sync & Account"
             subtitle={userEmail ?? 'Local device backup & account management'}
@@ -3332,6 +3741,229 @@ export function SettingsView({
                   </form>
                 )}
                 {authMessage && <p className="text-xs text-[var(--emerald)]">{authMessage}</p>}
+
+                {/* Live .ics Calendar Feed */}
+                <div className="pt-3 border-t border-[var(--border-subtle)] space-y-2 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <Calendar className="h-3.5 w-3.5 text-[var(--blue)] shrink-0" />
+                      <span className="font-bold">Live Calendar Feed (.ics)</span>
+                      <span className="px-1.5 py-0.5 rounded-full bg-[var(--blue-soft)] text-[var(--blue)] text-[9px] font-bold">
+                        Sync Pass
+                      </span>
+                    </div>
+                  </div>
+                  <p className="text-[11px] text-[var(--text-muted)]">
+                    Subscribe once in Google Calendar, Apple Calendar, or Outlook — scheduled lifts, runs &amp; deload weeks update automatically.
+                  </p>
+                  {calendarFeedLoading ? (
+                    <div className="text-[11px] text-[var(--text-muted)]">Loading feed URL...</div>
+                  ) : calendarFeed ? (
+                    <div className="space-y-2">
+                      <div className="font-mono text-[10px] truncate rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] px-2.5 py-2">
+                        {calendarFeed.feedUrl}
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await navigator.clipboard?.writeText(calendarFeed.feedUrl).catch(() => {});
+                            setCalendarFeedCopied(true);
+                            setTimeout(() => setCalendarFeedCopied(false), 2000);
+                          }}
+                          className="px-2.5 py-1.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[11px] font-semibold flex items-center gap-1"
+                        >
+                          <Copy className="h-3 w-3" />
+                          {calendarFeedCopied ? 'Copied!' : 'Copy Feed URL'}
+                        </button>
+                        <a
+                          href={calendarFeed.webcalUrl}
+                          className="px-2.5 py-1.5 rounded-lg bg-[var(--blue-soft)] text-[var(--blue)] text-[11px] font-bold flex items-center gap-1"
+                        >
+                          <ExternalLink className="h-3 w-3" />
+                          Subscribe (Apple / Outlook)
+                        </a>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            setCalendarFeedLoading(true);
+                            const res = await rotateCalendarFeedToken();
+                            if (res.data) {
+                              setCalendarFeed(res.data);
+                              setCalendarFeedError(null);
+                            } else if (res.error) {
+                              setCalendarFeedError(res.error);
+                            }
+                            setCalendarFeedLoading(false);
+                          }}
+                          className="px-2.5 py-1.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[11px] font-semibold text-[var(--text-secondary)] flex items-center gap-1"
+                        >
+                          <RotateCcw className="h-3 w-3" />
+                          Rotate Link
+                        </button>
+                      </div>
+                    </div>
+                  ) : calendarFeedError ? (
+                    <p className="text-[11px] text-[var(--amber)]">{calendarFeedError}</p>
+                  ) : null}
+                </div>
+
+                {/* Rolling Cloud Backup Snapshots */}
+                <div className="pt-3 border-t border-[var(--border-subtle)] space-y-2 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <Cloud className="h-3.5 w-3.5 text-[var(--emerald)] shrink-0" />
+                      <span className="font-bold">Cloud Backup Snapshots</span>
+                      <span className="px-1.5 py-0.5 rounded-full bg-[var(--blue-soft)] text-[var(--blue)] text-[9px] font-bold">
+                        Sync Pass
+                      </span>
+                    </div>
+                    <span className="text-[10px] text-[var(--text-muted)]">
+                      {snapshots.length}/10 saved
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-[var(--text-muted)]">
+                    Save point-in-time cloud restore points before switching devices or starting a new block.
+                  </p>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={snapshotLabel}
+                      onChange={(e) => setSnapshotLabel(e.target.value)}
+                      placeholder="Snapshot label (e.g. Pre-Marathon Block)"
+                      maxLength={60}
+                      className="flex-1 h-9 px-3 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)] text-xs"
+                    />
+                    <button
+                      type="button"
+                      disabled={snapshotBusy}
+                      onClick={async () => {
+                        const sb = getSupabaseClient();
+                        const uid = (await sb?.auth.getUser())?.data.user?.id;
+                        if (!uid) return;
+                        setSnapshotBusy(true);
+                        setSnapshotFeedback(null);
+                        try {
+                          const created = await createCloudSnapshot({
+                            userId: uid,
+                            label: snapshotLabel,
+                            payload: {
+                              exportedAt: new Date().toISOString(),
+                              settings,
+                              workouts,
+                              plannedWorkouts,
+                              preferences: preferences ?? {},
+                              customExercises,
+                            },
+                          });
+                          setSnapshots((prev) => [created, ...prev].slice(0, 10));
+                          setSnapshotLabel('');
+                          setSnapshotFeedback({
+                            ok: true,
+                            text: `Saved snapshot "${created.label}" (${created.workoutCount} workouts).`,
+                          });
+                        } catch (err) {
+                          setSnapshotFeedback({
+                            ok: false,
+                            text: err instanceof Error ? err.message : 'Unable to save snapshot.',
+                          });
+                        } finally {
+                          setSnapshotBusy(false);
+                        }
+                      }}
+                      className="h-9 px-3 rounded-xl bg-[var(--emerald)] text-white text-xs font-bold shrink-0 disabled:opacity-50"
+                    >
+                      {snapshotBusy ? 'Saving...' : 'Save Snapshot'}
+                    </button>
+                  </div>
+                  {snapshotFeedback && (
+                    <div
+                      className={`rounded-xl px-3 py-2 text-[11px] font-medium border ${
+                        snapshotFeedback.ok
+                          ? 'bg-[var(--emerald-soft)] border-[var(--emerald)]/40 text-[var(--emerald)]'
+                          : 'bg-[var(--amber-soft)] border-[var(--amber)]/40 text-[var(--amber)]'
+                      }`}
+                    >
+                      {snapshotFeedback.text}
+                    </div>
+                  )}
+                  {snapshots.length > 0 && (
+                    <div className="space-y-1.5">
+                      {snapshots.map((snap) => (
+                        <div
+                          key={snap.id}
+                          className="rounded-xl bg-[var(--bg-surface)] px-3 py-2 flex items-center justify-between gap-2 text-[11px]"
+                        >
+                          <div className="min-w-0">
+                            <div className="font-semibold truncate">{snap.label}</div>
+                            <div className="text-[10px] text-[var(--text-muted)]">
+                              {new Date(snap.createdAt).toLocaleString()} · {snap.workoutCount} workouts · {snap.plannedCount} scheduled
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1 shrink-0">
+                            {onRestoreCloudSnapshot && (
+                              confirmRestoreSnapshotId === snap.id ? (
+                                <button
+                                  type="button"
+                                  disabled={snapshotBusy}
+                                  onClick={async () => {
+                                    const sb = getSupabaseClient();
+                                    const uid = (await sb?.auth.getUser())?.data.user?.id;
+                                    if (!uid) return;
+                                    setSnapshotBusy(true);
+                                    try {
+                                      const payload = await fetchCloudSnapshotById(uid, snap.id);
+                                      onRestoreCloudSnapshot(payload);
+                                      setConfirmRestoreSnapshotId(null);
+                                      setSnapshotFeedback({
+                                        ok: true,
+                                        text: `Restored "${snap.label}" cleanly.`,
+                                      });
+                                    } catch (err) {
+                                      setSnapshotFeedback({
+                                        ok: false,
+                                        text: err instanceof Error ? err.message : 'Restore failed.',
+                                      });
+                                    } finally {
+                                      setSnapshotBusy(false);
+                                    }
+                                  }}
+                                  className="px-2 py-1 rounded-lg bg-[var(--accent)] text-white text-[10px] font-bold"
+                                >
+                                  Confirm Restore
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  disabled={snapshotBusy}
+                                  onClick={() => setConfirmRestoreSnapshotId(snap.id)}
+                                  className="px-2 py-1 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[10px] font-semibold"
+                                >
+                                  Restore
+                                </button>
+                              )
+                            )}
+                            <button
+                              type="button"
+                              disabled={snapshotBusy}
+                              onClick={async () => {
+                                const sb = getSupabaseClient();
+                                const uid = (await sb?.auth.getUser())?.data.user?.id;
+                                if (!uid) return;
+                                await deleteCloudSnapshot(uid, snap.id).catch(() => {});
+                                setSnapshots((prev) => prev.filter((s) => s.id !== snap.id));
+                              }}
+                              className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-red-500"
+                              aria-label="Delete snapshot"
+                            >
+                              <Trash2 className="h-3 w-3" />
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
 
                 <div className="pt-2 border-t border-[var(--border-subtle)]">
                   {!confirmDeleteAcct ? (

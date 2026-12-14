@@ -127,6 +127,8 @@ export interface WeeklyDigestPreferences {
   includeLifts: boolean;
   includeRuns: boolean;
   includeUpcoming: boolean;
+  monthlyWrappedEnabled?: boolean;
+  annualWrappedEnabled?: boolean;
   lastSentAt?: string | null;
   updatedAt: string;
 }
@@ -192,6 +194,7 @@ export interface UserSettings {
   keepScreenAwake: boolean;
   trainingModifier: TrainingModifier;
   stravaAutoPost: boolean;
+  stravaRichSummary?: boolean;
   units: Units;
   theme: ThemeMode;
   autoWarmups: boolean;

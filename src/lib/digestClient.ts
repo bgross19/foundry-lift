@@ -93,3 +93,23 @@ export async function sendTestWeeklyDigestEmail(
         : 'Test weekly progress email sent!',
   };
 }
+
+export async function sendTestWrappedEmail(
+  period: 'monthly' | 'annual'
+): Promise<{ ok: boolean; message: string }> {
+  const { data, error } = await callDigestFunction({
+    action: 'send_test_wrapped',
+    period,
+    appUrl: typeof window !== 'undefined' ? window.location.origin : 'https://app.foundrylift.com',
+  });
+  if (error) {
+    return { ok: false, message: error };
+  }
+  return {
+    ok: true,
+    message:
+      typeof data?.message === 'string'
+        ? data.message
+        : `${period === 'annual' ? 'Annual' : 'Monthly'} Foundry Wrapped sent!`,
+  };
+}

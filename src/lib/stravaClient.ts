@@ -1,4 +1,7 @@
-import { formatWorkoutForStrava } from '../engine/strava';
+import {
+  formatWorkoutForStrava,
+  type FormatWorkoutForStravaOptions,
+} from '../engine/strava';
 import type {
   ExerciseDef,
   StravaRunSummary,
@@ -61,9 +64,10 @@ export interface PostWorkoutToStravaResult {
 export async function postWorkoutToStrava(
   workout: Workout,
   exerciseMap: Record<string, ExerciseDef>,
-  units: Units
+  units: Units,
+  options?: FormatWorkoutForStravaOptions
 ): Promise<PostWorkoutToStravaResult> {
-  const formatted = formatWorkoutForStrava(workout, exerciseMap, units);
+  const formatted = formatWorkoutForStrava(workout, exerciseMap, units, options);
 
   let fitBase64: string | undefined;
   try {
