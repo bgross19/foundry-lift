@@ -127,9 +127,9 @@ describe('exercise pose illustrations', () => {
     }
   });
 
-  it('resolves looping motion URLs for the 14 PT and 10 mobility exercises while leaving non-animated lifts static', () => {
+  it('resolves looping motion URLs for the 14 PT, 10 mobility, and 25 Strength Batch 1 exercises while leaving non-animated lifts static', () => {
     // Non-animated strength exercises remain null by default to avoid 404 requests
-    expect(getExerciseMotionMedia('bb_back_squat', true)).toBeNull();
+    expect(getExerciseMotionMedia('bb_bench_press', true)).toBeNull();
     expect(getExerciseMotionMedia('pt_clamshell', false)).toBeNull();
     expect(
       getExerciseMotionMedia('unknown_exercise', true, { forceAnimated: true })
@@ -160,6 +160,31 @@ describe('exercise pose illustrations', () => {
       'mob_cat_cow_child',
       'mob_doorway_pec_stretch',
       'mob_dead_hang_decompress',
+      'bb_back_squat',
+      'bb_front_squat',
+      'goblet_squat',
+      'db_bulgarian_split_squat',
+      'db_walking_lunge',
+      'db_reverse_lunge',
+      'db_step_up',
+      'bb_rdl',
+      'db_rdl',
+      'single_leg_db_rdl',
+      'bb_conventional_dl',
+      'trap_bar_deadlift',
+      'trap_bar_farmers_carry',
+      'bb_hip_thrust',
+      'kb_swing',
+      'nordic_curl',
+      'db_hamstring_curl',
+      'band_glute_bridge',
+      'standing_bb_calf_raise',
+      'single_leg_db_calf_raise',
+      'seated_db_calf_raise',
+      'leg_press',
+      'hack_squat',
+      'leg_extension',
+      'seated_leg_curl',
     ];
     for (const id of optedInIds) {
       const motion = getExerciseMotionMedia(id, true);
@@ -168,10 +193,10 @@ describe('exercise pose illustrations', () => {
       expect(motion?.posterSrc).toContain(`exercises/${id}.jpg`);
     }
 
-    const customBase = getExerciseMotionMedia('bb_back_squat', true, {
+    const customBase = getExerciseMotionMedia('bb_bench_press', true, {
       forceAnimated: true,
       baseUrl: 'https://cdn.foundrylift.com/exercises/',
     });
-    expect(customBase?.mp4Src).toBe('https://cdn.foundrylift.com/exercises/bb_back_squat.mp4');
+    expect(customBase?.mp4Src).toBe('https://cdn.foundrylift.com/exercises/bb_bench_press.mp4');
   });
 });
