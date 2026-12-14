@@ -127,9 +127,9 @@ describe('exercise pose illustrations', () => {
     }
   });
 
-  it('resolves looping motion URLs for the 14 PT, 10 mobility, and 25 Strength Batch 1 exercises while leaving non-animated lifts static', () => {
+  it('resolves looping motion URLs for the 14 PT, 10 mobility, 25 Strength Batch 1, and 37 Strength Batch 2 exercises while leaving non-animated lifts static', () => {
     // Non-animated strength exercises remain null by default to avoid 404 requests
-    expect(getExerciseMotionMedia('bb_bench_press', true)).toBeNull();
+    expect(getExerciseMotionMedia('bb_curl', true)).toBeNull();
     expect(getExerciseMotionMedia('pt_clamshell', false)).toBeNull();
     expect(
       getExerciseMotionMedia('unknown_exercise', true, { forceAnimated: true })
@@ -185,6 +185,43 @@ describe('exercise pose illustrations', () => {
       'hack_squat',
       'leg_extension',
       'seated_leg_curl',
+      'lying_leg_curl',
+      'seated_calf_machine',
+      'hip_abduction_machine',
+      'sissy_bw_squat',
+      'bb_bench_press',
+      'bb_incline_bench',
+      'db_bench_press',
+      'db_incline_press',
+      'weighted_dip',
+      'weighted_pushup',
+      'bb_ohp',
+      'db_seated_ohp',
+      'db_arnold_press',
+      'landmine_press',
+      'db_lateral_raise',
+      'db_rear_delt_fly',
+      'db_incline_fly',
+      'machine_chest_press',
+      'machine_shoulder_press',
+      'cable_chest_fly',
+      'pec_deck',
+      'cable_lateral_raise',
+      'bb_close_grip_bench',
+      'ez_skullcrusher',
+      'db_overhead_tricep_ext',
+      'band_tricep_pushdown',
+      'cable_tricep_pushdown',
+      'cable_overhead_tricep',
+      'pull_up',
+      'chin_up',
+      'bb_bent_row',
+      'bb_pendlay_row',
+      'db_single_arm_row',
+      'db_chest_supported_row',
+      'landmine_tbar_row',
+      'inverted_row',
+      'band_face_pull',
     ];
     for (const id of optedInIds) {
       const motion = getExerciseMotionMedia(id, true);
@@ -193,10 +230,10 @@ describe('exercise pose illustrations', () => {
       expect(motion?.posterSrc).toContain(`exercises/${id}.jpg`);
     }
 
-    const customBase = getExerciseMotionMedia('bb_bench_press', true, {
+    const customBase = getExerciseMotionMedia('bb_curl', true, {
       forceAnimated: true,
       baseUrl: 'https://cdn.foundrylift.com/exercises/',
     });
-    expect(customBase?.mp4Src).toBe('https://cdn.foundrylift.com/exercises/bb_bench_press.mp4');
+    expect(customBase?.mp4Src).toBe('https://cdn.foundrylift.com/exercises/bb_curl.mp4');
   });
 });

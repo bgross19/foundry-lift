@@ -12,6 +12,7 @@
  *   node scripts/generate-exercise-loops.mjs --pilot --dry-run
  *   node scripts/generate-exercise-loops.mjs --mobility --dry-run
  *   node scripts/generate-exercise-loops.mjs --strength-1 --dry-run
+ *   node scripts/generate-exercise-loops.mjs --strength-2 --dry-run
  *   GEMINI_API_KEY=... node scripts/generate-exercise-loops.mjs --ids pt_clamshell --skip-upload
  *   GEMINI_API_KEY=... node scripts/generate-exercise-loops.mjs --pilot
  */
@@ -65,6 +66,8 @@ function parseArgs(argv) {
       opts.mode = 'mobility';
     } else if (arg === '--strength-1') {
       opts.mode = 'strength-1';
+    } else if (arg === '--strength-2') {
+      opts.mode = 'strength-2';
     } else if (arg === '--all') {
       opts.mode = 'all';
     } else if (arg === '--ids' && argv[i + 1]) {
@@ -145,6 +148,46 @@ const STRENGTH_BATCH_1_IDS = [
   'hack_squat',
   'leg_extension',
   'seated_leg_curl',
+];
+
+const STRENGTH_BATCH_2_IDS = [
+  'lying_leg_curl',
+  'seated_calf_machine',
+  'hip_abduction_machine',
+  'sissy_bw_squat',
+  'bb_bench_press',
+  'bb_incline_bench',
+  'db_bench_press',
+  'db_incline_press',
+  'weighted_dip',
+  'weighted_pushup',
+  'bb_ohp',
+  'db_seated_ohp',
+  'db_arnold_press',
+  'landmine_press',
+  'db_lateral_raise',
+  'db_rear_delt_fly',
+  'db_incline_fly',
+  'machine_chest_press',
+  'machine_shoulder_press',
+  'cable_chest_fly',
+  'pec_deck',
+  'cable_lateral_raise',
+  'bb_close_grip_bench',
+  'ez_skullcrusher',
+  'db_overhead_tricep_ext',
+  'band_tricep_pushdown',
+  'cable_tricep_pushdown',
+  'cable_overhead_tricep',
+  'pull_up',
+  'chin_up',
+  'bb_bent_row',
+  'bb_pendlay_row',
+  'db_single_arm_row',
+  'db_chest_supported_row',
+  'landmine_tbar_row',
+  'inverted_row',
+  'band_face_pull',
 ];
 
 const MOTION_CUES_BY_ID = {
@@ -246,6 +289,80 @@ const MOTION_CUES_BY_ID = {
     'Seated upright in the leg extension machine facing RIGHT at the top extended position with both legs straight out horizontally to the RIGHT against the ankle roller, keep torso and hips planted while slowly bending both knees to lower the ankle roller smoothly DOWN and LEFT into a 90-degree bend, then smoothly extending both legs back UP and RIGHT along the arc to a full straight-leg quad squeeze.',
   seated_leg_curl:
     'Seated upright in the seated leg curl machine facing RIGHT with the thigh pad locked over the legs and both legs extended diagonally out to the RIGHT, keep torso upright and thighs pinned flat under the pad while smoothly curling both heels DOWN and LEFT back underneath the seat along the red arrow arc to full hamstring contraction, pause briefly, then smoothly extending back UP and RIGHT to the starting pose.',
+  lying_leg_curl:
+    'Lying face-down on the leg curl machine facing LEFT at the top curled position with the ankle roller high near the glutes, keep hips and chest pressed completely flat into the pad while slowly straightening both knees to lower the roller smoothly DOWN and RIGHT toward horizontal legs, then curl both heels smoothly back UP and LEFT along the arc to full hamstring contraction.',
+  seated_calf_machine:
+    'Seated upright on the seated calf raise machine facing RIGHT with the thigh pad resting steadily over the knees and heels low at the bottom stretch, keep torso still while pressing smoothly straight UP onto the balls of the feet to raise the knees and weight plates to peak height, pause briefly, then lower both heels smoothly straight back DOWN into the starting stretch.',
+  hip_abduction_machine:
+    'Seated upright in the hip abduction machine facing 3/4 RIGHT with back planted against the pad and both knees pressed wide apart against the outer thigh pads, smoothly bring both knees INWARD toward each other in a controlled return, then press both knees smoothly OUTWARD wide against the pads back to the starting open position.',
+  sissy_bw_squat:
+    'Facing 3/4 RIGHT at the bottom of the heels-elevated dumbbell squat with both heels resting on the weight plates and dumbbells held vertically at the sides, keep torso tall and drive smoothly straight UP to full standing with knees and hips extended, pause briefly, then squat smoothly straight back DOWN to the starting bottom pose.',
+  bb_bench_press:
+    'Lying supine on the flat bench with feet planted flat on the floor and barbell at lower-chest height in the bottom position, keep shoulder blades pinned to the bench and press the barbell smoothly straight UP to full arm lockout, pause briefly, then lower the bar smoothly straight back DOWN to the starting chest position.',
+  bb_incline_bench:
+    'Lying on the incline bench with feet planted flat and barbell at upper-chest height in the bottom position, keep upper back planted on the pad and press the barbell smoothly straight UP to full arm lockout, pause briefly, then lower the bar smoothly straight back DOWN to the starting upper-chest position.',
+  db_bench_press:
+    'Lying supine on the flat bench with feet planted flat and both dumbbells lowered wide at chest height in the bottom position, press both dumbbells smoothly straight UP in a slight inward arc to arm lockout above the chest without clanking them, pause briefly, then lower smoothly back DOWN to the starting chest stretch.',
+  db_incline_press:
+    'Lying on the incline bench facing RIGHT with feet flat and dumbbells held at upper-chest height in the bottom position, keep forearms vertical and press both dumbbells smoothly straight UP to arm lockout above the upper chest, pause briefly, then lower smoothly straight back DOWN to the starting position.',
+  weighted_dip:
+    'Suspended on the parallel bars facing LEFT at the bottom of the dip with elbows bent 90 degrees and ankles crossed behind, keep hands anchored firmly on the bars and press the entire body smoothly straight UP to straight-arm lockout, pause briefly, then lower smoothly straight back DOWN to the starting 90-degree elbow bend.',
+  weighted_pushup:
+    'In the bottom deficit push-up position on the mat facing LEFT gripping two hex dumbbells with chest lowered between them, keep the body in a completely rigid straight plank with toes anchored in place and press smoothly straight UP to full straight-arm lockout, pause briefly, then lower smoothly back DOWN to the starting bottom position.',
+  bb_ohp:
+    'Standing tall facing 3/4 RIGHT in front of the rack at the top overhead lockout with both arms straight holding the barbell overhead, keep feet planted and torso braced while slowly lowering the barbell straight DOWN to upper-chest collarbone height with elbows tucked slightly forward, pause briefly, then press smoothly straight back UP overhead to full lockout.',
+  db_seated_ohp:
+    'Seated upright on the high-back bench facing 3/4 RIGHT at the bottom press position with elbows bent 90 degrees and dumbbells at ear height, keep back planted against the pad and press both dumbbells smoothly straight UP overhead until arms extend nearly straight, pause briefly, then lower smoothly back DOWN to the starting 90-degree position.',
+  db_arnold_press:
+    'Seated upright on the bench facing 3/4 RIGHT with dumbbells raised high and palms facing forward, smoothly lower both dumbbells DOWN in front of the shoulders while rotating the wrists inward so palms face the chest and elbows draw forward together, then smoothly rotate palms outward and press UP back to the starting high open position.',
+  landmine_press:
+    'Half-kneeling on the mat facing LEFT at the top extended landmine press position with the barbell end pressed diagonally UP and LEFT and floor pivot anchored on the LEFT, keep kneeling legs and torso completely frozen while bending the elbow to pull the barbell end smoothly DOWN and RIGHT to the front of the shoulder, then press smoothly diagonally UP and LEFT back to full reach.',
+  db_lateral_raise:
+    'Standing tall facing 3/4 RIGHT at the top lateral raise T-pose with both straight arms extended wide at shoulder height holding dumbbells, keep torso completely still while slowly lowering both dumbbells smoothly DOWN in wide arcs to the sides of the thighs, then raise smoothly back OUT and UP to shoulder height.',
+  db_rear_delt_fly:
+    'Hinged forward on the mat facing 3/4 LEFT at the top rear delt fly position with both arms swept wide out to the sides holding dumbbells, keep the hinged torso and knees completely motionless while slowly lowering both dumbbells smoothly DOWN together beneath the chest, then sweep smoothly wide back UP to shoulder height.',
+  db_incline_fly:
+    'Reclined on the incline bench facing LEFT at the bottom wide chest-fly stretch with arms spread wide out to the sides holding dumbbells, keep a soft locked bend in both elbows and back flat on the pad while sweeping both dumbbells smoothly UP and INWARD in a wide hugging arc until they nearly meet above the upper chest, then open smoothly back WIDE to the starting stretch.',
+  machine_chest_press:
+    'Seated upright in the chest press machine facing RIGHT at full forward lockout with both arms extended straight RIGHT holding the handles, keep upper back glued to the pad while bending the elbows smoothly BACK to the LEFT until hands reach mid-chest depth, then press smoothly straight forward to the RIGHT back to full lockout.',
+  machine_shoulder_press:
+    'Seated upright in the shoulder press machine facing 3/4 RIGHT at the bottom position gripping the overhead handles at shoulder height, keep upper back planted against the pad and press both handles smoothly straight UP overhead until arms extend nearly straight, pause briefly, then lower smoothly back DOWN to shoulder height.',
+  cable_chest_fly:
+    'Standing in a staggered stance between the dual cable columns with both hands brought together in front of the sternum at peak contraction, keep torso and feet rock-steady with a soft elbow bend while opening both arms smoothly WIDE out to the sides into a chest stretch (cables staying taut to the pulleys), then sweep both hands smoothly back INWARD together in front of the chest.',
+  pec_deck:
+    'Seated upright in the pec deck machine facing 3/4 RIGHT in the wide open stretch with elbows bent against the outer vertical pads, keep upper back planted firmly against the seat pad while sweeping both forearms and pads smoothly FORWARD and INWARD together in front of the chest, pause briefly, then open smoothly back WIDE to the starting stretch.',
+  cable_lateral_raise:
+    'Standing tall facing forward beside the cable tower on the LEFT with right hand gripping the frame and left arm raised straight out to the RIGHT at shoulder height holding the low-pulley handle, keep torso completely motionless while slowly lowering the left arm smoothly DOWN and LEFT across the front of the hip, then raise smoothly OUT and UP to the RIGHT along the arc back to shoulder height.',
+  bb_close_grip_bench:
+    'Lying supine on the flat bench with feet planted flat and barbell at lower-chest height using a shoulder-width close grip with elbows tucked tight to the ribs, press the barbell smoothly straight UP to full arm lockout keeping elbows close, pause briefly, then lower smoothly straight back DOWN to the starting chest position.',
+  ez_skullcrusher:
+    'Lying supine on the flat bench with head on the RIGHT, feet flat on the floor on the LEFT, upper arms pointing straight UP toward the ceiling, and elbows bent 90 degrees holding the dumbbells above the forehead, keep upper arms completely frozen vertical while extending both forearms smoothly UP and LEFT to straighten both arms overhead, pause briefly, then hinge smoothly back DOWN and RIGHT to the starting bent pose.',
+  db_overhead_tricep_ext:
+    'Seated upright on the flat bench facing 3/4 RIGHT with upper arms vertical beside the ears and elbows bent holding the dumbbell behind the head in the bottom stretch, keep upper arms pinned still beside the ears and torso tall while smoothly extending both forearms straight UP overhead to tricep lockout, pause briefly, then lower smoothly back DOWN behind the head.',
+  band_tricep_pushdown:
+    'Standing tall facing 3/4 RIGHT beneath the pull-up bar anchor at full bottom tricep lockout with both arms straight down pressing the resistance band against the thighs, keep upper arms and elbows pinned tightly against the ribs and torso motionless while bending only the elbows to let the hands rise smoothly UP to chest height, then press smoothly straight back DOWN to full lockout.',
+  cable_tricep_pushdown:
+    'Standing facing RIGHT toward the cable column on the RIGHT in a slight athletic stance at full bottom tricep lockout with arms straight down holding the rope, keep upper arms and elbows pinned tightly to the ribs and torso motionless while bending only the elbows to let the rope rise smoothly UP to chest height, then press smoothly straight back DOWN to full tricep lockout.',
+  cable_overhead_tricep:
+    'In a staggered split stance facing RIGHT away from the cable tower on the LEFT at full overhead tricep lockout with both arms extended diagonally UP and RIGHT holding the rope, keep upper arms angled steadily forward and torso and legs completely frozen while bending only the elbows to let the rope fold smoothly BACK and LEFT behind the head, then smoothly extend both forearms diagonally UP and RIGHT back to lockout.',
+  pull_up:
+    'Hanging from the overhead pull-up bar with a wide overhand grip at the top of the pull-up with chin near bar height and ankles crossed, keep hands anchored firmly on the bar and slowly lower the entire body straight DOWN until both arms extend nearly straight in a controlled hang without swinging, then pull smoothly straight back UP driving elbows down to return to the top pose.',
+  chin_up:
+    'Hanging from the overhead bar with a shoulder-width underhand grip at the top of the chin-up with chin above the bar and ankles crossed, keep hands anchored firmly on the bar and slowly lower the entire body straight DOWN into a controlled straight-arm hang without swinging, then pull smoothly straight back UP until the chin clears the bar again.',
+  bb_bent_row:
+    'Hinged forward at 45 degrees facing 3/4 RIGHT at the top of the barbell bent-over row with the barbell pulled tight against the waist and elbows driven back, keep the hinged torso and planted feet completely motionless while slowly straightening both arms to lower the barbell straight DOWN below knee height, then row the barbell smoothly straight back UP against the torso.',
+  bb_pendlay_row:
+    'Hinged forward facing LEFT at the top of the Pendlay row with the barbell pulled against the lower chest and elbows tucked back, keep the flat hinged torso and planted feet completely still while lowering the barbell straight DOWN toward the floor until arms are fully straight, pause briefly, then row the barbell smoothly straight back UP to the torso.',
+  db_single_arm_row:
+    'Braced on the flat bench facing RIGHT with left knee and left hand anchored on the bench, right foot planted flat on the floor, and right arm rowed up with the dumbbell at hip height, keep torso flat and support limbs completely frozen while lowering the right arm smoothly straight DOWN toward the floor for a full lat stretch, then row the dumbbell smoothly straight back UP toward the hip pocket.',
+  db_chest_supported_row:
+    'Lying chest-down on the incline bench facing RIGHT with legs straight and both dumbbells rowed up beside the torso, keep chest pressed flat against the pad and legs completely motionless while slowly straightening both arms to let the dumbbells hang straight DOWN toward the floor, then row both dumbbells smoothly back UP squeezing the shoulder blades.',
+  landmine_tbar_row:
+    'Straddling the landmine barbell facing RIGHT with the floor pivot anchored on the LEFT and arms hanging straight down holding the V-handle in the bottom hang, keep the hinged torso and planted feet completely still while smoothly rowing the V-handle UP and back toward the lower chest driving elbows past the ribs, pause briefly, then lower smoothly back DOWN to straight arms.',
+  inverted_row:
+    'Suspended face-up beneath the racked barbell with heels anchored on the floor to the RIGHT and chest pulled tight up against the bar at the top of the inverted row, keep the body in a completely rigid straight plank and heels planted while slowly straightening both arms to lower the chest smoothly straight DOWN away from the bar, then pull smoothly straight back UP to the bar.',
+  band_face_pull:
+    'Standing in a staggered stance facing LEFT toward the rack anchor on the LEFT at peak contraction with elbows high and hands pulled back beside the ears holding the resistance band, keep feet and torso completely motionless while smoothly extending both arms forward to the LEFT toward the anchor post (band staying taut), then pull smoothly back to the RIGHT toward the forehead and ears with high elbows.',
 };
 
 function buildMotionPrompt(entry) {
@@ -487,6 +604,14 @@ async function main() {
       const found = byId.get(id);
       if (!found) {
         throw new Error(`Unknown Strength Batch 1 exercise ID: ${id}`);
+      }
+      return found;
+    });
+  } else if (opts.mode === 'strength-2') {
+    selected = STRENGTH_BATCH_2_IDS.map((id) => {
+      const found = byId.get(id);
+      if (!found) {
+        throw new Error(`Unknown Strength Batch 2 exercise ID: ${id}`);
       }
       return found;
     });
