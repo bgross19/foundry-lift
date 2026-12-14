@@ -104,6 +104,27 @@ import {
   getPendingPtPlanToken,
 } from './lib/ptPlanLink';
 import {
+  buildWearableRedirectUri,
+  disconnectWearable,
+  exchangeWearableCode,
+  fetchWearableStatuses,
+  getWearableAuthorizeUrl,
+  isWearableOAuthState,
+  loadWearableStatuses,
+  parseWearableOAuthProvider,
+  saveNativeRecoverySnapshot,
+  saveWearableStatuses,
+  syncWearableRecovery,
+} from './lib/wearablesClient';
+import {
+  exportCompletedWorkoutToNativeHealth,
+  fetchNativeRecoverySnapshot,
+  getNativeHealthPlatformInfo,
+  pushPlannedRunToAppleWatch,
+  requestNativeHealthPermissions,
+} from './lib/nativeHealthBridge';
+import type { AllWearableStatuses, CloudWearableProvider } from './types/wearables';
+import {
   buildGarminRedirectUri,
   DEFAULT_GARMIN_STATUS,
   disconnectGarmin,
@@ -295,6 +316,9 @@ export function App() {
   );
   const [garminStatus, setGarminStatus] = useState<GarminStatus>(() =>
     loadGarminStatus()
+  );
+  const [wearableStatuses, setWearableStatuses] = useState<AllWearableStatuses>(() =>
+    loadWearableStatuses()
   );
   const [tempoHqStatus, setTempoHqStatus] = useState<TempoHqLinkStatus>(
     DEFAULT_TEMPOHQ_STATUS
@@ -667,6 +691,17 @@ export function App() {
     }
   }, []);
 
+  const refreshWearablesData = useCallback(async (uid: string | null) => {
+    if (!uid || (typeof navigator !== 'undefined' && !navigator.onLine)) return;
+    try {
+      const st = await fetchWearableStatuses();
+      setWearableStatuses(st);
+      saveWearableStatuses(st);
+    } catch {
+      // Non-fatal: wearables-bridge may not be configured yet
+    }
+  }, []);
+
   const refreshStravaData = useCallback(async (uid: string | null, includeRuns: boolean) => {
     if (!uid || (typeof navigator !== 'undefined' && !navigator.onLine)) return;
     try {
@@ -794,6 +829,7 @@ export function App() {
           setPlannedWorkouts(merged.plannedWorkouts);
           refreshStravaData(uid, effectiveSettings.runnerFeaturesEnabled);
           void loadAthleteCoachLinks(uid);
+          void refreshWearablesData(uid);
           if (effectiveSettings.runnerFeaturesEnabled) {
             void refreshIntervalsData(uid);
             void refreshGarminData(uid);
@@ -810,7 +846,13 @@ export function App() {
         setSyncStatus('error');
       }
     },
-    [refreshStravaData, loadAthleteCoachLinks, refreshIntervalsData, refreshGarminData]
+    [
+      refreshStravaData,
+      loadAthleteCoachLinks,
+      refreshIntervalsData,
+      refreshGarminData,
+      refreshWearablesData,
+    ]
   );
 
   // Supabase Auth listener
@@ -938,7 +980,8 @@ export function App() {
 
     const isStrava = state === 'foundry_strava';
     const isGarmin = isGarminOAuthState(state);
-    if (!isStrava && !isGarmin) return;
+    const isWearable = isWearableOAuthState(state);
+    if (!isStrava && !isGarmin && !isWearable) return;
 
     if (cleanBrowserHistory) {
       window.history.replaceState({}, '', window.location.pathname);
@@ -948,12 +991,32 @@ export function App() {
 
     if (oauthErr) {
       setStravaMessage(
-        `${isGarmin ? 'Garmin Connect' : 'Strava'} authorization canceled (${oauthErr}).`
+        `${
+          isGarmin ? 'Garmin Connect' : isWearable ? 'Wearable' : 'Strava'
+        } authorization canceled (${oauthErr}).`
       );
       return;
     }
 
     if (!code) return;
+
+    if (isWearable && state) {
+      const wProvider = parseWearableOAuthProvider(state);
+      if (wProvider) {
+        exchangeWearableCode(wProvider, code, state)
+          .then((st) => {
+            setWearableStatuses(st);
+            saveWearableStatuses(st);
+            setStravaMessage(`Connected ${wProvider.toUpperCase()} watch/recovery sync!`);
+          })
+          .catch((err) => {
+            setStravaMessage(
+              err instanceof Error ? err.message : 'Wearable connection failed'
+            );
+          });
+      }
+      return;
+    }
 
     if (isGarmin && state) {
       exchangeGarminCode(code, state)
@@ -1289,6 +1352,70 @@ export function App() {
         updatedAt: new Date().toISOString(),
       };
       handleSavePlannedWorkout(updated);
+    }
+  };
+
+  const handleConnectWearable = async (provider: CloudWearableProvider) => {
+    if (demoModeRef.current) {
+      setStravaMessage('Interactive Demo Mode — external wearable auth is disabled.');
+      return;
+    }
+    const redirectUri = buildWearableRedirectUri(
+      isNativePlatform(),
+      window.location.origin,
+      window.location.pathname
+    );
+    const url = await getWearableAuthorizeUrl(provider, redirectUri);
+    await openExternalAuthUrl(url);
+  };
+
+  const handleSyncWearable = async (provider: CloudWearableProvider) => {
+    const st = await syncWearableRecovery(provider);
+    setWearableStatuses(st);
+    saveWearableStatuses(st);
+  };
+
+  const handleDisconnectWearable = async (provider: CloudWearableProvider) => {
+    const st = await disconnectWearable(provider);
+    setWearableStatuses(st);
+    saveWearableStatuses(st);
+    setStravaMessage(`Disconnected ${provider.toUpperCase()}.`);
+  };
+
+  const handleToggleNativeHealthSync = async (enable: boolean) => {
+    if (!enable) {
+      handleUpdateSettings({ nativeHealthSyncEnabled: false });
+      return;
+    }
+    const res = await requestNativeHealthPermissions();
+    if (!res.granted) {
+      throw new Error(res.error || 'Health permissions were not granted.');
+    }
+    handleUpdateSettings({ nativeHealthSyncEnabled: true });
+    await handleSyncNativeRecovery();
+  };
+
+  const handleSyncNativeRecovery = async () => {
+    const snap = await fetchNativeRecoverySnapshot();
+    if (!snap) return;
+    if (userId) {
+      const next = await saveNativeRecoverySnapshot(
+        snap.provider === 'apple_health' ? 'apple_health' : 'health_connect',
+        snap
+      );
+      setWearableStatuses(next);
+      saveWearableStatuses(next);
+    } else {
+      const updated: AllWearableStatuses = { ...wearableStatuses, latestRecovery: snap };
+      setWearableStatuses(updated);
+      saveWearableStatuses(updated);
+    }
+  };
+
+  const handlePushRunToAppleWatch = async (workout: PlannedWorkout) => {
+    const res = await pushPlannedRunToAppleWatch(workout, settings.runningPaceProfile ?? null);
+    if (!res.scheduled) {
+      throw new Error(res.error || 'Unable to push workout to Apple Watch.');
     }
   };
 
@@ -1671,6 +1798,9 @@ export function App() {
     }
 
     saveWorkouts(nextWorkouts);
+    if (settings.nativeHealthSyncEnabled && isNativePlatform()) {
+      void exportCompletedWorkoutToNativeHealth(finalWorkout);
+    }
     const q = enqueueSyncOp({ type: 'upsert_workout', payload: finalWorkout });
     setPendingSyncCount(q.length);
     if (userId) {
@@ -2334,6 +2464,7 @@ export function App() {
               stravaRuns={effectiveStravaRuns}
               customMuscles={customMuscles}
               hasActiveDraft={Boolean(activeDraft)}
+              wearableRecovery={wearableStatuses.latestRecovery}
               isSignedIn={Boolean(userId)}
               canUseCloudSync={entitlementAccess.canUseCloudSync}
               billingEnforced={entitlementAccess.billingEnforced}
@@ -2381,6 +2512,8 @@ export function App() {
                 activeCoaches={coachingFeatureAvailable ? athleteCoachLinks : []}
                 intervalsConnected={intervalsStatus.connected}
                 garminConnected={garminStatus.connected}
+                appleWatchSupported={getNativeHealthPlatformInfo().appleWatchSupported}
+                onPushRunToAppleWatch={handlePushRunToAppleWatch}
                 tempoHqConnected={tempoHqStatus.connected}
                 onSyncTempoHq={handleSyncTempoHq}
                 onSavePlannedWorkout={handleSavePlannedWorkout}
@@ -2469,6 +2602,12 @@ export function App() {
                 stravaRuns={effectiveStravaRuns}
                 intervalsStatus={intervalsStatus}
                 garminStatus={garminStatus}
+                wearableStatuses={wearableStatuses}
+                onConnectWearable={handleConnectWearable}
+                onSyncWearable={handleSyncWearable}
+                onDisconnectWearable={handleDisconnectWearable}
+                onToggleNativeHealthSync={handleToggleNativeHealthSync}
+                onSyncNativeRecovery={handleSyncNativeRecovery}
                 tempoHqStatus={tempoHqStatus}
                 athleteCoachLinks={athleteCoachLinks}
                 passwordRecoveryMode={passwordRecoveryMode}

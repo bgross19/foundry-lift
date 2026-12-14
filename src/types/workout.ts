@@ -195,6 +195,7 @@ export interface UserSettings {
   trainingModifier: TrainingModifier;
   stravaAutoPost: boolean;
   stravaRichSummary?: boolean;
+  nativeHealthSyncEnabled?: boolean;
   units: Units;
   theme: ThemeMode;
   autoWarmups: boolean;

@@ -166,6 +166,31 @@ Deno.serve(async (req: Request) => {
         run: () => adminClient.from("intervals_connections").delete().eq("user_id", user.id),
       },
       {
+        table: "wearable_recovery_snapshots",
+        run: () =>
+          adminClient.from("wearable_recovery_snapshots").delete().eq("user_id", user.id),
+      },
+      {
+        table: "wearable_oauth_states",
+        run: () => adminClient.from("wearable_oauth_states").delete().eq("user_id", user.id),
+      },
+      {
+        table: "wearable_connections",
+        run: () => adminClient.from("wearable_connections").delete().eq("user_id", user.id),
+      },
+      {
+        table: "user_api_keys",
+        run: () => adminClient.from("user_api_keys").delete().eq("user_id", user.id),
+      },
+      {
+        table: "user_cloud_snapshots",
+        run: () => adminClient.from("user_cloud_snapshots").delete().eq("user_id", user.id),
+      },
+      {
+        table: "user_email_preferences",
+        run: () => adminClient.from("user_email_preferences").delete().eq("user_id", user.id),
+      },
+      {
         table: "garmin_activities",
         run: () => adminClient.from("garmin_activities").delete().eq("user_id", user.id),
       },

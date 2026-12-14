@@ -105,6 +105,17 @@ import {
   type FoundryApiKeyRecord,
 } from '../lib/apiKeysClient';
 import { isCoachingFeaturesAvailable, isPtWorkspaceAvailable } from '../lib/featureFlags';
+import { getNativeHealthPlatformInfo } from '../lib/nativeHealthBridge';
+import {
+  formatRecoverySummaryBadge,
+  WEARABLE_PROVIDER_META,
+} from '../lib/wearablesClient';
+import {
+  CLOUD_WEARABLE_PROVIDERS,
+  DEFAULT_ALL_WEARABLE_STATUSES,
+  type AllWearableStatuses,
+  type CloudWearableProvider,
+} from '../types/wearables';
 import { downloadFile, workoutsToCsv } from '../lib/format';
 import { signInWithGoogle } from '../lib/googleAuth';
 import {
@@ -174,6 +185,7 @@ interface Props {
   stravaRuns?: StravaRunSummary[];
   intervalsStatus: IntervalsStatus;
   garminStatus: GarminStatus;
+  wearableStatuses?: AllWearableStatuses;
   tempoHqStatus?: TempoHqLinkStatus;
   athleteCoachLinks: CoachAthleteLink[];
   passwordRecoveryMode: boolean;
@@ -200,6 +212,11 @@ interface Props {
   onDisconnectIntervals: () => Promise<void>;
   onConnectGarmin: () => Promise<void>;
   onDisconnectGarmin: () => Promise<void>;
+  onConnectWearable?: (provider: CloudWearableProvider) => Promise<void>;
+  onSyncWearable?: (provider: CloudWearableProvider) => Promise<void>;
+  onDisconnectWearable?: (provider: CloudWearableProvider) => Promise<void>;
+  onToggleNativeHealthSync?: (enable: boolean) => Promise<void>;
+  onSyncNativeRecovery?: () => Promise<void>;
   onSyncTempoHq?: () => Promise<void>;
   onDisconnectTempoHq?: (removeFuturePlanned: boolean) => Promise<void>;
   onToggleLockScreenNotifications: () => Promise<void>;
@@ -226,6 +243,7 @@ export type DesktopSettingsSectionId =
   | 'protocol'
   | 'custom_exercises'
   | 'runner'
+  | 'wearables'
   | 'strava'
   | 'developer_api'
   | 'coach'
@@ -330,6 +348,7 @@ export function SettingsView({
   stravaRuns = [],
   intervalsStatus,
   garminStatus,
+  wearableStatuses = DEFAULT_ALL_WEARABLE_STATUSES,
   tempoHqStatus,
   athleteCoachLinks,
   passwordRecoveryMode,
@@ -356,6 +375,11 @@ export function SettingsView({
   onDisconnectIntervals,
   onConnectGarmin,
   onDisconnectGarmin,
+  onConnectWearable,
+  onSyncWearable,
+  onDisconnectWearable,
+  onToggleNativeHealthSync,
+  onSyncNativeRecovery,
   onSyncTempoHq,
   onDisconnectTempoHq,
   onToggleLockScreenNotifications,
@@ -384,6 +408,7 @@ export function SettingsView({
     protocol: true,
     custom_exercises: true,
     runner: true,
+    wearables: true,
     strava: true,
     developer_api: true,
     coach: true,
@@ -420,6 +445,12 @@ export function SettingsView({
   const [intervalsFeedback, setIntervalsFeedback] = useState<string | null>(null);
   const [garminBusy, setGarminBusy] = useState(false);
   const [garminFeedback, setGarminFeedback] = useState<string | null>(null);
+  const [wearableBusyId, setWearableBusyId] = useState<string | null>(null);
+  const [wearableFeedback, setWearableFeedback] = useState<{
+    provider: string;
+    text: string;
+  } | null>(null);
+  const nativeHealthInfo = getNativeHealthPlatformInfo();
   const [tempoHqBusy, setTempoHqBusy] = useState(false);
   const [tempoHqFeedback, setTempoHqFeedback] = useState<string | null>(null);
   const [showDigestPreview, setShowDigestPreview] = useState(false);
@@ -885,6 +916,11 @@ export function SettingsView({
           id: 'runner',
           label: 'Runner & Watch Sync',
           icon: <Watch className="h-4 w-4 shrink-0" />,
+        },
+        {
+          id: 'wearables',
+          label: 'Watches & Wearables',
+          icon: <HeartPulse className="h-4 w-4 shrink-0" />,
         },
         {
           id: 'strava',
@@ -3022,6 +3058,269 @@ export function SettingsView({
                 {tempoHqFeedback && (
                   <p className="text-[11px] text-[var(--accent)]">{tempoHqFeedback}</p>
                 )}
+              </div>
+            )}
+          </SettingsCard>
+
+          <SettingsCard
+            wrapperClassName={getCardWrapperClass(showIntegrations, 'wearables')}
+            title="Watches & Recovery Wearables"
+            subtitle={
+              wearableStatuses.latestRecovery
+                ? formatRecoverySummaryBadge(wearableStatuses.latestRecovery)
+                : 'Apple Watch, Health Connect, Polar, Oura, WHOOP & COROS'
+            }
+            icon={<HeartPulse className="h-4 w-4 text-[var(--emerald)]" />}
+            badge={
+              <span
+                className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${
+                  CLOUD_WEARABLE_PROVIDERS.some(
+                    (p) => wearableStatuses.statuses[p].connected
+                  ) || settings.nativeHealthSyncEnabled
+                    ? 'bg-[var(--emerald-soft)] text-[var(--emerald)]'
+                    : 'bg-[var(--bg-surface)] text-[var(--text-secondary)]'
+                }`}
+              >
+                {CLOUD_WEARABLE_PROVIDERS.some((p) => wearableStatuses.statuses[p].connected) ||
+                settings.nativeHealthSyncEnabled
+                  ? 'Active'
+                  : 'Optional'}
+              </span>
+            }
+            isOpen={isSectionOpen('wearables')}
+            onToggle={() => toggleSection('wearables')}
+          >
+            {/* On-Device Apple Health / Watch & Android Health Connect */}
+            <div className="rounded-xl bg-[var(--bg-surface)] p-3 space-y-2 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 font-bold">
+                  <Watch className="h-3.5 w-3.5 text-[var(--accent)]" />
+                  <span>{nativeHealthInfo.label}</span>
+                </div>
+                <span
+                  className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${
+                    settings.nativeHealthSyncEnabled
+                      ? 'bg-[var(--emerald-soft)] text-[var(--emerald)]'
+                      : 'bg-[var(--bg-card)] text-[var(--text-secondary)]'
+                  }`}
+                >
+                  {nativeHealthInfo.isNative
+                    ? settings.nativeHealthSyncEnabled
+                      ? 'Enabled'
+                      : 'Ready'
+                    : 'Mobile App Only'}
+                </span>
+              </div>
+              <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
+                Logs completed lifts &amp; mobility sessions to close Exercise rings, pulls HRV &amp;
+                sleep recovery, and sends structured runs to Apple Watch (WorkoutKit).
+              </p>
+              {nativeHealthInfo.isNative && onToggleNativeHealthSync ? (
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    disabled={wearableBusyId === 'native'}
+                    onClick={async () => {
+                      setWearableBusyId('native');
+                      setWearableFeedback(null);
+                      try {
+                        await onToggleNativeHealthSync(!settings.nativeHealthSyncEnabled);
+                        setWearableFeedback({
+                          provider: 'native',
+                          text: !settings.nativeHealthSyncEnabled
+                            ? 'Native health sync enabled.'
+                            : 'Native health sync disabled.',
+                        });
+                      } catch (err) {
+                        setWearableFeedback({
+                          provider: 'native',
+                          text: err instanceof Error ? err.message : 'Unable to update permissions.',
+                        });
+                      } finally {
+                        setWearableBusyId(null);
+                      }
+                    }}
+                    className={`h-8 px-3 rounded-lg text-[11px] font-bold ${
+                      settings.nativeHealthSyncEnabled
+                        ? 'bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[var(--text-secondary)]'
+                        : 'bg-[var(--accent)] text-white'
+                    }`}
+                  >
+                    {settings.nativeHealthSyncEnabled ? 'Disable Health Sync' : 'Connect Health'}
+                  </button>
+                  {settings.nativeHealthSyncEnabled && onSyncNativeRecovery && (
+                    <button
+                      type="button"
+                      disabled={wearableBusyId === 'native-sync'}
+                      onClick={async () => {
+                        setWearableBusyId('native-sync');
+                        setWearableFeedback(null);
+                        try {
+                          await onSyncNativeRecovery();
+                          setWearableFeedback({
+                            provider: 'native',
+                            text: 'Refreshed HRV & sleep recovery from device health.',
+                          });
+                        } catch (err) {
+                          setWearableFeedback({
+                            provider: 'native',
+                            text: err instanceof Error ? err.message : 'Sync failed.',
+                          });
+                        } finally {
+                          setWearableBusyId(null);
+                        }
+                      }}
+                      className="h-8 px-3 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[11px] font-semibold"
+                    >
+                      Refresh Recovery
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <p className="text-[11px] text-[var(--text-secondary)]">
+                  Apple Watch &amp; Wear OS Health Connect unlock automatically when opened inside
+                  the Foundry iOS or Android app.
+                </p>
+              )}
+              {wearableFeedback?.provider === 'native' && (
+                <p className="text-[11px] text-[var(--accent)]">{wearableFeedback.text}</p>
+              )}
+            </div>
+
+            {/* Cloud Watch & Recovery Wearables */}
+            {!userEmail ? (
+              <p className="text-xs text-[var(--text-secondary)] pt-1">
+                Sign in to Cloud Sync below to link Polar, Oura, WHOOP, or COROS.
+              </p>
+            ) : (
+              <div className="space-y-2.5 pt-1">
+                {CLOUD_WEARABLE_PROVIDERS.map((provider) => {
+                  const status = wearableStatuses.statuses[provider];
+                  const meta = WEARABLE_PROVIDER_META[provider];
+                  const busy = wearableBusyId === provider;
+                  return (
+                    <div
+                      key={provider}
+                      className="pt-2.5 border-t border-[var(--border-subtle)] space-y-2 text-xs"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="font-bold">{meta.name}</div>
+                        <span
+                          className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${
+                            status.connected
+                              ? 'bg-[var(--emerald-soft)] text-[var(--emerald)]'
+                              : status.configured
+                              ? 'bg-[var(--blue-soft)] text-[var(--blue)]'
+                              : 'bg-[var(--bg-surface)] text-[var(--text-secondary)]'
+                          }`}
+                        >
+                          {status.connected
+                            ? 'Connected'
+                            : status.configured
+                            ? 'Ready'
+                            : provider === 'coros'
+                            ? 'Awaiting API Approval'
+                            : 'Setup Needed'}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-[var(--text-muted)]">{meta.subtitle}</p>
+                      {status.connected ? (
+                        <div className="flex items-center justify-between gap-2 rounded-xl bg-[var(--bg-surface)] p-2.5">
+                          <div className="text-[11px] text-[var(--text-secondary)] truncate">
+                            {status.lastSyncedAt
+                              ? `Synced ${new Date(status.lastSyncedAt).toLocaleString()}`
+                              : 'Linked — tap Sync Now to pull latest readiness'}
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {onSyncWearable && (
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={async () => {
+                                  setWearableBusyId(provider);
+                                  setWearableFeedback(null);
+                                  try {
+                                    await onSyncWearable(provider);
+                                    setWearableFeedback({
+                                      provider,
+                                      text: `Synced latest ${meta.name} recovery data.`,
+                                    });
+                                  } catch (err) {
+                                    setWearableFeedback({
+                                      provider,
+                                      text: err instanceof Error ? err.message : 'Sync failed',
+                                    });
+                                  } finally {
+                                    setWearableBusyId(null);
+                                  }
+                                }}
+                                className="h-7 px-2.5 rounded-lg bg-[var(--blue)] text-white text-[11px] font-bold disabled:opacity-45"
+                              >
+                                Sync Now
+                              </button>
+                            )}
+                            {onDisconnectWearable && (
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={async () => {
+                                  setWearableBusyId(provider);
+                                  setWearableFeedback(null);
+                                  try {
+                                    await onDisconnectWearable(provider);
+                                    setWearableFeedback({
+                                      provider,
+                                      text: `Disconnected ${meta.name}.`,
+                                    });
+                                  } catch (err) {
+                                    setWearableFeedback({
+                                      provider,
+                                      text: err instanceof Error ? err.message : 'Disconnect failed',
+                                    });
+                                  } finally {
+                                    setWearableBusyId(null);
+                                  }
+                                }}
+                                className="h-7 px-2.5 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[11px] text-[var(--text-secondary)]"
+                              >
+                                Disconnect
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      ) : status.configured && onConnectWearable ? (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={async () => {
+                            setWearableBusyId(provider);
+                            setWearableFeedback(null);
+                            try {
+                              await onConnectWearable(provider);
+                            } catch (err) {
+                              setWearableFeedback({
+                                provider,
+                                text:
+                                  err instanceof Error
+                                    ? err.message
+                                    : `Could not launch ${meta.name} sign-in`,
+                              });
+                              setWearableBusyId(null);
+                            }
+                          }}
+                          className="w-full h-8 rounded-xl bg-[var(--blue)] text-white font-bold text-[11px] disabled:opacity-45"
+                        >
+                          {busy ? 'Connecting...' : `Connect ${meta.name}`}
+                        </button>
+                      ) : (
+                        <p className="text-[11px] text-[var(--text-muted)]">{meta.setupHint}</p>
+                      )}
+                      {wearableFeedback?.provider === provider && (
+                        <p className="text-[11px] text-[var(--accent)]">{wearableFeedback.text}</p>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             )}
           </SettingsCard>
