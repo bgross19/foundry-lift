@@ -127,9 +127,7 @@ describe('exercise pose illustrations', () => {
     }
   });
 
-  it('resolves looping motion URLs for the 14 PT, 10 mobility, 25 Strength Batch 1, and 37 Strength Batch 2 exercises while leaving non-animated lifts static', () => {
-    // Non-animated strength exercises remain null by default to avoid 404 requests
-    expect(getExerciseMotionMedia('bb_curl', true)).toBeNull();
+  it('resolves looping motion URLs across the full 123-exercise catalog (14 PT, 10 mobility, and all 99 Strength Batch 1–3 exercises)', () => {
     expect(getExerciseMotionMedia('pt_clamshell', false)).toBeNull();
     expect(
       getExerciseMotionMedia('unknown_exercise', true, { forceAnimated: true })
@@ -222,7 +220,45 @@ describe('exercise pose illustrations', () => {
       'landmine_tbar_row',
       'inverted_row',
       'band_face_pull',
+      'band_pull_apart',
+      'lat_pulldown',
+      'seated_cable_row',
+      'machine_row',
+      'cable_face_pull',
+      'bb_curl',
+      'db_incline_curl',
+      'db_hammer_curl',
+      'db_alternating_curl',
+      'cable_curl',
+      'preacher_curl_machine',
+      'hanging_leg_raise',
+      'ab_wheel_rollout',
+      'band_pallof_press',
+      'cable_pallof_press',
+      'suitcase_carry',
+      'weighted_plank',
+      'dead_bug',
+      'neck_flexion_plate',
+      'bw_tempo_squat',
+      'bw_reverse_lunge',
+      'bw_split_squat',
+      'single_leg_glute_bridge',
+      'bw_single_leg_rdl',
+      'bw_single_leg_calf_raise',
+      'pike_pushup',
+      'decline_pushup',
+      'archer_pushup',
+      'diamond_pushup',
+      'bw_tricep_floor_ext',
+      'prone_superman_pulldown',
+      'towel_door_row',
+      'reverse_snow_angels',
+      'prone_y_t_w_raises',
+      'isometric_towel_curl',
+      'hollow_body_hold',
+      'side_plank',
     ];
+    expect(optedInIds.length).toBe(ALL_EXERCISE_POSE_MEDIA.length);
     for (const id of optedInIds) {
       const motion = getExerciseMotionMedia(id, true);
       expect(motion).not.toBeNull();

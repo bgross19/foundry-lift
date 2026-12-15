@@ -13,6 +13,7 @@
  *   node scripts/generate-exercise-loops.mjs --mobility --dry-run
  *   node scripts/generate-exercise-loops.mjs --strength-1 --dry-run
  *   node scripts/generate-exercise-loops.mjs --strength-2 --dry-run
+ *   node scripts/generate-exercise-loops.mjs --strength-3 --dry-run
  *   GEMINI_API_KEY=... node scripts/generate-exercise-loops.mjs --ids pt_clamshell --skip-upload
  *   GEMINI_API_KEY=... node scripts/generate-exercise-loops.mjs --pilot
  */
@@ -68,6 +69,8 @@ function parseArgs(argv) {
       opts.mode = 'strength-1';
     } else if (arg === '--strength-2') {
       opts.mode = 'strength-2';
+    } else if (arg === '--strength-3') {
+      opts.mode = 'strength-3';
     } else if (arg === '--all') {
       opts.mode = 'all';
     } else if (arg === '--ids' && argv[i + 1]) {
@@ -188,6 +191,46 @@ const STRENGTH_BATCH_2_IDS = [
   'landmine_tbar_row',
   'inverted_row',
   'band_face_pull',
+];
+
+const STRENGTH_BATCH_3_IDS = [
+  'band_pull_apart',
+  'lat_pulldown',
+  'seated_cable_row',
+  'machine_row',
+  'cable_face_pull',
+  'bb_curl',
+  'db_incline_curl',
+  'db_hammer_curl',
+  'db_alternating_curl',
+  'cable_curl',
+  'preacher_curl_machine',
+  'hanging_leg_raise',
+  'ab_wheel_rollout',
+  'band_pallof_press',
+  'cable_pallof_press',
+  'suitcase_carry',
+  'weighted_plank',
+  'dead_bug',
+  'neck_flexion_plate',
+  'bw_tempo_squat',
+  'bw_reverse_lunge',
+  'bw_split_squat',
+  'single_leg_glute_bridge',
+  'bw_single_leg_rdl',
+  'bw_single_leg_calf_raise',
+  'pike_pushup',
+  'decline_pushup',
+  'archer_pushup',
+  'diamond_pushup',
+  'bw_tricep_floor_ext',
+  'prone_superman_pulldown',
+  'towel_door_row',
+  'reverse_snow_angels',
+  'prone_y_t_w_raises',
+  'isometric_towel_curl',
+  'hollow_body_hold',
+  'side_plank',
 ];
 
 const MOTION_CUES_BY_ID = {
@@ -363,6 +406,80 @@ const MOTION_CUES_BY_ID = {
     'Suspended face-up beneath the racked barbell with heels anchored on the floor to the RIGHT and chest pulled tight up against the bar at the top of the inverted row, keep the body in a completely rigid straight plank and heels planted while slowly straightening both arms to lower the chest smoothly straight DOWN away from the bar, then pull smoothly straight back UP to the bar.',
   band_face_pull:
     'Standing in a staggered stance facing LEFT toward the rack anchor on the LEFT at peak contraction with elbows high and hands pulled back beside the ears holding the resistance band, keep feet and torso completely motionless while smoothly extending both arms forward to the LEFT toward the anchor post (band staying taut), then pull smoothly back to the RIGHT toward the forehead and ears with high elbows.',
+  band_pull_apart:
+    'Standing tall facing forward with arms straight at chest height holding the taut red resistance band out wide across the chest, smoothly bring both straight arms forward together in front of the chest while keeping band slack-free, then smoothly pull the band wide apart back out to the sides squeezing the upper back matching the starting pose.',
+  lat_pulldown:
+    'Seated in the lat pulldown machine facing LEFT at the top overhead reach holding the wide bar with arms nearly straight, keep thighs locked under the roller and torso tall while pulling the bar smoothly straight DOWN to upper-chest height driving elbows down, pause briefly, then control smoothly straight back UP to the overhead start.',
+  seated_cable_row:
+    'Seated upright on the low-row bench facing LEFT toward the cable tower on the LEFT with feet braced flat on the footplate and handle pulled to the torso, keep knees softly bent and torso steady while smoothly straightening both arms forward to the LEFT toward the pulley, then row the handle smoothly back RIGHT to the midsection.',
+  machine_row:
+    'Seated upright in the chest-supported row machine facing RIGHT with chest pressed against the pad and handles pulled back beside the ribs, keep torso planted against the chest pad while smoothly extending both arms forward to the RIGHT until arms nearly straighten, then row both handles smoothly back LEFT squeezing the shoulder blades.',
+  cable_face_pull:
+    'Standing in an athletic split stance facing LEFT toward the cable tower on the LEFT at peak contraction with elbows high and rope hands pulled beside the ears, keep feet and torso motionless while smoothly extending both arms forward to the LEFT toward the pulley, then pull smoothly back to the RIGHT toward the forehead and ears with high elbows.',
+  bb_curl:
+    'Standing tall facing 3/4 RIGHT at the top contracted barbell curl with elbows pinned firmly at the ribs, keep torso and upper arms completely motionless while slowly lowering the barbell DOWN until both arms hang straight at thigh height, then curl smoothly straight back UP to upper-chest height without hip swing.',
+  db_incline_curl:
+    'Seated reclined on the 45-degree incline bench facing 3/4 RIGHT with right arm hanging straight down to the mat and left arm curled up with dumbbell near the shoulder, keep torso and upper arms pinned still while slowly lowering the curled left arm DOWN to full extension as the right arm curls smoothly UP, then smoothly swap back to return cleanly to the starting alternating pose.',
+  db_hammer_curl:
+    'Standing tall facing 3/4 RIGHT with right arm hanging straight down and left arm curled up with neutral-grip dumbbell near the shoulder, keep torso motionless and elbows pinned at the sides while slowly lowering the left dumbbell straight DOWN as the right dumbbell curls smoothly UP, then reverse cleanly back to the starting position.',
+  db_alternating_curl:
+    'Standing tall facing forward with right arm hanging straight down and left arm curled up holding the dumbbell, keep shoulders level and torso rock-steady while slowly lowering the left dumbbell DOWN to thigh height as the right dumbbell curls smoothly UP, then cleanly return to the starting pose.',
+  cable_curl:
+    'Standing tall facing LEFT toward the low-pulley cable tower on the LEFT at the top contracted curl holding the straight bar with elbows pinned at the ribs, keep feet and torso motionless while smoothly lowering the bar DOWN along the cable arc until arms straighten beside the thighs, then curl smoothly back UP to the starting pose.',
+  preacher_curl_machine:
+    'Seated upright in the preacher curl machine facing LEFT with upper arms planted flat on the angled pad at the top contracted curl, keep upper arms glued to the pad while smoothly lowering both forearms DOWN and LEFT until elbows nearly straighten without snapping, then curl smoothly back UP and RIGHT to full bicep contraction.',
+  hanging_leg_raise:
+    'Hanging from the overhead pull-up bar with straight arms and knees bent halfway up facing RIGHT, keep hands anchored firmly on the bar and shoulders steady while smoothly lowering both legs DOWN into a calm straight vertical hang without swinging, then curl the knees and pelvis smoothly UP and forward back to the starting tucked raise.',
+  ab_wheel_rollout:
+    'Kneeling on the mat facing RIGHT with knees anchored on the LEFT and hands gripping the ab wheel angled slightly forward, keep ribs tucked, glutes tight, and low back completely flat while slowly rolling the wheel smoothly forward to the RIGHT until the torso lowers cleanly under control, then pull through the abs back to the LEFT returning smoothly to the starting pose.',
+  band_pallof_press:
+    'Standing tall facing straight forward with knees soft, resistance band anchored straight to the LEFT, and both hands holding the band handle close at the sternum, keep torso and hips completely square facing forward (zero rotation) while pressing both hands smoothly straight FORWARD away from the chest, hold briefly resisting the band pull, then pull cleanly back to the chest.',
+  cable_pallof_press:
+    'In an athletic quarter-squat stance facing straight forward with cable pulley anchored to the LEFT and both hands holding the handle centered at the chest, keep torso and hips completely square without twisting toward the pulley while pressing both hands smoothly straight FORWARD away from the sternum, pause under tension, then draw cleanly back to the chest.',
+  suitcase_carry:
+    'Standing tall facing RIGHT mid-stride holding one dumbbell firmly at the side without leaning left or right, maintain completely level shoulders and tall upright posture while taking crisp, controlled treadmill-style walking steps in place facing RIGHT with natural free-arm swing, returning smoothly to the starting stride pose.',
+  weighted_plank:
+    'Facing LEFT in a rigid straight forearm plank on the mat with the weight plate balanced flat across the upper back and elbows stacked under shoulders, maintain a rock-steady isometric hold with subtle slow breathing and braced glutes—zero hip sag and zero shifting of the plate.',
+  dead_bug:
+    'Lying supine on the mat with head on the LEFT, low back pressed completely flat to the floor, right arm vertical, left knee bent 90 degrees, and left arm overhead + right leg extended straight to the RIGHT, smoothly sweep the extended left arm and right leg back to center while lowering the right arm back to the LEFT and extending the left leg straight to the RIGHT, then smoothly reverse back to the exact starting opposite-reach pose.',
+  neck_flexion_plate:
+    'Lying supine on the flat bench facing skyward with head extending gently off the RIGHT bench edge and hands steadying a small plate across the forehead, keep shoulders and chest planted flat on the bench while smoothly tucking the chin UP and LEFT toward the chest under slow control, pause briefly, then lower smoothly back toward neutral alignment without jerking.',
+  bw_tempo_squat:
+    'At the parallel bottom of the bodyweight squat facing RIGHT with both straight arms extended forward horizontally, drive smoothly straight UP through mid-foot until legs and hips extend to tall standing, pause briefly, then squat slowly over 2 seconds straight back DOWN to the starting parallel depth.',
+  bw_reverse_lunge:
+    'In the bottom 90/90 reverse lunge facing RIGHT with hands clasped at chest height and right front shin vertical, drive smoothly straight UP through the planted right foot while stepping the rear left foot forward beside it to stand tall, pause briefly, then step the left foot smoothly back to the LEFT lowering cleanly into the starting 90/90 lunge.',
+  bw_split_squat:
+    'Facing RIGHT in the bottom split squat stance with hands on hips and both feet staying anchored in place, drive smoothly straight UP until both legs extend tall without shifting feet, pause briefly, then lower smoothly straight back DOWN toward the mat to the starting split squat depth.',
+  single_leg_glute_bridge:
+    'Lying supine on the mat with head on the LEFT, stance foot planted flat on the RIGHT, and opposite leg extended straight out to the RIGHT at the top glute-bridge lockout, keep shoulders flat and straight leg aligned with the thighs while lowering hips straight DOWN to lightly tap the mat, then driving straight UP through the planted heel to full glute lockout.',
+  bw_single_leg_rdl:
+    'Facing LEFT on the mat in the horizontal single-leg RDL T-position with right leg extended straight back to the RIGHT and arms reaching straight down below the shoulders, keep spine flat while hinging smoothly UP to tall standing bringing the rear leg beside the stance foot, pause briefly, then hinge cleanly forward to the LEFT back into the starting T-pose.',
+  bw_single_leg_calf_raise:
+    'Standing upright facing RIGHT on the step block with fingertips resting lightly on the wall on the RIGHT and rear foot tucked behind, keep standing knee straight while lowering the heel smoothly DOWN into a calf stretch below step height, then pressing smoothly straight UP high onto the ball of the foot, returning cleanly to the starting height.',
+  pike_pushup:
+    'In a high pike-pushup A-frame on the mat facing RIGHT with hips lifted high and heels slightly off the mat, keep hips elevated and elbows angled slightly back while bending the elbows to lower the crown of the head smoothly forward and DOWN toward the mat ahead of the hands, then press straight back UP to starting straight arms.',
+  decline_pushup:
+    'In a rigid top push-up plank facing LEFT with both feet elevated steadily on the box block on the RIGHT and hands planted flat, keep torso completely straight and ribs tucked while bending elbows to lower the chest smoothly straight DOWN toward the floor, then press smoothly straight back UP to full arm lockout.',
+  archer_pushup:
+    'In a wide-stance archer push-up facing RIGHT with the left assist arm extended long to the RIGHT and right working arm supporting near the torso, keep body rigid from head to heels while lowering the chest smoothly DOWN toward the bent working hand as the assist arm stays straight out, then press smoothly back UP to the starting archer pose.',
+  diamond_pushup:
+    'In a rigid top diamond push-up plank facing RIGHT with hands placed close together beneath the chest, keep elbows tucked close to the ribs and body completely straight while lowering the sternum smoothly straight DOWN toward the thumbs, then press smoothly straight back UP to full tricep lockout.',
+  bw_tricep_floor_ext:
+    'In a forearm-down bodyweight triceps extension plank on the mat facing LEFT with body completely rigid and feet anchored on the RIGHT, press firmly through the palms keeping elbows parallel to extend both forearms smoothly UP off the mat into straight-arm lockout, pause briefly, then lower both elbows smoothly back DOWN to lightly touch the mat.',
+  prone_superman_pulldown:
+    'Lying face-down on the mat facing RIGHT with chest lifted gently and elbows driven back beside the ribs, keep forehead calm and legs anchored smoothly on the mat while reaching both arms straight forward to the RIGHT into a long overhead Y reach, then sweeping elbows crisply back LEFT toward the ribs squeezing the lats.',
+  towel_door_row:
+    'Standing leaned back in an athletic stance facing LEFT gripping the anchored towel/strap pulled taut from the door on the LEFT with elbows rowed beside the torso, keep spine rigid and feet planted while slowly extending both arms forward toward the anchor on the LEFT, then pulling shoulder blades together rowing hands smoothly back RIGHT to the torso.',
+  reverse_snow_angels:
+    'Lying face-down on the mat facing 3/4 RIGHT with straight arms hovering above the mat in a wide overhead Y, keep torso calm and legs anchored while sweeping both straight arms smoothly in wide horizontal arcs BACK toward the hips squeezing the upper back, then sweeping smoothly forward back overhead to the starting Y pose.',
+  prone_y_t_w_raises:
+    'Lying face-down on the mat facing RIGHT with forehead hovering calmly and both straight arms lifted overhead in a Y with thumbs pointing up, keep legs calm on the mat while lowering both arms smoothly DOWN toward the floor, then lifting smoothly back UP into the Y thumbs-up scapular squeeze.',
+  isometric_towel_curl:
+    'Standing upright facing RIGHT with the left foot suspended inside the bottom loop of the towel and both forearms curled upward holding the ends, keep torso tall and upper arms pinned at the ribs while smoothly lowering the forearms slightly against steady foot-loop tension, then curling smoothly back UP to match the starting pose.',
+  hollow_body_hold:
+    'Lying supine on the mat with head on the LEFT, arms extended straight behind the head to the LEFT, shoulders and upper back curled slightly off the floor, and legs held straight out to the RIGHT, keep lower back pressed completely flat into the mat and hold rock-steady with calm, subtle breathing.',
+  side_plank:
+    'Lying sideways on the mat stacked cleanly on the right forearm on the LEFT with hips lifted into a crisp straight body line, feet stacked on the RIGHT, and left hand resting on the top hip, maintain a rock-steady isometric side plank with calm, subtle breathing and zero hip drop.',
 };
 
 function buildMotionPrompt(entry) {
@@ -612,6 +729,14 @@ async function main() {
       const found = byId.get(id);
       if (!found) {
         throw new Error(`Unknown Strength Batch 2 exercise ID: ${id}`);
+      }
+      return found;
+    });
+  } else if (opts.mode === 'strength-3') {
+    selected = STRENGTH_BATCH_3_IDS.map((id) => {
+      const found = byId.get(id);
+      if (!found) {
+        throw new Error(`Unknown Strength Batch 3 exercise ID: ${id}`);
       }
       return found;
     });
