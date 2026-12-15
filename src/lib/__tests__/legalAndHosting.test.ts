@@ -313,4 +313,21 @@ describe('legal notices & Cloudflare hosting config', () => {
     expect(landingHtml).toContain('.ics');
     expect(landingHtml).toContain('MCP');
   });
+
+  it('showcases Desktop Studio, Cycling/FTP, zero offline paywalls, and indie developer support on landing.html', async () => {
+    const nodeFs = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ nodeFs)) as {
+      readFileSync(fileUrl: URL, encoding: 'utf8'): string;
+    };
+    const landingHtml = fs.readFileSync(
+      new URL('../../../public/landing.html', import.meta.url),
+      'utf8'
+    );
+    expect(landingHtml).toContain('id="desktop-studio"');
+    expect(landingHtml).toContain('Desktop Training Studio');
+    expect(landingHtml).toContain('Cycling');
+    expect(landingHtml).toContain('FTP');
+    expect(landingHtml.toLowerCase()).toContain('nothing offline is paywalled');
+    expect(landingHtml.toLowerCase()).toContain('indie developers');
+  });
 });

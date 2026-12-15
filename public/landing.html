@@ -3,25 +3,25 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <title>Foundry — No-Subscription Strength, Mobility, PT &amp; Running App</title>
+    <title>Foundry — No-Subscription Strength, Mobility, PT, Running &amp; Cycling Studio</title>
     <meta
       name="description"
-      content="Foundry is an offline-first strength tracker, readiness-driven mobility &amp; Physical Therapy (PT) planner, and hybrid running platform. Start a 7-day trial, then buy the app once ($19.99 Founding Members / $24.99 regular) with zero subscriptions."
+      content="Foundry is an offline-first Desktop Studio and mobile strength tracker, readiness-driven mobility &amp; Physical Therapy (PT) planner, and hybrid running &amp; cycling platform. Nothing offline is paywalled. Start a 7-day trial, then own it forever ($19.99 Founding Members / $24.99 regular)."
     />
     <link rel="canonical" href="https://foundrylift.com/" />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://foundrylift.com/" />
-    <meta property="og:title" content="Foundry — No-Subscription Strength, Mobility, PT &amp; Running" />
+    <meta property="og:title" content="Foundry — Desktop Studio &amp; No-Subscription Strength, Mobility, PT, Running &amp; Cycling" />
     <meta
       property="og:description"
-      content="Periodized lifting, readiness mobility, Physical Therapy tracking, structured run builder, and watch sync. Own the app forever for $19.99 Founding Members ($24.99 regular)."
+      content="Desktop Training Studio + mobile PWA. Periodized lifting, readiness mobility, Physical Therapy tracking, running &amp; cycling plans, and watch/bike sync—with nothing offline paywalled."
     />
     <meta property="og:image" content="https://foundrylift.com/icon-512.png" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="Foundry — Pay Once, Lift Forever" />
+    <meta name="twitter:title" content="Foundry — Pay Once, Lift Forever (Zero Offline Paywalls)" />
     <meta
       name="twitter:description"
-      content="Adaptive strength splits, Strava run recovery, 14-drill Physical Therapy mode, and Garmin .FIT export—zero subscription lock-in."
+      content="Desktop Studio, adaptive strength splits, Strava run &amp; ride recovery, FTP power zones, 14-drill Physical Therapy mode, and Garmin/Wahoo/Apple Watch sync."
     />
     <meta name="twitter:image" content="https://foundrylift.com/icon-512.png" />
     <meta name="author" content="Bebop Solutions LLC" />
@@ -579,6 +579,198 @@
         font-size: 0.92rem;
       }
 
+      /* Desktop Training Studio Showcase */
+      .studio-section {
+        padding: 36px 0 56px;
+      }
+      .studio-frame {
+        background: var(--bg-card);
+        border: 1px solid var(--border-subtle);
+        border-radius: 24px;
+        box-shadow: var(--shadow-lg);
+        overflow: hidden;
+      }
+      .studio-chrome {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 12px 18px;
+        background: var(--bg-surface);
+        border-bottom: 1px solid var(--border-subtle);
+      }
+      .studio-dots {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+      }
+      .studio-dot {
+        width: 10px;
+        height: 10px;
+        border-radius: 999px;
+        background: var(--border-subtle);
+      }
+      .studio-url {
+        padding: 4px 12px;
+        border-radius: 999px;
+        background: var(--bg-card);
+        border: 1px solid var(--border-subtle);
+        font-size: 0.76rem;
+        font-weight: 700;
+        color: var(--text-secondary);
+      }
+      .studio-tabs {
+        display: inline-flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+      .studio-tab {
+        border: 1px solid var(--border-subtle);
+        background: var(--bg-card);
+        color: var(--text-secondary);
+        font-size: 0.78rem;
+        font-weight: 700;
+        padding: 6px 12px;
+        border-radius: 9px;
+        transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+      }
+      .studio-tab.active {
+        background: var(--accent);
+        color: #ffffff;
+        border-color: var(--accent);
+      }
+      .studio-shell {
+        display: grid;
+        grid-template-columns: 1fr;
+        background: var(--bg-canvas);
+      }
+      .studio-sidebar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 12px 16px;
+        background: var(--bg-card);
+        border-bottom: 1px solid var(--border-subtle);
+      }
+      .studio-nav-items {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+      .studio-nav-pill {
+        padding: 6px 10px;
+        border-radius: 9px;
+        font-size: 0.76rem;
+        font-weight: 700;
+        color: var(--text-secondary);
+        background: var(--bg-surface);
+      }
+      .studio-nav-pill.active {
+        background: var(--accent-soft);
+        color: var(--accent);
+      }
+      .studio-main {
+        padding: 18px;
+      }
+      .studio-panel {
+        display: none;
+      }
+      .studio-panel.active {
+        display: block;
+      }
+      .studio-kpis {
+        display: grid;
+        grid-template-columns: repeat(2, 1fr);
+        gap: 10px;
+        margin-bottom: 14px;
+      }
+      .studio-kpi {
+        background: var(--bg-card);
+        border: 1px solid var(--border-subtle);
+        border-radius: 14px;
+        padding: 12px 14px;
+      }
+      .studio-kpi-label {
+        font-size: 0.7rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        color: var(--text-muted);
+      }
+      .studio-kpi-value {
+        margin-top: 4px;
+        font-size: 1.25rem;
+        font-weight: 850;
+        letter-spacing: -0.02em;
+      }
+      .studio-grid-2 {
+        display: grid;
+        grid-template-columns: 1fr;
+        gap: 12px;
+      }
+      .studio-cal-grid {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 8px;
+      }
+      .studio-cal-day {
+        background: var(--bg-card);
+        border: 1px solid var(--border-subtle);
+        border-radius: 12px;
+        padding: 10px;
+        font-size: 0.74rem;
+      }
+      .studio-highlights {
+        display: grid;
+        grid-template-columns: 1fr;
+        gap: 14px;
+        margin-top: 18px;
+      }
+      .studio-highlight-card {
+        background: var(--bg-card);
+        border: 1px solid var(--border-subtle);
+        border-radius: 18px;
+        padding: 18px 20px;
+        box-shadow: var(--shadow-sm);
+      }
+      .studio-highlight-card h3 {
+        margin: 8px 0 6px;
+        font-size: 1rem;
+        font-weight: 750;
+      }
+      .studio-highlight-card p {
+        margin: 0;
+        color: var(--text-secondary);
+        font-size: 0.88rem;
+      }
+      .zero-paywall-callout {
+        margin-top: 18px;
+        border-radius: 20px;
+        padding: 20px 24px;
+        background: var(--emerald-soft);
+        border: 1px solid rgba(5, 150, 105, 0.32);
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 14px;
+      }
+      .zero-paywall-callout h3 {
+        margin: 0 0 4px;
+        font-size: 1.05rem;
+        font-weight: 800;
+        color: var(--text-primary);
+      }
+      .zero-paywall-callout p {
+        margin: 0;
+        color: var(--text-secondary);
+        font-size: 0.9rem;
+        max-width: 720px;
+      }
+
       /* Exercise Gallery */
       .exercise-grid {
         display: grid;
@@ -831,6 +1023,20 @@
         .exercise-grid { grid-template-columns: repeat(6, 1fr); }
         .split-cards { grid-template-columns: repeat(2, 1fr); }
         .cta-box { padding: 48px 40px; }
+        .studio-shell { grid-template-columns: 190px 1fr; }
+        .studio-sidebar {
+          flex-direction: column;
+          align-items: stretch;
+          justify-content: space-between;
+          border-bottom: 0;
+          border-right: 1px solid var(--border-subtle);
+          padding: 16px 14px;
+        }
+        .studio-nav-items { flex-direction: column; }
+        .studio-kpis { grid-template-columns: repeat(4, 1fr); }
+        .studio-grid-2 { grid-template-columns: 1.15fr 0.85fr; }
+        .studio-cal-grid { grid-template-columns: repeat(7, 1fr); }
+        .studio-highlights { grid-template-columns: repeat(4, 1fr); }
       }
     </style>
   </head>
@@ -842,8 +1048,8 @@
           <span>Foundry</span>
         </a>
         <nav class="nav-links" aria-label="Primary navigation">
+          <a href="#desktop-studio">Desktop Studio</a>
           <a href="#features">Features</a>
-          <a href="#hybrid-engine">Hybrid Engine</a>
           <a href="#exercises">Exercises</a>
           <a href="#profiles">Your Setup</a>
           <a href="#pricing">Pricing</a>
@@ -868,24 +1074,24 @@
       <section class="hero">
         <div class="container hero-grid">
           <div>
-            <span class="eyebrow">No-Subscription &middot; Strength &middot; Mobility &middot; Physical Therapy &middot; Running</span>
-            <h1>Train stronger. Run smarter. Own your training app forever.</h1>
+            <span class="eyebrow">No-Subscription &middot; Strength &middot; Mobility &middot; PT &middot; Running &amp; Cycling</span>
+            <h1>Train stronger. Plan on desktop. Own your app forever.</h1>
             <p class="hero-lead">
               Foundry unites progressive overload lifting, readiness-driven mobility, programmed Physical Therapy (PT),
-              and structured run planning in one offline-first platform—adapt leg volume around long runs and unlock
-              lifetime access once without monthly app subscriptions.
+              and structured Running &amp; Cycling planning across a full-screen <strong>Desktop Training Studio</strong> and
+              installable phone app. <strong>Nothing offline is paywalled</strong>&mdash;unlock lifetime access once with zero recurring traps.
             </p>
             <div style="margin:0 0 16px;">
               <span class="chip chip-emerald">Founding Members: $19.99 once &mdash; save $5 (Reg. $24.99 vs. $80+/yr apps)</span>
             </div>
 
             <div class="hero-cta-row">
-              <a href="https://app.foundrylift.com/" class="btn-primary">Launch Web App &mdash; 7-Day Free Trial &rarr;</a>
+              <a href="https://app.foundrylift.com/" class="btn-primary">Open Desktop Studio / Web App &mdash; 7-Day Free Trial &rarr;</a>
               <a href="https://app.foundrylift.com/?demo=1" class="btn-secondary">Try Interactive Demo</a>
             </div>
             <p style="margin:0 0 16px; font-size:0.86rem; color:var(--text-secondary);">
               <strong>Desktop Training Studio + Installable iPhone &amp; Android Web App</strong> &middot;
-              Plan runs on your laptop, install straight to your Home Screen, and unlock once on the web with zero App Store markup.
+              Design runs &amp; rides on your laptop, scan the QR code to add Foundry to your phone, and own every offline tool once.
             </p>
 
             <div class="store-row" aria-label="Upcoming native mobile stores">
@@ -913,6 +1119,7 @@
             <div class="trust-bar">
               <span><i class="trust-dot" aria-hidden="true"></i> 7-day full trial</span>
               <span><i class="trust-dot" aria-hidden="true"></i> $24.99 once &middot; $19.99 Founding Members</span>
+              <span><i class="trust-dot" aria-hidden="true"></i> Nothing offline is paywalled</span>
               <span><i class="trust-dot" aria-hidden="true"></i> Works offline in any gym</span>
               <span><i class="trust-dot" aria-hidden="true"></i> Export JSON / CSV / .FIT</span>
             </div>
@@ -969,10 +1176,10 @@
                       <div class="rpe-pill">Hard</div>
                     </div>
                   </div>
-                  <div class="app-card" style="display:flex; align-items:center; justify-content:space-between;">
+                  <div class="app-card" style="display:flex; align-items:center; justify-content:space-between; gap:10px;">
                     <div>
-                      <span class="chip chip-emerald">Least Ready Target</span>
-                      <div style="font-weight:700; font-size:0.86rem; margin-top:4px;">90/90 Hip Switches &middot; 3s countdown</div>
+                      <span class="chip chip-emerald">Pop-Out Hold Timer Dock</span>
+                      <div style="font-weight:700; font-size:0.86rem; margin-top:4px;">90/90 Hip Switches &middot; Felt Loose / Tight + Stop Hold</div>
                     </div>
                     <img src="/exercises/mob_90_90_hip.jpg" alt="90/90 Hip Switch mobility illustration" class="lift-thumb" style="width:48px; height:48px;" />
                   </div>
@@ -984,29 +1191,29 @@
                     <div class="day-pill">M<br />Easy</div>
                     <div class="day-pill key">T<br />Track</div>
                     <div class="day-pill">W<br />Lift</div>
-                    <div class="day-pill">T<br />Tempo</div>
-                    <div class="day-pill">F<br />Mob</div>
+                    <div class="day-pill">T<br />SweetSpot</div>
+                    <div class="day-pill">F<br />PT/Mob</div>
                     <div class="day-pill key">S<br />Long</div>
                     <div class="day-pill">S<br />Rest</div>
                   </div>
                   <div class="app-card">
                     <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
-                      <span class="chip chip-blue">Key Session &middot; 8.2 mi</span>
-                      <span style="font-size:0.72rem; font-weight:700; color:var(--text-muted);">.FIT &bull; Watch Sync</span>
+                      <span class="chip chip-blue">Key Session &middot; Run &amp; Ride</span>
+                      <span style="font-size:0.72rem; font-weight:700; color:var(--text-muted);">WorkoutKit &bull; Wahoo &bull; .FIT</span>
                     </div>
-                    <strong style="display:block; font-size:0.96rem; margin:6px 0 4px;">Threshold 4 &times; 1K</strong>
+                    <strong style="display:block; font-size:0.96rem; margin:6px 0 4px;">Threshold 4 &times; 1K / Sweet Spot 3 &times; 12m</strong>
                     <div style="font-size:0.76rem; color:var(--text-secondary);">
-                      10:00 Easy &rarr; 4 &times; [1,000m @ T (6:35/mi) + 2:00 jog] &rarr; 10:00 Cooldown
+                      10:00 Easy &rarr; 4 &times; [1,000m @ T (6:35/mi)] &middot; or 3 &times; 12m @ Z3 Tempo (88% FTP)
                     </div>
                   </div>
                   <div class="app-card">
-                    <div style="font-size:0.76rem; font-weight:800; color:var(--text-secondary);">5-Zone Running Pace Profile</div>
+                    <div style="font-size:0.76rem; font-weight:800; color:var(--text-secondary);">5-Zone Pace &amp; 7-Zone Cycling FTP (240W)</div>
                     <div class="zone-grid tabular-nums">
-                      <div class="zone-box"><strong>E</strong><span>8:05</span></div>
-                      <div class="zone-box"><strong>M</strong><span>7:05</span></div>
-                      <div class="zone-box"><strong>T</strong><span>6:35</span></div>
-                      <div class="zone-box"><strong>I</strong><span>6:02</span></div>
-                      <div class="zone-box"><strong>R</strong><span>5:38</span></div>
+                      <div class="zone-box"><strong>E / Z2</strong><span>155W</span></div>
+                      <div class="zone-box"><strong>M / Z3</strong><span>198W</span></div>
+                      <div class="zone-box"><strong>T / Z4</strong><span>235W</span></div>
+                      <div class="zone-box"><strong>I / Z5</strong><span>272W</span></div>
+                      <div class="zone-box"><strong>R / Z6</strong><span>310W+</span></div>
                     </div>
                   </div>
                 </div>
@@ -1067,14 +1274,229 @@
         </div>
       </section>
 
+      <section id="desktop-studio" class="studio-section">
+        <div class="container">
+          <div class="section-head">
+            <div class="section-kicker">Desktop Training Studio</div>
+            <h2>Plan on a big screen. Lift on your phone.</h2>
+            <p class="section-sub">
+              Open Foundry on any laptop or desktop for a true web command center: inspect live muscle readiness, drag-and-drop
+              entire running &amp; cycling blocks, filter history across lifts/runs/rides/PT, and dial in settings&mdash;included free in the core app with zero extra fees.
+            </p>
+          </div>
+
+          <div class="studio-frame" aria-label="Interactive Foundry Desktop Training Studio preview">
+            <div class="studio-chrome">
+              <div style="display:flex; align-items:center; gap:10px;">
+                <div class="studio-dots" aria-hidden="true">
+                  <span class="studio-dot" style="background:#ef4444;"></span>
+                  <span class="studio-dot" style="background:#f59e0b;"></span>
+                  <span class="studio-dot" style="background:#10b981;"></span>
+                </div>
+                <span class="studio-url">app.foundrylift.com &mdash; Desktop Studio</span>
+              </div>
+              <div class="studio-tabs" role="tablist" aria-label="Desktop Studio views">
+                <button type="button" class="studio-tab active" role="tab" aria-selected="true" data-studio-tab="command">Command Center</button>
+                <button type="button" class="studio-tab" role="tab" aria-selected="false" data-studio-tab="calendar">Month Calendar</button>
+                <button type="button" class="studio-tab" role="tab" aria-selected="false" data-studio-tab="analytics">12-Wk Analytics</button>
+              </div>
+            </div>
+
+            <div class="studio-shell">
+              <aside class="studio-sidebar" aria-label="Studio workspace navigation">
+                <div class="studio-nav-items">
+                  <div class="studio-nav-pill active">Train &middot; Hero Map</div>
+                  <div class="studio-nav-pill">Plan &middot; Run &amp; Ride</div>
+                  <div class="studio-nav-pill">History &middot; Toggles</div>
+                  <div class="studio-nav-pill">Progress &middot; 12-Wk</div>
+                  <div class="studio-nav-pill">Settings &middot; Classic</div>
+                </div>
+                <div style="padding:10px; border-radius:12px; background:var(--bg-surface); font-size:0.74rem;">
+                  <strong style="display:block; color:var(--text-primary);">Get on Phone QR</strong>
+                  <span style="color:var(--text-muted);">1-scan Home Screen handoff</span>
+                </div>
+              </aside>
+
+              <div class="studio-main">
+                <!-- Panel 1: Command Center -->
+                <div class="studio-panel active" id="studio-panel-command">
+                  <div class="studio-kpis tabular-nums">
+                    <div class="studio-kpi">
+                      <div class="studio-kpi-label">Target Readiness</div>
+                      <div class="studio-kpi-value" style="color:var(--emerald);">92%</div>
+                    </div>
+                    <div class="studio-kpi">
+                      <div class="studio-kpi-label">Est. Session</div>
+                      <div class="studio-kpi-value">48 min</div>
+                    </div>
+                    <div class="studio-kpi">
+                      <div class="studio-kpi-label">Weekly Rhythm</div>
+                      <div class="studio-kpi-value">4 / 4 done</div>
+                    </div>
+                    <div class="studio-kpi">
+                      <div class="studio-kpi-label">Recovery Watch</div>
+                      <div class="studio-kpi-value" style="color:var(--amber);">Quads 74%</div>
+                    </div>
+                  </div>
+
+                  <div class="studio-grid-2">
+                    <div class="app-card" style="margin-bottom:0;">
+                      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px;">
+                        <strong style="font-size:0.9rem;">Live Anatomical Body Readiness Map</strong>
+                        <span class="chip chip-emerald">Lift + Run + Ride Fatigue</span>
+                      </div>
+                      <div style="font-size:0.78rem; display:grid; gap:8px;" class="tabular-nums">
+                        <div>
+                          <div style="display:flex; justify-content:space-between;"><span>Upper Push (Bench / OHP)</span><span>96%</span></div>
+                          <div class="bar-track"><div class="bar-fill" style="width:96%; background:var(--emerald);"></div></div>
+                        </div>
+                        <div>
+                          <div style="display:flex; justify-content:space-between;"><span>Quads (Back Squat + Tempo Ride)</span><span>74%</span></div>
+                          <div class="bar-track"><div class="bar-fill" style="width:74%; background:var(--amber);"></div></div>
+                        </div>
+                        <div>
+                          <div style="display:flex; justify-content:space-between;"><span>Hamstrings &amp; Glutes</span><span>84%</span></div>
+                          <div class="bar-track"><div class="bar-fill" style="width:84%; background:var(--emerald);"></div></div>
+                        </div>
+                        <div>
+                          <div style="display:flex; justify-content:space-between;"><span>Calves (48h Track / Run Decay)</span><span>79%</span></div>
+                          <div class="bar-track"><div class="bar-fill" style="width:79%; background:var(--amber);"></div></div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div class="app-card" style="margin-bottom:0; display:flex; flex-direction:column; justify-content:space-between; gap:12px;">
+                      <div>
+                        <span class="chip chip-accent">Today &middot; Upper Push A</span>
+                        <h3 style="margin:8px 0 4px; font-size:1.02rem;">Command Center Action Bar</h3>
+                        <p style="margin:0; font-size:0.82rem; color:var(--text-secondary);">
+                          Review your lineup, Exchange/Delete with desktop buttons, track Session RPE (1&ndash;10), or log timed stretches with the Pop-Out Hold Timer dock.
+                        </p>
+                      </div>
+                      <div style="display:flex; flex-wrap:wrap; gap:8px;">
+                        <span style="padding:8px 14px; border-radius:10px; background:var(--accent); color:#fff; font-size:0.8rem; font-weight:800;">Start Workout</span>
+                        <span style="padding:8px 14px; border-radius:10px; background:#2563eb; color:#fff; font-size:0.8rem; font-weight:800;">Schedule + Deload</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Panel 2: Month Calendar -->
+                <div class="studio-panel" id="studio-panel-calendar">
+                  <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px; margin-bottom:12px;">
+                    <strong style="font-size:0.9rem;">Drag-and-Drop Month Calendar &middot; Auto-Deload Every 4 Weeks</strong>
+                    <div style="display:flex; flex-wrap:wrap; gap:6px;">
+                      <span class="chip chip-accent">Recurring Split Cycle</span>
+                      <span class="chip chip-blue">Running + Cycling Blocks</span>
+                      <span class="chip chip-emerald">Week 4 Deload (-15%)</span>
+                    </div>
+                  </div>
+                  <div class="studio-cal-grid tabular-nums">
+                    <div class="studio-cal-day">
+                      <strong>Mon</strong>
+                      <div style="margin-top:6px;"><span class="chip chip-accent">Upper Push</span></div>
+                      <div style="margin-top:4px; color:var(--text-muted);">5 lifts &middot; 45m</div>
+                    </div>
+                    <div class="studio-cal-day">
+                      <strong>Tue</strong>
+                      <div style="margin-top:6px;"><span class="chip chip-blue">Run &middot; Track</span></div>
+                      <div style="margin-top:4px; color:var(--text-muted);">Threshold 4&times;1K</div>
+                    </div>
+                    <div class="studio-cal-day">
+                      <strong>Wed</strong>
+                      <div style="margin-top:6px;"><span class="chip chip-accent">Lower Pull</span></div>
+                      <div style="margin-top:4px; color:var(--text-muted);">Pre-Long Check</div>
+                    </div>
+                    <div class="studio-cal-day">
+                      <strong>Thu</strong>
+                      <div style="margin-top:6px;"><span class="chip chip-blue">Bike &middot; 90% FTP</span></div>
+                      <div style="margin-top:4px; color:var(--text-muted);">Sweet Spot 3&times;12m</div>
+                    </div>
+                    <div class="studio-cal-day">
+                      <strong>Fri</strong>
+                      <div style="margin-top:6px;"><span class="chip chip-emerald">Mobility + PT</span></div>
+                      <div style="margin-top:4px; color:var(--text-muted);">Hip &amp; Knee Focus</div>
+                    </div>
+                    <div class="studio-cal-day">
+                      <strong>Sat</strong>
+                      <div style="margin-top:6px;"><span class="chip chip-blue">Long Run 14 mi</span></div>
+                      <div style="margin-top:4px; color:var(--text-muted);">Watch + .FIT Push</div>
+                    </div>
+                    <div class="studio-cal-day">
+                      <strong>Wk Total</strong>
+                      <div style="margin-top:6px; font-weight:800; color:var(--text-primary);">28 mi &middot; 2h Bike</div>
+                      <div style="margin-top:4px; color:var(--emerald); font-weight:700;">On Track</div>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Panel 3: 12-Wk Analytics -->
+                <div class="studio-panel" id="studio-panel-analytics">
+                  <div class="studio-grid-2">
+                    <div class="app-card" style="margin-bottom:0;">
+                      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px;">
+                        <strong style="font-size:0.9rem;">Lifetime Weight Moved &amp; History Filters</strong>
+                        <span class="chip chip-accent">Progress Digest</span>
+                      </div>
+                      <p style="margin:0 0 10px; font-size:0.84rem; color:var(--text-secondary);">
+                        <strong>&ldquo;So far, you&rsquo;ve lifted about 22 Volkswagens&rdquo;</strong> &mdash; paired with 12-week Strength Tonnage, Planned vs. Strava Running/Cycling charts, and 1080&times;1350 Share Cards.
+                      </p>
+                      <div style="display:flex; flex-wrap:wrap; gap:6px;">
+                        <span class="chip chip-accent">Lifts</span>
+                        <span class="chip chip-blue">Runs</span>
+                        <span class="chip chip-blue">Rides</span>
+                        <span class="chip chip-emerald">Mobility</span>
+                        <span class="chip chip-emerald">PT</span>
+                        <span class="chip chip-accent">PRs</span>
+                      </div>
+                    </div>
+                    <div class="app-card" style="margin-bottom:0;">
+                      <strong style="font-size:0.9rem; display:block; margin-bottom:6px;">Side-by-Side Web Workflows</strong>
+                      <ul class="audience-list" style="margin-top:8px;">
+                        <li><span class="check-dot">&#10003;</span> 2-column Browse Plans catalog + live Race Configurator</li>
+                        <li><span class="check-dot">&#10003;</span> Selected-workout inspector &amp; 1-click JSON / CSV / .FIT export</li>
+                        <li><span class="check-dot">&#10003;</span> Classic website sidebar Settings (not stacked accordions)</li>
+                      </ul>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="studio-highlights">
+            <div class="studio-highlight-card">
+              <span class="chip chip-emerald">Command Center</span>
+              <h3>Hero Body Map &amp; KPIs</h3>
+              <p>Anatomical readiness hover inspection, live 4-card KPIs, and synchronized right-rail bars above Start Workout.</p>
+            </div>
+            <div class="studio-highlight-card">
+              <span class="chip chip-blue">Plan &amp; Schedule</span>
+              <h3>Drag-and-Drop Calendar</h3>
+              <p>Month calendar rescheduling, 2-column Race &amp; Ride plan browser, recurring split cycles, and auto every-4-week deloads.</p>
+            </div>
+            <div class="studio-highlight-card">
+              <span class="chip chip-accent">Progress &amp; History</span>
+              <h3>12-Week Hybrid Trends</h3>
+              <p>Side-by-side lifting tonnage vs. Strava run &amp; ride mileage, sport-filtered History toggles, and Share Cards.</p>
+            </div>
+            <div class="studio-highlight-card">
+              <span class="chip chip-emerald">Website UX</span>
+              <h3>Classic Settings + QR Sync</h3>
+              <p>Traditional desktop sidebar settings, Advanced Big-3 Weight Estimator, and offline QR handoff straight to your phone.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
       <section id="features">
         <div class="container">
           <div class="section-head">
             <div class="section-kicker">Everything In One Place</div>
-            <h2>Built for athletes who lift heavy and log miles</h2>
+            <h2>Built for athletes who lift, run, ride, and recover smart</h2>
             <p class="section-sub">
-              Most training apps handle either sets and plates or pace zones and mileage. Foundry bridges both sides
-              with deterministic training math right on your device.
+              Most apps force you to juggle three subscriptions just to program lifts, pace runs, ride with power zones, and track mobility or PT.
+              Foundry puts it all in one offline-first engine&mdash;with zero offline paywalls.
             </p>
           </div>
 
@@ -1083,10 +1505,10 @@
               <div class="feature-icon" style="background:var(--accent-soft); color:var(--accent);">
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M6 7v10M18 7v10M2 9v6M22 9v6M6 12h12"/></svg>
               </div>
-              <h3>Smart Progressive Overload</h3>
+              <h3>Progressive Overload, Session RPE &amp; Big-3 Setup</h3>
               <p>
-                RPE-aware weight &amp; rep recommendations, automatic barbell plate math, superset auto-scroll,
-                customizable isolation set defaults, and repeat-or-shuffle weekly splits.
+                RPE-aware weight &amp; rep targets, plate math, Advanced Big-3 starting weight estimator, Overall Session RPE (1&ndash;10),
+                and recurring split scheduling with automatic every-4-week deloads.
               </p>
             </article>
 
@@ -1094,10 +1516,10 @@
               <div class="feature-icon" style="background:var(--amber-soft); color:var(--amber);">
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>
               </div>
-              <h3>Bidirectional Run &harr; Lift Engine</h3>
+              <h3>Running &amp; Cycling Hybrid Engine</h3>
               <p>
-                Within 48h of a Long Run or Key Track workout, Foundry surfaces a 1-tap leg volume reduction (-7.5%
-                load), plus automatic Race Taper Deload within 7 days of race day.
+                Independent Running &amp; Cycling toggles, 5-zone pace &amp; 7-zone FTP power targets, Strava run &amp; ride leg fatigue modeling,
+                48h Pre-Long-Session reduction, and 7-day Race Taper Deload.
               </p>
             </article>
 
@@ -1105,10 +1527,10 @@
               <div class="feature-icon" style="background:var(--emerald-soft); color:var(--emerald);">
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 22a10 10 0 1 0-10-10c0 5.52 4.48 10 10 10z"/><path d="M9 12l2 2 4-4"/></svg>
               </div>
-              <h3>Readiness-Targeted Mobility</h3>
+              <h3>Readiness Mobility &amp; Pop-Out Hold Timer</h3>
               <p>
-                Targets your least-ready muscle groups first using recent lifting + running fatigue, paired with custom
-                position illustrations and a 3-second countdown hold timer.
+                Targets your least-ready muscles first using lifting + run + ride fatigue, swaps RIR for Felt Loose / Good Stretch / Very Tight ratings,
+                and docks an oversized bottom Stop &amp; Log Hold timer during stretches.
               </p>
             </article>
 
@@ -1118,8 +1540,8 @@
               </div>
               <h3>Programmed Physical Therapy (PT)</h3>
               <p>
-                Toggle on prescribed PT right next to Mobility—choose knee, hip, ankle, shoulder, back, or neck presets
-                across 14 illustrated rehab drills, set weekly cadence &amp; duration, and track adherence.
+                Toggle on prescribed PT right next to Mobility&mdash;choose knee, hip, ankle, shoulder, back, or neck presets
+                across 14 illustrated rehab drills, set weekly cadence &amp; duration, and track adherence cleanly.
               </p>
             </article>
 
@@ -1127,10 +1549,21 @@
               <div class="feature-icon" style="background:var(--blue-soft); color:var(--blue);">
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
               </div>
-              <h3>Structured Runs, .FIT &amp; Watch Sync</h3>
+              <h3>Watch, Bike Computer &amp; Wearable Sync</h3>
               <p>
-                Build multi-step interval and threshold workouts, export valid Garmin/watch <code>.fit</code> files, sync
-                calendars via Watch Sync, and auto-match Strava runs to planned sessions.
+                Push runs &amp; rides to Apple Watch WorkoutKit, Wahoo Cloud, Intervals.icu, or Garmin <code>.fit</code> files (plus Garmin Connect API pending review)
+                and pull recovery readiness from Apple Health, Health Connect, Oura, WHOOP, Polar, Fitbit &amp; COROS.
+              </p>
+            </article>
+
+            <article class="feature-card">
+              <div class="feature-icon" style="background:var(--accent-soft); color:var(--accent);">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+              </div>
+              <h3>Tap-to-Animate Motion Library</h3>
+              <p>
+                Over 100 custom lift, mobility, and PT form illustrations stay clean and distraction-free on your workout sheet&mdash;tap any exercise card
+                for a crisp looping motion demo right inside lift details.
               </p>
             </article>
 
@@ -1138,32 +1571,21 @@
               <div class="feature-icon" style="background:var(--accent-soft); color:var(--accent);">
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 4v16M15 4v16"/></svg>
               </div>
-              <h3>Unified Consistency &amp; Share Cards</h3>
+              <h3>Consistency, Foundry Wrapped &amp; Share Cards</h3>
               <p>
-                Track Strength, Running, Mobility, and PT together on one grid—plus generate 1-tap 1080&times;1350 share cards
-                celebrating your lifetime weight moved (in Volkswagens, elephants, or buses).
+                Track Strength, Runs, Rides, Mobility, and PT on one grid&mdash;celebrating cumulative Volkswagens lifted with 1080&times;1350 Share Cards,
+                Monthly &amp; Annual Foundry Wrapped recaps, and opt-in progress digests.
               </p>
             </article>
 
             <article class="feature-card">
               <div class="feature-icon" style="background:var(--amber-soft); color:var(--amber);">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M4 17l6-6-6-6M12 19h8"/></svg>
               </div>
-              <h3>Desktop Training Studio + Phone PWA</h3>
+              <h3>Live .ICS Calendar, REST API &amp; Remote MCP</h3>
               <p>
-                Build multi-week running blocks, inspect muscle readiness maps, and configure Advanced Big-3 starting weights
-                from your laptop—then log reps seamlessly on your phone.
-              </p>
-            </article>
-
-            <article class="feature-card">
-              <div class="feature-icon" style="background:var(--accent-soft); color:var(--accent);">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M20 12v10H4V12M2 7h20v5H2zM12 22V7M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7zM12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z"/></svg>
-              </div>
-              <h3>Gift Accounts &amp; Refer a Friend</h3>
-              <p>
-                Gift a lifetime Foundry unlock with no subscription trap for the recipient, or share your invite link to give
-                friends 3 months of Sync Pass free while stacking 50% annual credits for up to 5 years.
+                Subscribe to your scheduled workouts from Google, Apple, or Outlook via live <code>.ics</code> feeds, or use your personal API key
+                with Foundry&rsquo;s REST API &amp; Remote MCP Server in Claude, ChatGPT, or custom automations.
               </p>
             </article>
 
@@ -1171,10 +1593,10 @@
               <div class="feature-icon" style="background:var(--emerald-soft); color:var(--emerald);">
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
               </div>
-              <h3>Offline-First &amp; Private by Design</h3>
+              <h3>Offline-First &mdash; Nothing Offline Paywalled</h3>
               <p>
-                Runs in dead-zone weight rooms with zero lag. Optional encrypted cloud sync, zero ad SDKs, ephemeral
-                Starting Weight Estimator, and full JSON/CSV/<code>.fit</code> data ownership.
+                Zero ad SDKs, zero tracking, zero cellular-signal dependencies. Every offline split, timer, Desktop Studio screen,
+                progression engine, and JSON/CSV/<code>.fit</code> export stays unlocked forever with no subscription required.
               </p>
             </article>
           </div>
@@ -1184,11 +1606,11 @@
       <section id="exercises" style="padding-top:16px;">
         <div class="container">
           <div class="section-head">
-            <div class="section-kicker">Clean Visual Library</div>
-            <h2>Over 100 custom movement &amp; mobility illustrations</h2>
+            <div class="section-kicker">Clean Visual Library + Motion Loops</div>
+            <h2>Over 100 movement illustrations &amp; looping form demos</h2>
             <p class="section-sub">
-              Clear form references baked into every lift and mobility card—toggable anytime in Settings for an ultra-minimal
-              logbook view.
+              Images stay calm and static on your active workout screen so nothing distracts mid-set&mdash;tap any lift, mobility, or PT movement
+              to view short looping motion demos and coaching cues, or hide visuals completely in Settings.
             </p>
           </div>
           <div class="exercise-grid">
@@ -1277,16 +1699,16 @@
             </article>
 
             <article class="audience-card">
-              <span class="chip chip-blue">Hybrid Runners</span>
-              <h3 style="margin:12px 0 6px; font-size:1.3rem;">Season-Aware Hybrid Running</h3>
+              <span class="chip chip-blue">Hybrid Runners &amp; Cyclists</span>
+              <h3 style="margin:12px 0 6px; font-size:1.3rem;">Season-Aware Running &amp; Cycling</h3>
               <p style="margin:0; color:var(--text-secondary); font-size:0.94rem;">
-                Turn Runner Features on when building toward a goal race, or toggle them off for pure strength blocks—your
-                run log, pace zones, and watch sync stay clean either way.
+                Enable Running, Cycling, or both independently&mdash;Foundry dynamically adapts labels, Plan calendars,
+                zone calculators, and Strava sync without cluttering pure strength blocks.
               </p>
               <ul class="audience-list">
-                <li><span class="check-dot">&#10003;</span> 5-zone pace calculator, multi-step interval builder, &amp; one-click <code>.fit</code> export</li>
-                <li><span class="check-dot">&#10003;</span> Automatic Strava run display in Plan + 48h Long Run / Race Taper tapering</li>
-                <li><span class="check-dot">&#10003;</span> Push structured run calendars straight to Garmin, COROS, &amp; Wahoo watches</li>
+                <li><span class="check-dot">&#10003;</span> 5-zone running pace + 7-zone cycling FTP power targets &amp; one-click <code>.fit</code> export</li>
+                <li><span class="check-dot">&#10003;</span> Automatic Strava run &amp; ride matching + 48h Long Run/Ride &amp; Race Taper leg recovery</li>
+                <li><span class="check-dot">&#10003;</span> Push structured workouts straight to Apple Watch WorkoutKit, Wahoo, Intervals.icu &amp; Garmin</li>
               </ul>
             </article>
           </div>
@@ -1297,16 +1719,15 @@
         <div class="container">
           <div class="section-head">
             <div class="section-kicker">Simple, Honest Pricing</div>
-            <h2>Buy the app once. Only pay for servers if you want them.</h2>
+            <h2>Buy the app once. Nothing offline is paywalled.</h2>
             <p class="section-sub">
-              Foundry runs natively on your device&mdash;no bloated recurring app subscriptions. Start with a full 7-day
-              free trial, then unlock the entire offline app forever for one flat price.
+              Every local training feature&mdash;the full Desktop Training Studio, lifts, mobility, PT, running &amp; cycling builders, and exports&mdash;belongs to you forever with one purchase. Only optional cloud/API infrastructure costs extra, and subscribing helps support indie developers building products you love.
             </p>
           </div>
           <div class="split-cards">
             <article class="pricing-card featured">
               <div>
-                <span class="chip chip-accent">Own Forever &middot; No Subscription</span>
+                <span class="chip chip-accent">Own Forever &middot; Zero Offline Paywalls</span>
                 <h3 style="margin:12px 0 4px; font-size:1.3rem;">Foundry Lifetime App</h3>
                 <div class="price-row tabular-nums">
                   <span class="price-amount">$24.99</span>
@@ -1316,42 +1737,49 @@
                   <span class="chip chip-emerald">Founding Members Launch Rate: $19.99 once &mdash; save $5</span>
                 </div>
                 <p style="margin:0; color:var(--text-secondary); font-size:0.94rem;">
-                  One non-consumable purchase unlocks every strength, mobility, and run-planning feature on your device
-                  forever&mdash;with zero ads and zero subscription lockouts.
+                  One non-consumable purchase unlocks 100% of Foundry&rsquo;s offline platform&mdash;desktop &amp; mobile&mdash;forever, with zero ads and nothing offline paywalled.
                 </p>
               </div>
               <ul class="audience-list">
                 <li><span class="check-dot">&#10003;</span> Full 7-day free trial before unlocking (no credit card required)</li>
-                <li><span class="check-dot">&#10003;</span> All splits, saved granular gym profiles &amp; smart progressive overload</li>
-                <li><span class="check-dot">&#10003;</span> Readiness-targeted mobility routines &amp; 100+ custom form illustrations</li>
-                <li><span class="check-dot">&#10003;</span> Structured run workout builder, 5-zone pace calculator &amp; pre-long-run adaptation</li>
-                <li><span class="check-dot">&#10003;</span> Full local data ownership: unlimited JSON, CSV &amp; Garmin <code>.fit</code> exports</li>
+                <li><span class="check-dot">&#10003;</span> Full Desktop Training Studio (hero body map, calendar, 12-wk analytics &amp; classic settings)</li>
+                <li><span class="check-dot">&#10003;</span> All splits, Big-3 weight estimator, recurring every-4-week deloads &amp; Session RPE</li>
+                <li><span class="check-dot">&#10003;</span> Readiness mobility, Pop-Out Hold Timer, Programmed PT &amp; looping motion demos</li>
+                <li><span class="check-dot">&#10003;</span> Structured Run &amp; Cycling builders (5-zone pace &amp; 7-zone FTP) + unlimited JSON / CSV / <code>.fit</code> exports</li>
               </ul>
             </article>
 
             <article class="pricing-card">
               <div>
-                <span class="chip chip-blue">Optional Add-On</span>
+                <span class="chip chip-blue">Optional Add-On &middot; Support Indie Dev</span>
                 <h3 style="margin:12px 0 4px; font-size:1.3rem;">Cloud &amp; Watch Sync Pass</h3>
                 <div class="price-row tabular-nums">
                   <span class="price-amount">$14.99</span>
                   <span class="price-term">/ year (or $1.99/mo)</span>
                 </div>
                 <p style="margin:0; color:var(--text-secondary); font-size:0.94rem;">
-                  Covers hosted cloud infrastructure and third-party watch/Strava API integrations only. Totally
-                  optional&mdash;never required to use Foundry.
+                  Covers hosted cloud servers &amp; third-party APIs&mdash;and directly supports indie developers building the training tools you love without VC lock-in or ads. Totally optional.
                 </p>
               </div>
               <ul class="audience-list">
                 <li><span class="check-dot">&#10003;</span> Encrypted multi-device Supabase cloud backup &amp; rolling restore snapshots</li>
-                <li><span class="check-dot">&#10003;</span> Live Strava auto-sync (with rich summaries) &amp; automatic planned-run matching</li>
-                <li><span class="check-dot">&#10003;</span> Watch calendar sync via Intervals.icu &amp; upcoming Garmin Connect APIs</li>
+                <li><span class="check-dot">&#10003;</span> Live Strava auto-sync (runs &amp; rides) + automatic planned workout matching</li>
+                <li><span class="check-dot">&#10003;</span> Two-way watch &amp; wearable sync (Wahoo, Apple Watch WorkoutKit, Intervals.icu, Oura, WHOOP, Polar, Fitbit, COROS &amp; upcoming Garmin)</li>
                 <li><span class="check-dot">&#10003;</span> Weekly Progress Digest, Monthly/Annual Foundry Wrapped &amp; email reminders</li>
-                <li><span class="check-dot">&#10003;</span> Live subscribing <code>.ics</code> calendar feed for Google, Apple &amp; Outlook</li>
-                <li><span class="check-dot">&#10003;</span> Personal REST API &amp; Remote MCP Server (connect Claude, ChatGPT or scripts with your API key)</li>
+                <li><span class="check-dot">&#10003;</span> Live subscribing <code>.ics</code> calendar feed + Personal REST API &amp; Remote MCP Server</li>
+                <li><span class="check-dot">&#10003;</span> Directly sustains independent software&mdash;support indie developers and products you love</li>
                 <li><span class="check-dot">&#10003;</span> Cancel anytime and keep 100% of your purchased offline app &amp; local history</li>
               </ul>
             </article>
+          </div>
+          <div class="zero-paywall-callout">
+            <div>
+              <h3>Our Promise: Nothing Offline Is Paywalled</h3>
+              <p>
+                Whether you stay strictly on-device after your one-time unlock or subscribe to Sync Pass to power cloud sync and support indie developers, you will never hit a paywall for lifting splits, timers, mobility, PT, run/bike builders, or exporting your own data.
+              </p>
+            </div>
+            <span class="chip chip-emerald">Built Independently by Bebop Solutions LLC</span>
           </div>
           <div class="audience-card" style="margin-top:18px; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:16px; padding:22px 26px;">
             <div style="max-width:660px;">
@@ -1388,11 +1816,21 @@
           <div class="faq-list">
             <details class="faq-item" open>
               <summary>
-                <span>How does Foundry&rsquo;s pricing model work? Why isn&rsquo;t it a monthly subscription?</span>
+                <span>How does Foundry&rsquo;s pricing model work? Is anything offline paywalled?</span>
                 <span class="faq-toggle" aria-hidden="true">+</span>
               </summary>
               <div class="faq-answer">
-                Foundry follows a <strong>Buy Once, Optional Sync Pass</strong> model. Start with a full <strong>7-day free trial</strong> (no credit card required), then pay <strong>$24.99 once</strong> (or the <strong>$19.99 Founding Members launch rate</strong> &mdash; save $5) to own Foundry v2 offline forever with zero ads and zero subscription lockouts. The only recurring option is the <strong>Cloud &amp; Watch Sync Pass ($14.99/yr or $1.99/mo)</strong>, which is strictly optional and solely covers hosted multi-device cloud servers and Strava/watch API infrastructure.
+                Foundry follows a <strong>Buy Once, Optional Sync Pass</strong> model&mdash;and <strong>nothing offline is paywalled</strong>. Start with a full <strong>7-day free trial</strong> (no credit card required), then pay <strong>$24.99 once</strong> (or the <strong>$19.99 Founding Members launch rate</strong> &mdash; save $5) to own Foundry v2 offline forever with zero ads. Every offline training screen, Desktop Training Studio view, timer, mobility &amp; PT routine, run/cycling workout builder, and export works without ever paying a monthly fee.
+              </div>
+            </details>
+
+            <details class="faq-item">
+              <summary>
+                <span>Why subscribe to the optional Sync Pass if nothing offline is paywalled?</span>
+                <span class="faq-toggle" aria-hidden="true">+</span>
+              </summary>
+              <div class="faq-answer">
+                Two honest reasons: first, <strong>Cloud &amp; Watch Sync Pass ($14.99/yr or $1.99/mo)</strong> pays for ongoing cloud servers and third-party APIs&mdash;encrypted multi-device backup, live Strava/watch/wearable sync, Weekly Progress Digest emails, Foundry Wrapped, live <code>.ics</code> calendar feeds, and your Personal REST &amp; Remote MCP API. Second, it is a direct way of <strong>supporting indie developers and products you love</strong> so Foundry can stay focused on lifters and endurance athletes without venture-capital pressure, ad trackers, or paywall creep.
               </div>
             </details>
 
@@ -1422,17 +1860,17 @@
                 <span class="faq-toggle" aria-hidden="true">+</span>
               </summary>
               <div class="faq-answer">
-                Yes. Open <strong>Foundry Desktop Studio</strong> in any desktop browser to design race blocks, inspect long-term lifting and running trends, and review your full-body readiness map on a wide screen. From the desktop app, you can scan the quick QR code to install Foundry on your phone (PWA) while the native iOS and Android store builds are being finalized.
+                Yes. Open <strong>Foundry Desktop Studio</strong> in any desktop browser for the Hero Anatomical Body Readiness Map, persistent left sidebar, drag-and-drop Month Calendar, 2-column Browse Plans catalog, 12-week hybrid analytics, sport-filtered Workout History, and classic sidebar Settings. Scan the offline QR code right from Desktop Studio to install Foundry onto your phone (PWA) while the native App Store and Google Play builds roll out.
               </div>
             </details>
 
             <details class="faq-item">
               <summary>
-                <span>How do Strava, Intervals.icu, and Garmin watch integrations work?</span>
+                <span>How do Strava, Cycling FTP, watches, and wearable integrations work?</span>
                 <span class="faq-toggle" aria-hidden="true">+</span>
               </summary>
               <div class="faq-answer">
-                Connect <strong>Strava</strong> to automatically import completed runs, match them to your weekly run plan, and adjust lower-body fatigue before leg day. Connect <strong>Intervals.icu</strong> to push structured pace-zone workouts straight to supported GPS watches, or export offline <code>.fit</code> files anytime with no cloud pass needed. Direct <strong>Garmin Connect API</strong> integration is currently in review with Garmin Partner Services.
+                Connect <strong>Strava</strong> to automatically pull completed runs &amp; rides, match them to Plan workouts, and factor lower-body fatigue into strength readiness. Build structured pace-zone runs or <strong>7-zone Cycling FTP</strong> rides and push them to <strong>Apple Watch WorkoutKit</strong>, <strong>Wahoo Cloud</strong>, <strong>Intervals.icu</strong>, or offline <code>.fit</code> exports anytime (with direct Garmin Connect API in partner review), plus sync recovery readiness from Apple Health, Health Connect, Oura, WHOOP, Polar, Fitbit &amp; COROS.
               </div>
             </details>
 
@@ -1600,6 +2038,22 @@
             });
             panels.forEach(function (p) {
               p.classList.toggle('active', p.id === 'panel-' + target);
+            });
+          });
+        });
+
+        var studioTabs = document.querySelectorAll('.studio-tab');
+        var studioPanels = document.querySelectorAll('.studio-panel');
+        studioTabs.forEach(function (tab) {
+          tab.addEventListener('click', function () {
+            var target = tab.getAttribute('data-studio-tab');
+            studioTabs.forEach(function (t) {
+              var active = t === tab;
+              t.classList.toggle('active', active);
+              t.setAttribute('aria-selected', active ? 'true' : 'false');
+            });
+            studioPanels.forEach(function (p) {
+              p.classList.toggle('active', p.id === 'studio-panel-' + target);
             });
           });
         });
