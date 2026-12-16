@@ -31,6 +31,7 @@ describe('legal notices & Cloudflare hosting config', () => {
       );
       expect(html).toContain('Bebop Solutions LLC');
       expect(html).toContain('support@foundrylift.com');
+      expect(html).toContain('https://bebop.solutions/');
     }
 
     const landingHtml = fs.readFileSync(

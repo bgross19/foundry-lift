@@ -10,6 +10,15 @@ export interface ReleaseNote {
  */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '2.39.1',
+    date: '2026-12-15',
+    title: 'Bebop Solutions LLC Links on FoundryLift.com',
+    highlights: [
+      'Linked Bebop Solutions LLC directly to bebop.solutions across the FoundryLift.com landing page footer and company badge.',
+      'Added Bebop Solutions LLC links to the Privacy Policy, Terms of Service, and Support pages.',
+    ],
+  },
+  {
     version: '2.39.0',
     date: '2026-12-13',
     title: 'Pop-Out Hold Timer Dock, Mobility Feel Ratings & Session RPE Tracker',
