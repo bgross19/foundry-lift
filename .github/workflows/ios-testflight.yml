@@ -19,7 +19,7 @@ concurrency:
 jobs:
   build-and-upload:
     name: Archive & Upload to TestFlight
-    runs-on: macos-15
+    runs-on: macos-26
 
     steps:
       - name: Checkout repository
@@ -43,8 +43,16 @@ jobs:
       - name: Sync Capacitor iOS
         run: NODE_OPTIONS=--experimental-strip-types npx cap sync ios
 
-      - name: Print Xcode version
-        run: xcodebuild -version
+      - name: Select latest stable Xcode 26+
+        run: |
+          set -euo pipefail
+          LATEST_XCODE=$(ls -d /Applications/Xcode_2[6-9]*.app 2>/dev/null | grep -vi beta | sort -V | tail -n 1 || true)
+          if [ -n "$LATEST_XCODE" ]; then
+            echo "Selecting $LATEST_XCODE..."
+            sudo xcode-select -s "$LATEST_XCODE/Contents/Developer"
+          fi
+          xcodebuild -version
+          xcodebuild -showsdks
 
       - name: Prepare App Store Connect API key
         env:
