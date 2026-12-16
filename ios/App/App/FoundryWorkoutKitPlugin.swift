@@ -188,7 +188,7 @@ public class FoundryWorkoutKitPlugin: CAPPlugin, CAPBridgedPlugin {
     @objc func isSupported(_ call: CAPPluginCall) {
         if #available(iOS 17.0, *) {
             #if canImport(WorkoutKit)
-            call.resolve(["supported": true])
+            call.resolve(["supported": WorkoutScheduler.isSupported])
             return
             #endif
         }
@@ -207,81 +207,79 @@ public class FoundryWorkoutKitPlugin: CAPPlugin, CAPBridgedPlugin {
         }
 
         Task {
-            do {
-                let auth = try await WorkoutScheduler.shared.requestAuthorization()
-                guard auth == .authorized else {
-                    call.reject("WorkoutKit Apple Watch permission was not granted.")
-                    return
-                }
-
-                let displayName = (workoutDict["displayName"] as? String) ?? "Foundry Run"
-                let activityTypeRaw = (workoutDict["activityType"] as? String) ?? "running"
-                let activityType: HKWorkoutActivityType = activityTypeRaw == "cycling" ? .cycling : .running
-                let blocksRaw = (workoutDict["blocks"] as? [[String: Any]]) ?? []
-
-                func parseStep(_ s: [String: Any]) -> WorkoutStep {
-                    let goalType = (s["goalType"] as? String) ?? "open"
-                    let goalValue = (s["goalValue"] as? Double) ?? 0
-                    let goal: WorkoutGoal = {
-                        if goalType == "distance", goalValue > 0 {
-                            return .distance(goalValue, .meters)
-                        }
-                        if goalType == "time", goalValue > 0 {
-                            return .time(goalValue, .seconds)
-                        }
-                        return .open
-                    }()
-                    var workoutStep = WorkoutStep(goal: goal)
-                    if let alertType = s["alertType"] as? String,
-                       let low = s["alertLow"] as? Double,
-                       let high = s["alertHigh"] as? Double {
-                        if alertType == "speed_range" {
-                            workoutStep.alert = .speed(low...high, unit: .metersPerSecond)
-                        } else if alertType == "power_range" {
-                            workoutStep.alert = .power(low...high, unit: .watts)
-                        } else if alertType == "power_zone" {
-                            workoutStep.alert = .power(zone: max(1, min(7, Int(low))))
-                        } else if alertType == "heart_rate_zone" {
-                            workoutStep.alert = .heartRate(zone: max(1, min(5, Int(low))))
-                        } else if alertType == "heart_rate_range" {
-                            workoutStep.alert = .heartRate(low...high)
-                        }
-                    }
-                    return workoutStep
-                }
-
-                let warmupStep: WorkoutStep? = (workoutDict["warmup"] as? [String: Any]).map(parseStep)
-                let cooldownStep: WorkoutStep? = (workoutDict["cooldown"] as? [String: Any]).map(parseStep)
-
-                var intervalBlocks: [IntervalBlock] = []
-                for b in blocksRaw {
-                    let iterations = max(1, (b["iterations"] as? Int) ?? 1)
-                    let stepsRaw = (b["steps"] as? [[String: Any]]) ?? []
-                    var steps: [IntervalStep] = []
-                    for s in stepsRaw {
-                        let role = (s["role"] as? String) == "recovery" ? IntervalStep.Purpose.recovery : .work
-                        steps.append(IntervalStep(role, step: parseStep(s)))
-                    }
-                    if !steps.isEmpty {
-                        intervalBlocks.append(IntervalBlock(steps: steps, iterations: iterations))
-                    }
-                }
-
-                let custom = CustomWorkout(
-                    activity: activityType,
-                    location: .outdoor,
-                    displayName: displayName,
-                    warmup: warmupStep,
-                    blocks: intervalBlocks,
-                    cooldown: cooldownStep
-                )
-                let plan = WorkoutPlan(.custom(custom))
-                let targetDate = Calendar.current.dateComponents([.year, .month, .day, .hour], from: Date().addingTimeInterval(300))
-                await WorkoutScheduler.shared.schedule(plan, at: targetDate)
-                call.resolve(["scheduled": true])
-            } catch {
-                call.reject("Apple Watch scheduling failed: \(error.localizedDescription)")
+            let auth = await WorkoutScheduler.shared.requestAuthorization()
+            guard auth == .authorized else {
+                call.reject("WorkoutKit Apple Watch permission was not granted.")
+                return
             }
+
+            let displayName = (workoutDict["displayName"] as? String) ?? "Foundry Run"
+            let activityTypeRaw = (workoutDict["activityType"] as? String) ?? "running"
+            let activityType: HKWorkoutActivityType = activityTypeRaw == "cycling" ? .cycling : .running
+            let blocksRaw = (workoutDict["blocks"] as? [[String: Any]]) ?? []
+
+            func parseStep(_ s: [String: Any]) -> WorkoutStep {
+                let goalType = (s["goalType"] as? String) ?? "open"
+                let goalValue = (s["goalValue"] as? Double) ?? 0
+                let goal: WorkoutGoal = {
+                    if goalType == "distance", goalValue > 0 {
+                        return .distance(goalValue, .meters)
+                    }
+                    if goalType == "time", goalValue > 0 {
+                        return .time(goalValue, .seconds)
+                    }
+                    return .open
+                }()
+                var workoutStep = WorkoutStep(goal: goal)
+                if let alertType = s["alertType"] as? String,
+                   let low = s["alertLow"] as? Double,
+                   let high = s["alertHigh"] as? Double {
+                    let lo = min(low, high)
+                    let hi = max(low, high)
+                    if alertType == "speed_range" {
+                        workoutStep.alert = SpeedRangeAlert.speed(lo...hi, unit: .metersPerSecond)
+                    } else if alertType == "power_range" {
+                        workoutStep.alert = PowerRangeAlert.power(lo...hi, unit: .watts)
+                    } else if alertType == "power_zone" {
+                        workoutStep.alert = PowerZoneAlert.power(zone: max(1, min(7, Int(low))))
+                    } else if alertType == "heart_rate_zone" {
+                        workoutStep.alert = HeartRateZoneAlert.heartRate(zone: max(1, min(5, Int(low))))
+                    } else if alertType == "heart_rate_range" {
+                        workoutStep.alert = HeartRateRangeAlert.heartRate(lo...hi)
+                    }
+                }
+                return workoutStep
+            }
+
+            let warmupStep: WorkoutStep? = (workoutDict["warmup"] as? [String: Any]).map(parseStep)
+            let cooldownStep: WorkoutStep? = (workoutDict["cooldown"] as? [String: Any]).map(parseStep)
+
+            var intervalBlocks: [IntervalBlock] = []
+            for b in blocksRaw {
+                let iterations = max(1, (b["iterations"] as? Int) ?? 1)
+                let stepsRaw = (b["steps"] as? [[String: Any]]) ?? []
+                var steps: [IntervalStep] = []
+                for s in stepsRaw {
+                    let role = (s["role"] as? String) == "recovery" ? IntervalStep.Purpose.recovery : .work
+                    steps.append(IntervalStep(role, step: parseStep(s)))
+                }
+                if !steps.isEmpty {
+                    intervalBlocks.append(IntervalBlock(steps: steps, iterations: iterations))
+                }
+            }
+
+            let custom = CustomWorkout(
+                activity: activityType,
+                location: .outdoor,
+                displayName: displayName,
+                warmup: warmupStep,
+                blocks: intervalBlocks,
+                cooldown: cooldownStep
+            )
+            let plan = WorkoutPlan(.custom(custom))
+            let targetDate = Calendar.current.dateComponents([.year, .month, .day, .hour], from: Date().addingTimeInterval(300))
+            await WorkoutScheduler.shared.schedule(plan, at: targetDate)
+            call.resolve(["scheduled": true])
         }
         #else
         call.reject("WorkoutKit framework is unavailable in this build.")
