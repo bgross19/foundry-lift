@@ -10,6 +10,15 @@ export interface ReleaseNote {
  */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '2.39.2',
+    date: '2026-12-16',
+    title: 'FoundryLift.com SEO, Social Preview Card & Search Crawlability',
+    highlights: [
+      'Added dedicated robots.txt, sitemap.xml, and SoftwareApplication structured metadata for FoundryLift.com.',
+      'Generated a 1200x630 social preview card (og-image.png) and tightened page titles and descriptions for search clarity.',
+    ],
+  },
+  {
     version: '2.39.1',
     date: '2026-12-15',
     title: 'Bebop Solutions LLC Links on FoundryLift.com',

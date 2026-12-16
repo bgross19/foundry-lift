@@ -22,6 +22,7 @@ describe('legal notices & Cloudflare hosting config', () => {
     const nodeFs = 'node:fs';
     const fs = (await import(/* @vite-ignore */ nodeFs)) as {
       readFileSync(fileUrl: URL, encoding: 'utf8'): string;
+      existsSync(fileUrl: URL): boolean;
     };
 
     for (const file of ['privacy.html', 'terms.html', 'support.html', 'landing.html']) {
@@ -55,7 +56,28 @@ describe('legal notices & Cloudflare hosting config', () => {
     expect(landingHtml).toContain('Give Foundry as a Gift');
     expect(landingHtml).toContain('twitter:card');
     expect(landingHtml).toContain('rel="canonical"');
+    expect(landingHtml).toContain('https://foundrylift.com/og-image.png');
+    expect(landingHtml).toContain('application/ld+json');
+    expect(landingHtml).toContain('SoftwareApplication');
+    expect(landingHtml).toContain('hybrid athlete workout tracker');
+    expect(landingHtml).toContain('pay once');
     expect(landingHtml).not.toContain('3-day');
+
+    expect(fs.existsSync(new URL('../../../public/og-image.png', import.meta.url))).toBe(true);
+    const robotsTxt = fs.readFileSync(
+      new URL('../../../public/robots.txt', import.meta.url),
+      'utf8'
+    );
+    expect(robotsTxt).toContain('Sitemap: https://foundrylift.com/sitemap.xml');
+
+    const sitemapXml = fs.readFileSync(
+      new URL('../../../public/sitemap.xml', import.meta.url),
+      'utf8'
+    );
+    expect(sitemapXml).toContain('https://foundrylift.com/</loc>');
+    expect(sitemapXml).toContain('https://foundrylift.com/support</loc>');
+    expect(sitemapXml).toContain('https://foundrylift.com/privacy</loc>');
+    expect(sitemapXml).toContain('https://foundrylift.com/terms</loc>');
 
     const faviconSvg = fs.readFileSync(
       new URL('../../../public/favicon.svg', import.meta.url),
