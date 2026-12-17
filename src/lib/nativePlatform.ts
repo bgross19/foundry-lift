@@ -8,6 +8,10 @@ export function isNativePlatform(): boolean {
   }
 }
 
+export function isExternalWebBillingAllowed(native = isNativePlatform()): boolean {
+  return !native;
+}
+
 export function getNativePlatform(): 'ios' | 'android' | 'web' {
   try {
     const p = Capacitor.getPlatform();

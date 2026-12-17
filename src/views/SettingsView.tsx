@@ -42,6 +42,7 @@ import {
 import { LATEST_RELEASE } from '../data/releases';
 import { COPYRIGHT_NOTICE } from '../data/legal';
 import { getActiveAppUnlockOffer, MODEL_2_PRICING } from '../data/pricing';
+import { isExternalWebBillingAllowed, isNativePlatform } from '../lib/nativePlatform';
 import { ReferralCard } from '../components/ReferralCard';
 import { buildExerciseMap, EXERCISES } from '../data/exercises';
 import {
@@ -4730,20 +4731,24 @@ export function SettingsView({
             <div className="pt-3 border-t border-[var(--border-subtle)] rounded-b-xl">
               <div className="rounded-xl bg-[var(--bg-surface)] p-3 space-y-1">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-bold">Foundry Pricing Model</span>
+                  <span className="text-[11px] font-bold">
+                    {isExternalWebBillingAllowed() ? 'Foundry Pricing Model' : 'Account & Access'}
+                  </span>
                   <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[var(--accent-soft)] text-[var(--accent)]">
-                    Early Access
+                    {isExternalWebBillingAllowed() ? 'Early Access' : 'Active'}
                   </span>
                 </div>
                 <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
-                  {(() => {
-                    const unlockOffer = getActiveAppUnlockOffer();
-                    return unlockOffer.isFoundingMemberPromo
-                      ? `${unlockOffer.regularDisplay} one-time app unlock (Founding Members: ${unlockOffer.display}) · Optional ${MODEL_2_PRICING.syncPassAnnualDisplay} Cloud & Watch Sync Pass — never required to use Foundry.`
-                      : `${unlockOffer.display} one-time app unlock (own offline forever) · Optional ${MODEL_2_PRICING.syncPassAnnualDisplay} Cloud & Watch Sync Pass — never required to use Foundry.`;
-                  })()}
+                  {isExternalWebBillingAllowed()
+                    ? (() => {
+                        const unlockOffer = getActiveAppUnlockOffer();
+                        return unlockOffer.isFoundingMemberPromo
+                          ? `${unlockOffer.regularDisplay} one-time app unlock (Founding Members: ${unlockOffer.display}) · Optional ${MODEL_2_PRICING.syncPassAnnualDisplay} Cloud & Watch Sync Pass — never required to use Foundry.`
+                          : `${unlockOffer.display} one-time app unlock (own offline forever) · Optional ${MODEL_2_PRICING.syncPassAnnualDisplay} Cloud & Watch Sync Pass — never required to use Foundry.`;
+                      })()
+                    : 'Offline-first strength, mobility, running, cycling & guided PT tracking is included with no paywalls. Sign in under Cloud Sync to back up and sync your account across devices.'}
                 </p>
-                {(onOpenBilling || onOpenInstallPhone) && (
+                {(onOpenBilling || (!isNativePlatform() && onOpenInstallPhone)) && (
                   <div className="flex flex-wrap gap-2 pt-2">
                     {onOpenBilling && (
                       <button
@@ -4751,10 +4756,12 @@ export function SettingsView({
                         onClick={onOpenBilling}
                         className="px-3 py-1.5 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] hover:border-[var(--accent)] text-[11px] font-bold"
                       >
-                        View Plans &amp; Billing
+                        {isExternalWebBillingAllowed()
+                          ? 'View Plans & Billing'
+                          : 'Account & Access'}
                       </button>
                     )}
-                    {onOpenInstallPhone && (
+                    {!isNativePlatform() && onOpenInstallPhone && (
                       <button
                         type="button"
                         onClick={onOpenInstallPhone}
@@ -4767,7 +4774,7 @@ export function SettingsView({
                 )}
               </div>
             </div>
-            {userEmail && (
+            {userEmail && isExternalWebBillingAllowed() && (
               <div className="pt-3 border-t border-[var(--border-subtle)]">
                 <ReferralCard userEmail={userEmail} />
               </div>
