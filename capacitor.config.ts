@@ -17,6 +17,7 @@ const config: CapacitorConfig = {
     LocalNotifications: {
       smallIcon: 'ic_stat_foundry',
       iconColor: '#EA580C',
+      presentationOptions: ['badge', 'sound', 'banner', 'list'],
     },
   },
 };

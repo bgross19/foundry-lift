@@ -10,6 +10,17 @@ export interface ReleaseNote {
  */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '2.40.0',
+    date: '2026-12-17',
+    title: 'Native iOS & Android Phone Alerts, Background Rest Timers & Reminder Sync',
+    highlights: [
+      'Wired native iOS (App Store / TestFlight) and Android (Google Play) notification permissions with live status badges, 1-tap permission requests, and test alert feedback in Settings.',
+      'Scheduled rest-timer completion alerts directly with the phone OS so rest chimes and banners fire reliably even when your screen is locked, with +30s and Skip Rest notification actions wired end-to-end.',
+      'Added dedicated Android notification channels (Rest Timer Alerts, silent Active Workout Status, and Scheduled Workout Reminders), the Foundry notification icon, and an opt-in Exact Timer Timing control.',
+      'Added automatic phone reminder reconciliation across strength, mobility, PT, run, and cycling workouts (including reminder toggles right inside the Run & Cycling workout planner).',
+    ],
+  },
+  {
     version: '2.39.2',
     date: '2026-12-16',
     title: 'FoundryLift.com SEO, Social Preview Card & Search Crawlability',

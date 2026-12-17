@@ -12,10 +12,9 @@ import {
   suggestWeekdaysForFrequency,
 } from '../engine/physicalTherapy';
 import {
-  getNotificationPermission,
-  isNotificationSupported,
   requestNotificationPermission,
   scheduleWorkoutReminderNotification,
+  useNotificationStatus,
 } from '../lib/notifications';
 import { useBackHandler } from '../lib/useBackHandler';
 import type { PlannedWorkout } from '../types/running';
@@ -118,6 +117,11 @@ export function ScheduleWorkoutModal({
   const [selectedDate, setSelectedDate] = useState<string>(tomorrowYmd);
   const [reminderEnabled, setReminderEnabled] = useState<boolean>(false);
   const [reminderTime, setReminderTime] = useState<string>('07:00');
+  const {
+    supported: notifSupported,
+    permission: notifPermission,
+    platform: notifPlatform,
+  } = useNotificationStatus();
   const [notes, setNotes] = useState<string>('');
   const [saving, setSaving] = useState<boolean>(false);
 
@@ -217,17 +221,12 @@ export function ScheduleWorkoutModal({
         Intl.DateTimeFormat().resolvedOptions().timeZone ||
         'America/Indiana/Indianapolis';
 
-      if (reminderEnabled && isNotificationSupported() && getNotificationPermission() === 'default') {
+      if (reminderEnabled && notifSupported && notifPermission === 'default') {
         await requestNotificationPermission().catch(() => {});
       }
 
       if (isRecurring) {
         if (recurringPreviewItems.length === 0) return;
-        if (reminderEnabled) {
-          for (const item of recurringPreviewItems.slice(0, 10)) {
-            await scheduleWorkoutReminderNotification(item).catch(() => false);
-          }
-        }
         if (onScheduleBatch) {
           onScheduleBatch(recurringPreviewItems);
         } else {
@@ -650,19 +649,30 @@ export function ScheduleWorkoutModal({
             </label>
 
             {reminderEnabled && (
-              <div className="pt-2 border-t border-[var(--border-subtle)] flex items-center justify-between gap-3">
-                <label className="text-[11px] font-semibold text-[var(--text-secondary)]">
-                  Reminder Time
-                </label>
-                <input
-                  type="time"
-                  value={reminderTime}
-                  onChange={(e) => {
-                    if (e.target.value) setReminderTime(e.target.value);
-                  }}
-                  aria-label="Reminder time"
-                  className="h-8 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] px-2.5 text-xs font-semibold tabular-nums text-[var(--text-primary)]"
-                />
+              <div className="pt-2 border-t border-[var(--border-subtle)] space-y-2">
+                <div className="flex items-center justify-between gap-3">
+                  <label className="text-[11px] font-semibold text-[var(--text-secondary)]">
+                    Reminder Time
+                  </label>
+                  <input
+                    type="time"
+                    value={reminderTime}
+                    onChange={(e) => {
+                      if (e.target.value) setReminderTime(e.target.value);
+                    }}
+                    aria-label="Reminder time"
+                    className="h-8 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] px-2.5 text-xs font-semibold tabular-nums text-[var(--text-primary)]"
+                  />
+                </div>
+                {notifPermission === 'denied' && (
+                  <p className="text-[11px] text-[var(--amber)] leading-snug">
+                    {notifPlatform === 'ios'
+                      ? 'Phone alerts are blocked — enable Notifications in iOS Settings → Foundry → Notifications.'
+                      : notifPlatform === 'android'
+                      ? 'Phone alerts are blocked — enable Notifications in Android Settings → Apps → Foundry → Notifications.'
+                      : 'Browser alerts are blocked in site settings — in-app reminder banners will still appear.'}
+                  </p>
+                )}
               </div>
             )}
           </div>

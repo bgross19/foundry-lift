@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import {
   Activity,
+  Bell,
   Bike,
   Calculator,
   Calendar,
@@ -127,9 +128,10 @@ import {
   shouldUseDesktopLineupButtons,
 } from '../lib/lineupSwipe';
 import {
-  getNotificationPermission,
-  isNotificationSupported,
+  requestExactAlarmPermission,
   sendTestLockScreenNotification,
+  syncNativeNotificationPermission,
+  useNotificationStatus,
 } from '../lib/notifications';
 import {
   PROGRESS_STAT_META,
@@ -222,6 +224,8 @@ interface Props {
   onSyncTempoHq?: () => Promise<void>;
   onDisconnectTempoHq?: (removeFuturePlanned: boolean) => Promise<void>;
   onToggleLockScreenNotifications: () => Promise<void>;
+  onRequestPhoneNotifications?: () => Promise<void>;
+  upcomingReminderCount?: number;
   onOpenWhatsNew: () => void;
   onOpenInstallPhone?: () => void;
   onOpenBilling?: () => void;
@@ -385,6 +389,8 @@ export function SettingsView({
   onSyncTempoHq,
   onDisconnectTempoHq,
   onToggleLockScreenNotifications,
+  onRequestPhoneNotifications,
+  upcomingReminderCount = 0,
   onOpenWhatsNew,
   onOpenInstallPhone,
   onOpenBilling,
@@ -396,7 +402,23 @@ export function SettingsView({
   onEnterDemoMode,
   onExitDemoMode,
 }: Props) {
-  const notifPermission = getNotificationPermission();
+  const {
+    supported: notifSupported,
+    permission: notifPermission,
+    exactAlarm: exactAlarmPermission,
+    platform: notifPlatform,
+  } = useNotificationStatus();
+  const [testNotifStatus, setTestNotifStatus] = useState<{
+    ok: boolean;
+    text: string;
+  } | null>(null);
+  const [notifBusy, setNotifBusy] = useState(false);
+
+  useEffect(() => {
+    if (notifPlatform !== 'web') {
+      void syncNativeNotificationPermission();
+    }
+  }, [notifPlatform]);
   const swipeConfig = resolveLineupSwipeConfig(settings);
   const selectedStatIds = resolveProgressStatCards(settings.progressStatCards);
 
@@ -1462,35 +1484,196 @@ export function SettingsView({
                 />
               </label>
 
-              <div className="space-y-1.5">
-                <label className="flex items-center justify-between cursor-pointer">
+              <div className="space-y-2.5 pt-1">
+                {notifPlatform !== 'web' && (
+                  <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5 font-semibold text-[var(--text-primary)]">
+                        <Bell className="h-3.5 w-3.5 text-[var(--accent)]" />
+                        <span>Phone Notifications &amp; Alerts</span>
+                      </div>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                          notifPermission === 'granted'
+                            ? 'bg-[var(--emerald-soft)] text-[var(--emerald)]'
+                            : notifPermission === 'denied'
+                            ? 'bg-red-500/15 text-red-400'
+                            : 'bg-[var(--amber-soft)] text-[var(--amber)]'
+                        }`}
+                      >
+                        {notifPermission === 'granted'
+                          ? 'Allowed'
+                          : notifPermission === 'denied'
+                          ? 'Blocked'
+                          : 'Not Enabled'}
+                      </span>
+                    </div>
+
+                    <div className="text-[11px] text-[var(--text-muted)] leading-snug">
+                      {notifPermission === 'granted'
+                        ? upcomingReminderCount > 0
+                          ? `${upcomingReminderCount} upcoming workout ${
+                              upcomingReminderCount === 1 ? 'reminder' : 'reminders'
+                            } armed on this phone.`
+                          : 'Ready for workout reminders and rest timers. Enable Reminder when scheduling a workout.'
+                        : notifPermission === 'denied'
+                        ? notifPlatform === 'ios'
+                          ? 'Enable notifications in iOS Settings → Foundry → Notifications to receive rest alerts and workout reminders.'
+                          : 'Enable notifications in Android Settings → Apps → Foundry → Notifications to receive rest alerts and workout reminders.'
+                        : 'Allow Foundry to send rest-timer alerts and scheduled workout reminders to your phone.'}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      {notifPermission === 'default' && (
+                        <button
+                          type="button"
+                          disabled={notifBusy}
+                          onClick={async () => {
+                            setNotifBusy(true);
+                            try {
+                              if (onRequestPhoneNotifications) {
+                                await onRequestPhoneNotifications();
+                              } else {
+                                await onToggleLockScreenNotifications();
+                              }
+                            } finally {
+                              setNotifBusy(false);
+                            }
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-[var(--accent)] text-white text-[11px] font-bold disabled:opacity-50"
+                        >
+                          Allow Notifications
+                        </button>
+                      )}
+                      {notifPermission === 'denied' && (
+                        <button
+                          type="button"
+                          disabled={notifBusy}
+                          onClick={async () => {
+                            setNotifBusy(true);
+                            try {
+                              await syncNativeNotificationPermission();
+                            } finally {
+                              setNotifBusy(false);
+                            }
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[11px] font-semibold text-[var(--text-primary)] disabled:opacity-50"
+                        >
+                          Recheck Permission
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                <label className="flex items-center justify-between cursor-pointer gap-3">
                   <div>
                     <div>Show timer &amp; workout on lock screen</div>
                     <div className="text-[11px] text-[var(--text-muted)]">
-                      {!isNotificationSupported()
+                      {!notifSupported
                         ? 'Not supported on this browser'
                         : notifPermission === 'denied'
-                        ? 'Blocked in browser site settings — allow Notifications to enable'
+                        ? notifPlatform === 'ios'
+                          ? 'Blocked in iOS Settings → Foundry → Notifications'
+                          : notifPlatform === 'android'
+                          ? 'Blocked in Android Settings → Apps → Foundry → Notifications'
+                          : 'Blocked in browser site settings — allow Notifications to enable'
+                        : notifPlatform === 'ios'
+                        ? 'Background rest-complete alert with sound & Apple Watch mirror when locked'
+                        : notifPlatform === 'android'
+                        ? 'Persistent lock-screen rest countdown (+30s / Skip) & rest-done alert'
                         : 'Persistent rest countdown (+30s / Skip) & rest-done alert'}
                     </div>
                   </div>
                   <input
                     type="checkbox"
-                    disabled={!isNotificationSupported()}
+                    disabled={!notifSupported}
                     checked={settings.lockScreenNotifications && notifPermission === 'granted'}
                     onChange={() => onToggleLockScreenNotifications()}
-                    className="h-4 w-4 accent-[var(--accent)]"
+                    className="h-4 w-4 shrink-0 accent-[var(--accent)]"
                   />
                 </label>
-                {settings.lockScreenNotifications && notifPermission === 'granted' && (
-                  <button
-                    type="button"
-                    onClick={() => sendTestLockScreenNotification()}
-                    className="px-2.5 py-1 rounded-lg bg-[var(--bg-surface)] text-[11px] font-semibold text-[var(--accent)]"
-                  >
-                    Send Test Lock-Screen Notification
-                  </button>
+
+                {notifPlatform === 'android' && notifPermission === 'granted' && (
+                  <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-[11px] font-semibold text-[var(--text-primary)]">
+                        Exact Timer Timing (Android)
+                      </div>
+                      <div className="text-[10px] text-[var(--text-muted)] leading-snug">
+                        {exactAlarmPermission === 'granted'
+                          ? 'Exact-second delivery enabled for rest & workout alerts.'
+                          : 'Approximate timing active — grant Alarms & reminders for exact-second alerts.'}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={notifBusy || exactAlarmPermission === 'granted'}
+                      onClick={async () => {
+                        setNotifBusy(true);
+                        try {
+                          await requestExactAlarmPermission();
+                        } finally {
+                          setNotifBusy(false);
+                        }
+                      }}
+                      className={`px-2.5 py-1 rounded-lg text-[10px] font-bold shrink-0 ${
+                        exactAlarmPermission === 'granted'
+                          ? 'bg-[var(--emerald-soft)] text-[var(--emerald)]'
+                          : 'bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[var(--accent)]'
+                      }`}
+                    >
+                      {exactAlarmPermission === 'granted' ? 'Exact Enabled' : 'Enable Exact'}
+                    </button>
+                  </div>
                 )}
+
+                {notifPermission === 'granted' &&
+                  (notifPlatform !== 'web' || settings.lockScreenNotifications) && (
+                    <div className="space-y-1">
+                      <button
+                        type="button"
+                        disabled={notifBusy}
+                        onClick={async () => {
+                          setNotifBusy(true);
+                          setTestNotifStatus(null);
+                          try {
+                            const res = await sendTestLockScreenNotification();
+                            if (res.ok) {
+                              setTestNotifStatus({
+                                ok: true,
+                                text: 'Test notification sent — check your phone notification tray or lock screen.',
+                              });
+                            } else if (res.reason === 'denied') {
+                              setTestNotifStatus({
+                                ok: false,
+                                text: 'Notifications are blocked in device/browser settings.',
+                              });
+                            } else {
+                              setTestNotifStatus({
+                                ok: false,
+                                text: 'Could not send test notification on this device.',
+                              });
+                            }
+                          } finally {
+                            setNotifBusy(false);
+                          }
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[11px] font-semibold text-[var(--accent)] disabled:opacity-50"
+                      >
+                        {notifBusy ? 'Sending…' : 'Send Test Notification'}
+                      </button>
+                      {testNotifStatus && (
+                        <div
+                          className={`text-[11px] font-medium ${
+                            testNotifStatus.ok ? 'text-[var(--emerald)]' : 'text-red-400'
+                          }`}
+                        >
+                          {testNotifStatus.text}
+                        </div>
+                      )}
+                    </div>
+                  )}
               </div>
 
               <label className="flex items-center justify-between cursor-pointer">
