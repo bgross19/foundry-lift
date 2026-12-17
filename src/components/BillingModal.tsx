@@ -29,6 +29,7 @@ import {
   type TempoHqAdjustmentEligibility,
 } from '../lib/billingClient';
 import type { EntitlementAccess, UserEntitlements } from '../lib/entitlements';
+import { isExternalWebBillingAllowed } from '../lib/nativePlatform';
 import { useBackHandler } from '../lib/useBackHandler';
 import { ReferralCard } from './ReferralCard';
 
@@ -79,9 +80,11 @@ export function BillingModal({
   const [copiedGiftId, setCopiedGiftId] = useState<string | null>(null);
   const [redeemInput, setRedeemInput] = useState('');
   const [redeemSuccessMsg, setRedeemSuccessMsg] = useState<string | null>(null);
+  const allowWebBilling = isExternalWebBillingAllowed();
 
   useEffect(() => {
     if (
+      !allowWebBilling ||
       !userEmail ||
       !billingConfig.configured ||
       entitlements.tempohqAdjustmentClaimedAt ||
@@ -102,6 +105,7 @@ export function BillingModal({
       cancelled = true;
     };
   }, [
+    allowWebBilling,
     userEmail,
     billingConfig.configured,
     entitlements.tempohqDiscountEligible,
@@ -110,7 +114,7 @@ export function BillingModal({
   ]);
 
   useEffect(() => {
-    if (!userEmail) {
+    if (!allowWebBilling || !userEmail) {
       setPurchasedGifts([]);
       return;
     }
@@ -296,6 +300,108 @@ export function BillingModal({
       // Clipboard blocked
     }
   };
+
+  if (!allowWebBilling) {
+    return (
+      <div
+        data-no-ptr="true"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Foundry Account & Access"
+        onClick={onClose}
+        className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-xs p-0 sm:p-4"
+      >
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-t-3xl sm:rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-5 safe-bottom shadow-2xl space-y-4"
+        >
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <span className="px-2 py-0.5 rounded-full bg-[var(--emerald-soft)] text-[var(--emerald)] text-[10px] font-bold uppercase">
+                Full Offline &amp; Sync Access
+              </span>
+              <h2 className="text-lg font-extrabold leading-tight mt-1.5">
+                Foundry Account &amp; Access
+              </h2>
+              <p className="text-[11px] text-[var(--text-secondary)] mt-0.5">
+                Strength, mobility, running, cycling, and physical therapy logs work 100% offline
+                on this device.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close"
+              className="h-8 w-8 rounded-full bg-[var(--bg-surface)] flex items-center justify-center text-[var(--text-secondary)] shrink-0"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+
+          <div className="space-y-2.5 text-xs">
+            <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/55 p-3.5 flex items-center justify-between gap-3">
+              <div>
+                <div className="font-bold text-[var(--text-primary)] flex items-center gap-1.5">
+                  <ShieldCheck className="h-4 w-4 text-[var(--emerald)] shrink-0" />
+                  <span>Foundry Training Studio</span>
+                </div>
+                <p className="text-[11px] text-[var(--text-secondary)] mt-0.5">
+                  All offline workout logging, timers, form guides, and analytics are active.
+                </p>
+              </div>
+              <span className="px-2.5 py-0.5 rounded-full bg-[var(--emerald-soft)] text-[var(--emerald)] text-[10px] font-bold shrink-0">
+                Active
+              </span>
+            </div>
+
+            <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/55 p-3.5 flex items-center justify-between gap-3">
+              <div>
+                <div className="font-bold text-[var(--text-primary)] flex items-center gap-1.5">
+                  <Cloud className="h-4 w-4 text-[var(--blue)] shrink-0" />
+                  <span>Cloud &amp; Device Sync</span>
+                </div>
+                <p className="text-[11px] text-[var(--text-secondary)] mt-0.5">
+                  {userEmail
+                    ? `Signed in as ${userEmail}. Existing account access syncs automatically.`
+                    : 'Sign in under Account Settings to back up workouts and sync existing account access across devices.'}
+                </p>
+              </div>
+              {!userEmail && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenAccountSettings();
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-[var(--accent)] text-white text-[11px] font-bold shrink-0"
+                >
+                  Sign In
+                </button>
+              )}
+            </div>
+          </div>
+
+          {access.hasFreePtPatientAccess &&
+            !entitlements.appUnlocked &&
+            access.canStartPtFullAppTrial && (
+              <div className="rounded-2xl border border-[var(--emerald)]/40 bg-[var(--emerald-soft)]/70 p-3.5 space-y-2 text-xs">
+                <div className="font-bold text-[var(--text-primary)] flex items-center gap-1.5">
+                  <HeartPulse className="h-4 w-4 text-[var(--emerald)] shrink-0" />
+                  <span>Physical Therapy Plan Active — 7-Day Full-App Trial Available</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onStartPtFullAppTrial?.()}
+                  className="px-3.5 py-2 rounded-xl bg-[var(--emerald)] text-white text-xs font-bold shadow-xs hover:brightness-110 transition"
+                >
+                  Start 7-Day Full-App Trial
+                </button>
+              </div>
+            )}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div

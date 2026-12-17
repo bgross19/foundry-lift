@@ -158,6 +158,7 @@ import {
 import {
   closeExternalAuthBrowser,
   getNativePlatform,
+  isExternalWebBillingAllowed,
   isNativePlatform,
   openExternalAuthUrl,
   registerNativeBackButtonHandler,
@@ -567,7 +568,9 @@ export function App() {
     const cached = loadCachedEntitlements(userId);
     if (cached) setEntitlements(cached);
     void fetchUserEntitlements(userId).then(setEntitlements);
-    void fetchStripeBillingConfig().then(setBillingConfig);
+    if (isExternalWebBillingAllowed()) {
+      void fetchStripeBillingConfig().then(setBillingConfig);
+    }
   }, [userId]);
 
   useEffect(() => {
@@ -2223,14 +2226,16 @@ export function App() {
         </div>
 
         <div className="space-y-2 pt-4 border-t border-[var(--border-subtle)] text-xs">
-          <button
-            type="button"
-            onClick={() => setShowInstallPhoneModal(true)}
-            className="w-full h-9 px-3 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-[var(--accent)] font-semibold flex items-center gap-2 text-[var(--text-primary)]"
-          >
-            <Smartphone className="h-3.5 w-3.5 text-[var(--accent)] shrink-0" />
-            <span>Get on Your Phone</span>
-          </button>
+          {!isNativePlatform() && (
+            <button
+              type="button"
+              onClick={() => setShowInstallPhoneModal(true)}
+              className="w-full h-9 px-3 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-[var(--accent)] font-semibold flex items-center gap-2 text-[var(--text-primary)]"
+            >
+              <Smartphone className="h-3.5 w-3.5 text-[var(--accent)] shrink-0" />
+              <span>Get on Your Phone</span>
+            </button>
+          )}
 
           <button
             type="button"
@@ -2239,11 +2244,13 @@ export function App() {
           >
             <span className="flex items-center gap-2">
               <CreditCard className="h-3.5 w-3.5 text-[var(--blue)] shrink-0" />
-              <span>Plans &amp; Billing</span>
+              <span>{isExternalWebBillingAllowed() ? 'Plans & Billing' : 'Account & Access'}</span>
             </span>
             <span className="text-[10px] font-bold text-[var(--emerald)]">
               {entitlements.appUnlocked
                 ? 'Unlocked'
+                : !isExternalWebBillingAllowed()
+                ? 'Full Access'
                 : entitlementAccess.isPtOnlyMode
                 ? entitlementAccess.canStartPtFullAppTrial
                   ? 'PT Free · 7d Trial'

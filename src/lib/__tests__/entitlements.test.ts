@@ -15,6 +15,7 @@ import {
   saveCachedEntitlements,
   type UserEntitlements,
 } from '../entitlements';
+import { isExternalWebBillingAllowed } from '../nativePlatform';
 import type { TrialStatus } from '../trial';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -314,5 +315,10 @@ describe('Model 2 entitlements ("Buy Once, Optional Sync Pass")', () => {
     );
     expect(isPtOnlyPlannedWorkout({ sport: 'mobility', strengthDayKey: 'mobility' })).toBe(false);
     expect(isPtOnlyPlannedWorkout({ sport: 'run' })).toBe(false);
+  });
+
+  it('disables external web Stripe billing on native iOS/Android platforms while keeping web enabled', () => {
+    expect(isExternalWebBillingAllowed(true)).toBe(false);
+    expect(isExternalWebBillingAllowed(false)).toBe(true);
   });
 });

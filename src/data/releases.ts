@@ -10,6 +10,15 @@ export interface ReleaseNote {
  */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '2.40.2',
+    date: '2026-12-17',
+    title: 'Mobile App Store Account & Access Polish',
+    highlights: [
+      'Streamlined Account & Access settings inside the iOS and Android apps so native builds stay clean and store-compliant while syncing your Foundry account seamlessly across devices.',
+      'Removed redundant web/QR phone-install prompts when already running inside the native iOS or Android app.',
+    ],
+  },
+  {
     version: '2.40.1',
     date: '2026-12-17',
     title: 'On-Demand Exercise Movement Previews',
