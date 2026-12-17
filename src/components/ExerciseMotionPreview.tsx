@@ -15,18 +15,17 @@ export function ExerciseMotionPreview({
   caption,
 }: Props) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  const [reducedMotion, setReducedMotion] = useState(false);
-  const [isPlaying, setIsPlaying] = useState(true);
+  const [isPlaying, setIsPlaying] = useState(false);
   const [videoError, setVideoError] = useState(false);
 
   useEffect(() => {
     setVideoError(false);
-    const prefersReduced =
-      typeof window !== 'undefined' &&
-      typeof window.matchMedia === 'function' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    setReducedMotion(prefersReduced);
-    setIsPlaying(!prefersReduced);
+    setIsPlaying(false);
+    const video = videoRef.current;
+    if (video) {
+      video.pause();
+      video.currentTime = 0;
+    }
   }, [motionSrc, posterSrc]);
 
   const showVideo = Boolean(motionSrc) && !videoError;
@@ -54,16 +53,16 @@ export function ExerciseMotionPreview({
               ref={videoRef}
               src={motionSrc}
               poster={posterSrc}
-              autoPlay={!reducedMotion}
               loop
               muted
               playsInline
-              preload="metadata"
+              preload="none"
               aria-label={alt}
+              onClick={handleTogglePlayback}
               onPlay={() => setIsPlaying(true)}
               onPause={() => setIsPlaying(false)}
               onError={() => setVideoError(true)}
-              className="w-full aspect-[3/2] object-cover block"
+              className="w-full aspect-[3/2] object-cover block cursor-pointer"
             />
             <button
               type="button"
@@ -74,12 +73,12 @@ export function ExerciseMotionPreview({
               {isPlaying ? (
                 <>
                   <Pause className="h-3 w-3" />
-                  <span>Motion · Pause</span>
+                  <span>Pause Motion</span>
                 </>
               ) : (
                 <>
                   <Play className="h-3 w-3" />
-                  <span>Paused · Play</span>
+                  <span>Play Motion</span>
                 </>
               )}
             </button>
