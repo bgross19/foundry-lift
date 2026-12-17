@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ArrowDown, ArrowUp, Bike, Footprints, Plus, Repeat, Trash2, X, Zap } from 'lucide-react';
+import { ArrowDown, ArrowUp, Bell, Bike, Footprints, Plus, Repeat, Trash2, X, Zap } from 'lucide-react';
 import {
   BIKE_WORKOUT_TEMPLATES,
   createRunStepId,
@@ -16,6 +16,10 @@ import {
 } from '../engine/runningZones';
 import { CYCLING_POWER_ZONE_META } from '../lib/enduranceSports';
 import { formatDuration } from '../lib/format';
+import {
+  requestNotificationPermission,
+  useNotificationStatus,
+} from '../lib/notifications';
 import { useBackHandler } from '../lib/useBackHandler';
 import type {
   PaceZoneId,
@@ -606,6 +610,18 @@ export function RunWorkoutModal({
     initialWorkout?.priority ?? defaultTemplate.priority
   );
   const [notes, setNotes] = useState(initialWorkout?.notes ?? '');
+  const [reminderEnabled, setReminderEnabled] = useState<boolean>(
+    Boolean(initialWorkout?.reminderEnabled)
+  );
+  const [reminderTime, setReminderTime] = useState<string>(
+    initialWorkout?.reminderTime ?? '07:00'
+  );
+  const [saving, setSaving] = useState(false);
+  const {
+    supported: notifSupported,
+    permission: notifPermission,
+    platform: notifPlatform,
+  } = useNotificationStatus();
   const [steps, setSteps] = useState<RunWorkoutNode[]>(
     initialWorkout?.steps && initialWorkout.steps.length > 0
       ? initialWorkout.steps
@@ -709,31 +725,46 @@ export function RunWorkoutModal({
       ? { ...leaf, durationValue: leaf.durationUnit === 'm' ? 400 : 1 }
       : leaf;
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const cleanTitle = title.trim() || (sport === 'bike' ? 'Planned Ride' : 'Planned Run');
-    const sanitizedSteps: RunWorkoutNode[] = steps.map((node) =>
-      node.kind === 'step'
-        ? sanitizeLeaf(node)
-        : { ...node, steps: node.steps.map(sanitizeLeaf) }
-    );
-    const sanitizedTotals = estimateRunWorkoutTotals(sanitizedSteps, paceProfile, sport);
-    const now = new Date().toISOString();
-    onSave({
-      ...(initialWorkout ?? {}),
-      id: initialWorkout?.id ?? `plan-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-      scheduledDate,
-      sport,
-      title: cleanTitle,
-      notes: notes.trim(),
-      status: initialWorkout?.status ?? 'planned',
-      runCategory,
-      priority,
-      estimatedDistanceMeters: sanitizedTotals.distanceMeters,
-      estimatedDurationSec: sanitizedTotals.durationSec,
-      steps: sanitizedSteps,
-      updatedAt: now,
-    });
+    setSaving(true);
+    try {
+      if (reminderEnabled && notifSupported && notifPermission === 'default') {
+        await requestNotificationPermission().catch(() => {});
+      }
+      const tz =
+        Intl.DateTimeFormat().resolvedOptions().timeZone ||
+        'America/Indiana/Indianapolis';
+      const cleanTitle = title.trim() || (sport === 'bike' ? 'Planned Ride' : 'Planned Run');
+      const sanitizedSteps: RunWorkoutNode[] = steps.map((node) =>
+        node.kind === 'step'
+          ? sanitizeLeaf(node)
+          : { ...node, steps: node.steps.map(sanitizeLeaf) }
+      );
+      const sanitizedTotals = estimateRunWorkoutTotals(sanitizedSteps, paceProfile, sport);
+      const now = new Date().toISOString();
+      await onSave({
+        ...(initialWorkout ?? {}),
+        id: initialWorkout?.id ?? `plan-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        scheduledDate,
+        sport,
+        title: cleanTitle,
+        notes: notes.trim(),
+        status: initialWorkout?.status ?? 'planned',
+        runCategory,
+        priority,
+        estimatedDistanceMeters: sanitizedTotals.distanceMeters,
+        estimatedDurationSec: sanitizedTotals.durationSec,
+        steps: sanitizedSteps,
+        reminderEnabled,
+        reminderTime: reminderEnabled ? reminderTime : null,
+        reminderTimezone: reminderEnabled ? tz : null,
+        reminderSentAt: reminderEnabled ? initialWorkout?.reminderSentAt ?? null : null,
+        updatedAt: now,
+      });
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -1087,6 +1118,60 @@ export function RunWorkoutModal({
             </div>
           </div>
 
+          <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3.5 space-y-2.5">
+            <label className="flex items-start justify-between gap-3 cursor-pointer">
+              <div className="flex items-start gap-2.5">
+                <Bell
+                  className={`h-4 w-4 mt-0.5 shrink-0 ${
+                    reminderEnabled ? 'text-[var(--accent)]' : 'text-[var(--text-muted)]'
+                  }`}
+                />
+                <div>
+                  <div className="text-xs font-bold text-[var(--text-primary)]">
+                    Send Reminder Notification?
+                  </div>
+                  <div className="text-[11px] text-[var(--text-muted)] leading-snug mt-0.5">
+                    Sends a phone alert (native app) and in-app banner at the chosen time.
+                  </div>
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                checked={reminderEnabled}
+                onChange={(e) => setReminderEnabled(e.target.checked)}
+                className="h-4 w-4 mt-0.5 accent-[var(--accent)] shrink-0"
+              />
+            </label>
+
+            {reminderEnabled && (
+              <div className="pt-2 border-t border-[var(--border-subtle)] space-y-2">
+                <div className="flex items-center justify-between gap-3">
+                  <label className="text-[11px] font-semibold text-[var(--text-secondary)]">
+                    Reminder Time
+                  </label>
+                  <input
+                    type="time"
+                    value={reminderTime}
+                    onChange={(e) => {
+                      if (e.target.value) setReminderTime(e.target.value);
+                    }}
+                    aria-label="Run reminder time"
+                    className="h-8 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] px-2.5 text-xs font-semibold tabular-nums text-[var(--text-primary)]"
+                  />
+                </div>
+                {notifPermission === 'denied' && (
+                  <p className="text-[11px] text-[var(--amber)] leading-snug">
+                    {notifPlatform === 'ios'
+                      ? 'Phone alerts are blocked — enable Notifications in iOS Settings → Foundry → Notifications.'
+                      : notifPlatform === 'android'
+                      ? 'Phone alerts are blocked — enable Notifications in Android Settings → Apps → Foundry → Notifications.'
+                      : 'Browser alerts are blocked in site settings — in-app reminder banners will still appear.'}
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
+
           <label className="block space-y-1">
             <span className="font-medium text-[var(--text-secondary)] block">
               Coach / Athlete Notes (optional)
@@ -1102,9 +1187,14 @@ export function RunWorkoutModal({
 
           <button
             type="submit"
-            className="w-full h-11 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white font-bold text-sm"
+            disabled={saving}
+            className="w-full h-11 rounded-xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white font-bold text-sm disabled:opacity-50"
           >
-            {initialWorkout ? 'Save Workout Changes' : 'Add to Plan Calendar'}
+            {saving
+              ? 'Saving…'
+              : initialWorkout
+              ? 'Save Workout Changes'
+              : 'Add to Plan Calendar'}
           </button>
         </form>
       </div>

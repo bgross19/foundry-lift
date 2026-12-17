@@ -1,12 +1,102 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EXERCISE_MAP } from '../../data/exercises';
 import type { PlannedWorkout } from '../../types/running';
 import type { Workout } from '../../types/workout';
+
+const mockState = {
+  platform: 'web' as 'ios' | 'android' | 'web',
+  native: false,
+  checkPermissionsDisplay: 'prompt' as string,
+  requestPermissionsDisplay: 'granted' as string,
+  areEnabledValue: true,
+  exactAlarm: 'denied' as 'granted' | 'denied',
+  changeExactAlarm: 'granted' as 'granted' | 'denied',
+  pendingNotifications: [] as Array<{
+    id: number;
+    title?: string;
+    body?: string;
+    schedule?: { at?: Date | string };
+  }>,
+  actionListeners: [] as Array<(event: { actionId: string; notification?: { extra?: unknown } }) => void>,
+  appStateListeners: [] as Array<(state: { isActive: boolean }) => void>,
+};
+
+const localNotificationsMock = {
+  checkPermissions: vi.fn(async () => ({ display: mockState.checkPermissionsDisplay })),
+  requestPermissions: vi.fn(async () => ({ display: mockState.requestPermissionsDisplay })),
+  areEnabled: vi.fn(async () => ({ value: mockState.areEnabledValue })),
+  checkExactNotificationSetting: vi.fn(async () => ({ exact_alarm: mockState.exactAlarm })),
+  changeExactNotificationSetting: vi.fn(async () => ({
+    exact_alarm: mockState.changeExactAlarm,
+  })),
+  registerActionTypes: vi.fn(async (_opts: unknown) => {}),
+  createChannel: vi.fn(async (_channel: { id: string } & Record<string, unknown>) => {}),
+  schedule: vi.fn(async (opts: { notifications: Array<{ id: number }> }) => ({
+    notifications: opts.notifications.map((n) => ({ id: n.id })),
+  })),
+  cancel: vi.fn(async () => {}),
+  removeDeliveredNotificationsById: vi.fn(async () => {}),
+  getPending: vi.fn(async () => ({ notifications: mockState.pendingNotifications })),
+  addListener: vi.fn(
+    async (
+      _eventName: string,
+      cb: (event: { actionId: string; notification?: { extra?: unknown } }) => void
+    ) => {
+      mockState.actionListeners.push(cb);
+      return { remove: async () => {} };
+    }
+  ),
+};
+
+const appMock = {
+  addListener: vi.fn(async (_eventName: string, cb: (state: { isActive: boolean }) => void) => {
+    mockState.appStateListeners.push(cb);
+    return { remove: async () => {} };
+  }),
+};
+
+vi.mock('@capacitor/core', () => ({
+  Capacitor: {
+    isNativePlatform: () => mockState.native,
+    getPlatform: () => mockState.platform,
+  },
+}));
+
+vi.mock('@capacitor/local-notifications', () => ({
+  LocalNotifications: localNotificationsMock,
+}));
+
+vi.mock('@capacitor/app', () => ({
+  App: appMock,
+}));
+
 import {
   ACTIVE_WORKOUT_TAG,
+  ANDROID_CHANNEL_REMINDERS,
+  ANDROID_CHANNEL_REST_ALERTS,
+  ANDROID_CHANNEL_WORKOUT_STATUS,
+  buildUpcomingNativeReminders,
   buildWorkoutNotificationPayload,
+  cancelWorkoutReminderNotification,
   checkDueInAppReminders,
+  clearWorkoutNotifications,
   findNextPendingSet,
+  getExactAlarmPermission,
+  getNotificationPermission,
+  hashPlannedIdToNotifId,
+  initNativeNotifications,
+  NATIVE_ACTIVE_ID,
+  NATIVE_REST_ACTION_TYPE,
+  NATIVE_REST_DONE_ID,
+  NATIVE_TEST_ID,
+  requestNotificationPermission,
+  resetNotificationStateForTests,
+  scheduleRestCompleteNotification,
+  sendTestLockScreenNotification,
+  showActiveWorkoutNotification,
+  subscribeNativeNotificationAction,
+  syncNativeNotificationPermission,
+  syncScheduledWorkoutReminders,
 } from '../notifications';
 
 describe('lock-screen workout notification builder', () => {
@@ -205,5 +295,304 @@ describe('scheduled workout reminder checks', () => {
 
     const due = checkDueInAppReminders(planned, now);
     expect(due.map((p) => p.id)).toEqual(['due-1']);
+  });
+
+  it('builds sorted upcoming reminders capped at maxCount and handles 00:xx times', () => {
+    const now = new Date(2026, 11, 17, 0, 15, 0).getTime();
+    const planned: PlannedWorkout[] = [
+      {
+        id: 'past-1',
+        scheduledDate: '2026-12-17',
+        sport: 'strength',
+        title: 'Past Midnight',
+        notes: '',
+        status: 'planned',
+        reminderEnabled: true,
+        reminderTime: '00:10',
+        updatedAt: new Date(now).toISOString(),
+      },
+      {
+        id: 'midnight-next',
+        scheduledDate: '2026-12-18',
+        sport: 'run',
+        title: 'Early Track',
+        notes: '6x400m',
+        status: 'planned',
+        reminderEnabled: true,
+        reminderTime: '00:30',
+        updatedAt: new Date(now).toISOString(),
+      },
+      {
+        id: 'today-evening',
+        scheduledDate: '2026-12-17',
+        sport: 'bike',
+        title: 'Zone 2 Spin',
+        notes: '',
+        status: 'planned',
+        reminderEnabled: true,
+        reminderTime: '18:00',
+        updatedAt: new Date(now).toISOString(),
+      },
+      {
+        id: 'done-1',
+        scheduledDate: '2026-12-19',
+        sport: 'strength',
+        title: 'Completed Lift',
+        notes: '',
+        status: 'completed',
+        reminderEnabled: true,
+        reminderTime: '07:00',
+        updatedAt: new Date(now).toISOString(),
+      },
+    ];
+
+    const upcoming = buildUpcomingNativeReminders(planned, now, 10);
+    expect(upcoming.map((r) => r.plannedWorkoutId)).toEqual(['today-evening', 'midnight-next']);
+    expect(upcoming[1].at.getHours()).toBe(0);
+    expect(upcoming[1].at.getMinutes()).toBe(30);
+    expect(upcoming[1].body).toContain('Planned run — 6x400m');
+  });
+});
+
+describe('native iOS & Android notification wiring', () => {
+  beforeEach(() => {
+    resetNotificationStateForTests();
+    vi.clearAllMocks();
+    mockState.platform = 'web';
+    mockState.native = false;
+    mockState.checkPermissionsDisplay = 'prompt';
+    mockState.requestPermissionsDisplay = 'granted';
+    mockState.areEnabledValue = true;
+    mockState.exactAlarm = 'denied';
+    mockState.changeExactAlarm = 'granted';
+    mockState.pendingNotifications = [];
+    mockState.actionListeners = [];
+    mockState.appStateListeners = [];
+  });
+
+  afterEach(() => {
+    resetNotificationStateForTests();
+  });
+
+  it('starts native permission as default until synced and maps OS status accurately', async () => {
+    mockState.native = true;
+    mockState.platform = 'android';
+    expect(getNotificationPermission()).toBe('default');
+
+    mockState.checkPermissionsDisplay = 'prompt';
+    expect(await syncNativeNotificationPermission()).toBe('default');
+
+    // Even if display is granted, Android app-level notification toggle off resolves to denied
+    mockState.checkPermissionsDisplay = 'granted';
+    mockState.areEnabledValue = false;
+    mockState.exactAlarm = 'denied';
+    expect(await syncNativeNotificationPermission()).toBe('denied');
+    expect(getExactAlarmPermission()).toBe('denied');
+
+    mockState.areEnabledValue = true;
+    mockState.exactAlarm = 'granted';
+    expect(await syncNativeNotificationPermission()).toBe('granted');
+    expect(getExactAlarmPermission()).toBe('granted');
+  });
+
+  it('initializes Android channels, action types, and native action forwarding without fake sounds', async () => {
+    mockState.native = true;
+    mockState.platform = 'android';
+    mockState.checkPermissionsDisplay = 'granted';
+    mockState.areEnabledValue = true;
+
+    await initNativeNotifications();
+
+    expect(localNotificationsMock.registerActionTypes).toHaveBeenCalledWith({
+      types: [
+        {
+          id: NATIVE_REST_ACTION_TYPE,
+          actions: [
+            { id: 'add_30s', title: '+30s', foreground: true },
+            { id: 'skip_rest', title: 'Skip Rest', foreground: true },
+          ],
+        },
+      ],
+    });
+    expect(localNotificationsMock.createChannel).toHaveBeenCalledTimes(3);
+    const channelIds = localNotificationsMock.createChannel.mock.calls.map(
+      (c) => (c[0] as { id: string }).id
+    );
+    expect(channelIds).toEqual([
+      ANDROID_CHANNEL_REST_ALERTS,
+      ANDROID_CHANNEL_WORKOUT_STATUS,
+      ANDROID_CHANNEL_REMINDERS,
+    ]);
+    for (const [channel] of localNotificationsMock.createChannel.mock.calls) {
+      expect(channel).not.toHaveProperty('sound');
+    }
+
+    const received: string[] = [];
+    const unsub = subscribeNativeNotificationAction((ev) => received.push(ev.actionId));
+    mockState.actionListeners[0]?.({ actionId: 'add_30s' });
+    mockState.actionListeners[0]?.({ actionId: 'skip_rest' });
+    unsub();
+    expect(received).toEqual(['add_30s', 'skip_rest']);
+  });
+
+  it('skips ongoing polling on iOS and schedules background rest-complete alerts with default sound', async () => {
+    mockState.native = true;
+    mockState.platform = 'ios';
+    mockState.checkPermissionsDisplay = 'granted';
+    await syncNativeNotificationPermission();
+
+    await showActiveWorkoutNotification({
+      title: 'Rest 1:30 · Ends 7:15 AM',
+      body: 'Next: Bench Press · 1/3 sets',
+      tag: ACTIVE_WORKOUT_TAG,
+      renotify: false,
+      silent: true,
+      requireInteraction: true,
+      actions: [{ action: 'add_30s', title: '+30s' }],
+    });
+    expect(localNotificationsMock.schedule).not.toHaveBeenCalled();
+
+    const futureMs = Date.now() + 90_000;
+    await scheduleRestCompleteNotification({
+      endsAtMs: futureMs,
+      nextExerciseName: 'Barbell Bench Press',
+      nextSetSummary: '185 lbs × 6',
+      soundEnabled: true,
+    });
+    expect(localNotificationsMock.schedule).toHaveBeenCalledTimes(1);
+    const scheduled = localNotificationsMock.schedule.mock.calls[0][0].notifications[0];
+    expect(scheduled).toMatchObject({
+      id: NATIVE_REST_DONE_ID,
+      sound: 'default',
+      foreground: false,
+      interruptionLevel: 'active',
+      schedule: { at: new Date(futureMs), allowWhileIdle: true },
+    });
+  });
+
+  it('schedules Android ongoing status with isExactNotification: false and clears both pending and delivered notifications', async () => {
+    mockState.native = true;
+    mockState.platform = 'android';
+    mockState.checkPermissionsDisplay = 'granted';
+    mockState.areEnabledValue = true;
+    mockState.exactAlarm = 'denied';
+    await syncNativeNotificationPermission();
+
+    await showActiveWorkoutNotification({
+      title: 'Rest 1:00 · Ends 7:15 AM',
+      body: 'Next: Squat · 2/4 sets',
+      tag: ACTIVE_WORKOUT_TAG,
+      renotify: false,
+      silent: true,
+      requireInteraction: true,
+      actions: [
+        { action: 'add_30s', title: '+30s' },
+        { action: 'skip_rest', title: 'Skip Rest' },
+      ],
+    });
+    const ongoingNotif = localNotificationsMock.schedule.mock.calls[0][0].notifications[0];
+    expect(ongoingNotif).toMatchObject({
+      id: NATIVE_ACTIVE_ID,
+      channelId: ANDROID_CHANNEL_WORKOUT_STATUS,
+      ongoing: true,
+      autoCancel: false,
+      smallIcon: 'ic_stat_foundry',
+      iconColor: '#EA580C',
+      isExactNotification: false,
+      actionTypeId: NATIVE_REST_ACTION_TYPE,
+    });
+
+    await scheduleRestCompleteNotification({
+      endsAtMs: Date.now() + 60_000,
+      nextExerciseName: 'Squat',
+      nextSetSummary: '225 lbs × 5',
+    });
+    const restNotif = localNotificationsMock.schedule.mock.calls[1][0].notifications[0];
+    expect(restNotif).toMatchObject({
+      id: NATIVE_REST_DONE_ID,
+      channelId: ANDROID_CHANNEL_REST_ALERTS,
+      isExactNotification: false,
+    });
+
+    await clearWorkoutNotifications();
+    expect(localNotificationsMock.cancel).toHaveBeenCalledWith({
+      notifications: [{ id: NATIVE_ACTIVE_ID }, { id: NATIVE_REST_DONE_ID }],
+    });
+    expect(localNotificationsMock.removeDeliveredNotificationsById).toHaveBeenCalledWith({
+      ids: [NATIVE_ACTIVE_ID, NATIVE_REST_DONE_ID],
+    });
+  });
+
+  it('sends test notification with foreground: true and returns failure reason when denied', async () => {
+    mockState.native = true;
+    mockState.platform = 'ios';
+    mockState.checkPermissionsDisplay = 'denied';
+    mockState.requestPermissionsDisplay = 'denied';
+
+    const deniedRes = await sendTestLockScreenNotification();
+    expect(deniedRes).toEqual({ ok: false, reason: 'denied' });
+
+    mockState.checkPermissionsDisplay = 'granted';
+    const okRes = await sendTestLockScreenNotification();
+    expect(okRes).toEqual({ ok: true });
+    const testNotif = localNotificationsMock.schedule.mock.calls[0][0].notifications[0];
+    expect(testNotif).toMatchObject({
+      id: NATIVE_TEST_ID,
+      foreground: true,
+      sound: 'default',
+      isExactNotification: false,
+    });
+  });
+
+  it('reconciles scheduled workout reminders without prompting when denied and cancels stale IDs', async () => {
+    mockState.native = true;
+    mockState.platform = 'android';
+    mockState.checkPermissionsDisplay = 'prompt';
+    await syncNativeNotificationPermission();
+
+    const futureWorkout: PlannedWorkout = {
+      id: 'pw-future-1',
+      scheduledDate: '2099-05-01',
+      sport: 'strength',
+      title: 'Upper Body',
+      notes: '',
+      status: 'planned',
+      reminderEnabled: true,
+      reminderTime: '06:45',
+      updatedAt: '2026-12-17T00:00:00.000Z',
+    };
+
+    // Does not prompt when permission is not granted
+    expect(await syncScheduledWorkoutReminders([futureWorkout])).toBe(0);
+    expect(requestNotificationPermission).toBeDefined();
+    expect(localNotificationsMock.requestPermissions).not.toHaveBeenCalled();
+
+    // Once granted, reconciles pending reminders
+    mockState.checkPermissionsDisplay = 'granted';
+    mockState.areEnabledValue = true;
+    await syncNativeNotificationPermission();
+
+    const staleId = 99001;
+    mockState.pendingNotifications = [
+      { id: staleId, title: 'Old Reminder', body: 'Stale', schedule: { at: new Date('2099-01-01T07:00:00') } },
+      { id: NATIVE_ACTIVE_ID, title: 'Active Workout' }, // non-reminder ID must not be touched
+    ];
+
+    const syncedCount = await syncScheduledWorkoutReminders([futureWorkout]);
+    expect(syncedCount).toBe(1);
+    expect(localNotificationsMock.cancel).toHaveBeenCalledWith({
+      notifications: [{ id: staleId }],
+    });
+    const scheduledReminder = localNotificationsMock.schedule.mock.calls[0][0].notifications[0];
+    expect(scheduledReminder).toMatchObject({
+      id: hashPlannedIdToNotifId('pw-future-1'),
+      channelId: ANDROID_CHANNEL_REMINDERS,
+      isExactNotification: false,
+    });
+
+    await cancelWorkoutReminderNotification('pw-future-1');
+    expect(localNotificationsMock.removeDeliveredNotificationsById).toHaveBeenCalledWith({
+      ids: [hashPlannedIdToNotifId('pw-future-1')],
+    });
   });
 });

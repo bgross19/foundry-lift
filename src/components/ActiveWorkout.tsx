@@ -54,13 +54,17 @@ import {
 import { computeWorkoutVolume, formatDuration, formatRest } from '../lib/format';
 import { isTimedExercise } from '../lib/liftDetail';
 import { getExercisePoseMedia } from '../lib/exerciseMedia';
+import { getNativePlatform, isNativePlatform } from '../lib/nativePlatform';
 import {
   buildWorkoutNotificationPayload,
+  cancelRestCompleteNotification,
   clearWorkoutNotifications,
   findNextPendingSet,
-  getNotificationPermission,
+  scheduleRestCompleteNotification,
   showActiveWorkoutNotification,
   showRestCompleteNotification,
+  subscribeNativeNotificationAction,
+  useNotificationStatus,
 } from '../lib/notifications';
 import { loadRestTimer, saveRestTimer } from '../lib/storage';
 import { useWakeLock } from '../lib/wakeLock';
@@ -275,8 +279,16 @@ export function ActiveWorkout({
       if (current >= restTimer.endsAtMs!) {
         playRestCompleteChime(settings.soundEnabled);
         if (settings.lockScreenNotifications) {
-          const next = findNextPendingSet(workoutRef.current, exerciseMap, settings.units);
-          showRestCompleteNotification(next?.exerciseName ?? null, next?.setSummary ?? null);
+          if (!isNativePlatform()) {
+            const next = findNextPendingSet(workoutRef.current, exerciseMap, settings.units);
+            showRestCompleteNotification(
+              next?.exerciseName ?? null,
+              next?.setSummary ?? null,
+              settings.soundEnabled
+            );
+          } else if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+            void cancelRestCompleteNotification();
+          }
         }
         setRestTimer(null);
       }
@@ -301,18 +313,37 @@ export function ActiveWorkout({
 
   // Listen to lock-screen notification action buttons (+30s / Skip Rest)
   useEffect(() => {
-    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
-    const onSwMessage = (event: MessageEvent) => {
-      const data = event.data;
-      if (!data || data.type !== 'FOUNDRY_TIMER_ACTION') return;
-      if (data.action === 'add_30s') {
-        adjustRest(30);
-      } else if (data.action === 'skip_rest') {
-        setRestTimer(null);
-      }
+    const cleanups: Array<() => void> = [];
+
+    if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+      const onSwMessage = (event: MessageEvent) => {
+        const data = event.data;
+        if (!data || data.type !== 'FOUNDRY_TIMER_ACTION') return;
+        if (data.action === 'add_30s') {
+          adjustRest(30);
+        } else if (data.action === 'skip_rest') {
+          setRestTimer(null);
+        }
+      };
+      navigator.serviceWorker.addEventListener('message', onSwMessage);
+      cleanups.push(() => navigator.serviceWorker.removeEventListener('message', onSwMessage));
+    }
+
+    if (isNativePlatform()) {
+      cleanups.push(
+        subscribeNativeNotificationAction((event) => {
+          if (event.actionId === 'add_30s') {
+            adjustRest(30);
+          } else if (event.actionId === 'skip_rest') {
+            setRestTimer(null);
+          }
+        })
+      );
+    }
+
+    return () => {
+      for (const cleanup of cleanups) cleanup();
     };
-    navigator.serviceWorker.addEventListener('message', onSwMessage);
-    return () => navigator.serviceWorker.removeEventListener('message', onSwMessage);
   }, []);
 
   useEffect(() => {
@@ -347,15 +378,43 @@ export function ActiveWorkout({
     };
   }, [workout]);
 
+  const { permission: notifPermission } = useNotificationStatus();
   const lockScreenActive =
-    settings.lockScreenNotifications && getNotificationPermission() === 'granted';
+    settings.lockScreenNotifications && notifPermission === 'granted';
 
   const statsRef = useRef(stats);
   statsRef.current = stats;
 
-  // Keep lock-screen notification synced with active workout & rest timer
+  // Schedule native background rest-complete alert (fires reliably when screen is locked)
+  useEffect(() => {
+    if (!isNativePlatform()) return;
+    if (!lockScreenActive || !restTimer?.endsAtMs || restTimer.endsAtMs <= Date.now() + 500) {
+      void cancelRestCompleteNotification();
+      return;
+    }
+    const next = findNextPendingSet(workoutRef.current, exerciseMap, settings.units);
+    void scheduleRestCompleteNotification({
+      endsAtMs: restTimer.endsAtMs,
+      nextExerciseName: next?.exerciseName ?? null,
+      nextSetSummary: next?.setSummary ?? null,
+      soundEnabled: settings.soundEnabled,
+    });
+    return () => {
+      void cancelRestCompleteNotification();
+    };
+  }, [
+    lockScreenActive,
+    restTimer?.endsAtMs,
+    stats.completedSets,
+    settings.soundEnabled,
+    settings.units,
+    exerciseMap,
+  ]);
+
+  // Keep lock-screen notification synced with active workout & rest timer (Android + Web)
   useEffect(() => {
     if (!lockScreenActive) return;
+    if (getNativePlatform() === 'ios') return;
 
     const pushNotif = () => {
       const currentWorkout = workoutRef.current;

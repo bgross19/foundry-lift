@@ -157,17 +157,24 @@ import {
 } from './lib/intervalsClient';
 import {
   closeExternalAuthBrowser,
+  getNativePlatform,
   isNativePlatform,
   openExternalAuthUrl,
   registerNativeBackButtonHandler,
   registerNativeDeepLinkHandler,
 } from './lib/nativePlatform';
 import {
+  buildUpcomingNativeReminders,
+  cancelAllScheduledWorkoutReminders,
   cancelWorkoutReminderNotification,
   checkDueInAppReminders,
   clearWorkoutNotifications,
+  initNativeNotifications,
   requestNotificationPermission,
   showScheduledReminderBrowserNotification,
+  subscribeNativeNotificationAction,
+  syncScheduledWorkoutReminders,
+  useNotificationStatus,
 } from './lib/notifications';
 import {
   clearPendingTempoHqToken,
@@ -316,6 +323,7 @@ export function App() {
   const [requestedOpenSchedule, setRequestedOpenSchedule] = useState(false);
   const [requestedSettingsSection, setRequestedSettingsSection] =
     useState<DesktopSettingsSectionId | null>(null);
+  const { permission: notifPermission } = useNotificationStatus();
   const [dismissedReminderIds, setDismissedReminderIds] = useState<Set<string>>(() => new Set());
   const [reminderNowMs, setReminderNowMs] = useState<number>(() => Date.now());
   const [stravaStatus, setStravaStatus] = useState<StravaStatus>(() => loadStravaStatus());
@@ -339,6 +347,8 @@ export function App() {
   const [stravaMessage, setStravaMessage] = useState<string | null>(null);
 
   const [activeDraft, setActiveDraft] = useState<Workout | null>(() => loadActiveDraft());
+  const activeDraftRef = useRef<Workout | null>(activeDraft);
+  activeDraftRef.current = activeDraft;
   const [isWorkoutFullscreen, setIsWorkoutFullscreen] = useState<boolean>(() =>
     Boolean(activeDraft)
   );
@@ -453,9 +463,48 @@ export function App() {
   );
 
   useEffect(() => {
+    if (isNativePlatform()) {
+      void initNativeNotifications();
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!isNativePlatform()) return;
+    return subscribeNativeNotificationAction((event) => {
+      if (event.actionId === 'tap' && event.extra?.kind === 'workout_reminder') {
+        if (activeDraftRef.current) return;
+        const sport = event.extra.sport;
+        setTab(sport === 'run' || sport === 'bike' ? 'plan' : 'train');
+      }
+    });
+  }, []);
+
+  useEffect(() => {
     const id = window.setInterval(() => setReminderNowMs(Date.now()), 60_000);
     return () => window.clearInterval(id);
   }, []);
+
+  const upcomingReminderCount = useMemo(
+    () => buildUpcomingNativeReminders(plannedWorkouts, reminderNowMs).length,
+    [plannedWorkouts, reminderNowMs]
+  );
+
+  const reminderSyncSignature = useMemo(
+    () =>
+      plannedWorkouts
+        .filter((pw) => pw.status === 'planned' && pw.reminderEnabled)
+        .map(
+          (pw) =>
+            `${pw.id}|${pw.scheduledDate}|${pw.reminderTime ?? '07:00'}|${pw.title}|${pw.sport}|${pw.notes ?? ''}|${pw.strengthSnapshot?.exercises?.length ?? 0}`
+        )
+        .join(';'),
+    [plannedWorkouts]
+  );
+
+  useEffect(() => {
+    if (!isNativePlatform() || demoMode || notifPermission !== 'granted') return;
+    void syncScheduledWorkoutReminders(plannedWorkouts);
+  }, [reminderSyncSignature, notifPermission, demoMode, plannedWorkouts]);
 
   const dueReminderWorkouts = useMemo(() => {
     const due = checkDueInAppReminders(plannedWorkouts, new Date(reminderNowMs));
@@ -1483,9 +1532,30 @@ export function App() {
       handleUpdateSettings({ lockScreenNotifications: true });
     } else {
       handleUpdateSettings({ lockScreenNotifications: false });
+      const platform = getNativePlatform();
       setStravaMessage(
         perm === 'denied'
-          ? 'Notifications are blocked in your browser/device settings — allow notifications for Foundry to show lock-screen timers.'
+          ? platform === 'ios'
+            ? 'Notifications are blocked in iOS Settings → Foundry → Notifications.'
+            : platform === 'android'
+            ? 'Notifications are blocked in Android Settings → Apps → Foundry → Notifications.'
+            : 'Notifications are blocked in your browser site settings — allow notifications for Foundry to show lock-screen timers.'
+          : 'Notification permission was not granted.'
+      );
+    }
+  };
+
+  const handleRequestPhoneNotifications = async () => {
+    const perm = await requestNotificationPermission();
+    if (perm !== 'granted') {
+      const platform = getNativePlatform();
+      setStravaMessage(
+        perm === 'denied'
+          ? platform === 'ios'
+            ? 'Notifications are off — enable them in iOS Settings → Foundry → Notifications.'
+            : platform === 'android'
+            ? 'Notifications are off — enable them in Android Settings → Apps → Foundry → Notifications.'
+            : 'Notifications are blocked in your browser site settings.'
           : 'Notification permission was not granted.'
       );
     }
@@ -1516,6 +1586,7 @@ export function App() {
       await sb.auth.signOut();
     }
     await clearWorkoutNotifications();
+    await cancelAllScheduledWorkoutReminders();
     clearLocalUserData();
     resetLocalReactState();
     setUserId(null);
@@ -1535,6 +1606,7 @@ export function App() {
       await sb.auth.signOut().catch(() => {});
     }
     await clearWorkoutNotifications();
+    await cancelAllScheduledWorkoutReminders();
     clearLocalUserData();
     saveTrialStartedAt(null);
     setTrialStartedAt(null);
@@ -2721,6 +2793,8 @@ export function App() {
                 onSyncTempoHq={handleSyncTempoHq}
                 onDisconnectTempoHq={handleDisconnectTempoHq}
                 onToggleLockScreenNotifications={handleToggleLockScreenNotifications}
+                onRequestPhoneNotifications={handleRequestPhoneNotifications}
+                upcomingReminderCount={upcomingReminderCount}
                 onOpenWhatsNew={() => setShowWhatsNew(true)}
                 onOpenInstallPhone={() => setShowInstallPhoneModal(true)}
                 onOpenBilling={() => setShowBillingModal(true)}
