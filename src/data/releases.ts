@@ -10,6 +10,15 @@ export interface ReleaseNote {
  */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '2.40.1',
+    date: '2026-12-17',
+    title: 'On-Demand Exercise Movement Previews',
+    highlights: [
+      'Disabled automatic playback on exercise movement loops so lift detail cards open cleanly on the static form illustration.',
+      'Kept full on-demand playback control—tap any exercise preview or the Play Motion pill whenever you want to watch the movement loop.',
+    ],
+  },
+  {
     version: '2.40.0',
     date: '2026-12-17',
     title: 'Native iOS & Android Phone Alerts, Background Rest Timers & Reminder Sync',
