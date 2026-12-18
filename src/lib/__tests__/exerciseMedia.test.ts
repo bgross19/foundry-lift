@@ -127,7 +127,7 @@ describe('exercise pose illustrations', () => {
     }
   });
 
-  it('resolves looping motion URLs across the full 123-exercise catalog (14 PT, 10 mobility, and all 99 Strength Batch 1–3 exercises)', () => {
+  it('resolves looping motion URLs across the 119 opted-in exercises while keeping 4 exercises static-image-only', () => {
     expect(getExerciseMotionMedia('pt_clamshell', false)).toBeNull();
     expect(
       getExerciseMotionMedia('unknown_exercise', true, { forceAnimated: true })
@@ -137,7 +137,6 @@ describe('exercise pose illustrations', () => {
       'pt_clamshell',
       'pt_monster_walk',
       'pt_straight_leg_raise',
-      'pt_terminal_knee_extension',
       'pt_step_down',
       'pt_wall_sit_iso',
       'pt_eccentric_heel_drop',
@@ -148,7 +147,6 @@ describe('exercise pose illustrations', () => {
       'pt_bird_dog',
       'pt_glute_bridge_march',
       'pt_chin_tuck',
-      'mob_90_90_hip',
       'mob_worlds_greatest',
       'mob_couch_stretch',
       'mob_hamstring_floss',
@@ -227,8 +225,6 @@ describe('exercise pose illustrations', () => {
       'cable_face_pull',
       'bb_curl',
       'db_incline_curl',
-      'db_hammer_curl',
-      'db_alternating_curl',
       'cable_curl',
       'preacher_curl_machine',
       'hanging_leg_raise',
@@ -258,13 +254,26 @@ describe('exercise pose illustrations', () => {
       'hollow_body_hold',
       'side_plank',
     ];
-    expect(optedInIds.length).toBe(ALL_EXERCISE_POSE_MEDIA.length);
+    const staticOnlyIds = [
+      'pt_terminal_knee_extension',
+      'mob_90_90_hip',
+      'db_hammer_curl',
+      'db_alternating_curl',
+    ];
+    expect(optedInIds.length + staticOnlyIds.length).toBe(ALL_EXERCISE_POSE_MEDIA.length);
     for (const id of optedInIds) {
       const motion = getExerciseMotionMedia(id, true);
       expect(motion).not.toBeNull();
       expect(motion?.mp4Src).toContain(`media/exercises/${id}.mp4`);
       expect(motion?.posterSrc).toContain(`exercises/${id}.jpg`);
     }
+    for (const id of staticOnlyIds) {
+      expect(getExerciseMotionMedia(id, true)).toBeNull();
+      expect(getExercisePoseMedia(id, true)?.src).toContain(`exercises/${id}.jpg`);
+    }
+
+    expect(getExerciseMotionMedia('bb_back_squat', true)?.mp4Src).toContain('?v=2');
+    expect(getExercisePoseMedia('db_hammer_curl', true)?.src).toContain('?v=2');
 
     const customBase = getExerciseMotionMedia('bb_curl', true, {
       forceAnimated: true,

@@ -10,6 +10,15 @@ export interface ReleaseNote {
  */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '2.40.3',
+    date: '2026-12-17',
+    title: 'Exercise Form Illustrations & Movement Loop Polish',
+    highlights: [
+      'Refined 25 movement loops across PT, mobility, and strength exercises for full range of motion, proper biomechanics, and smoother seamless looping.',
+      'Upgraded 5 form illustrations (Seated Leg Curl, Barbell Deadlift, Dumbbell Hammer Curl, Active Hamstring Stretch & Floss, and 90/90 Hip Switches) and kept precision lifts cleanly on crisp static illustrations.',
+    ],
+  },
+  {
     version: '2.40.2',
     date: '2026-12-17',
     title: 'Mobile App Store Account & Access Polish',

@@ -9,7 +9,6 @@ export const ANIMATED_EXERCISE_IDS: ReadonlySet<string> = new Set<string>([
   'pt_clamshell',
   'pt_monster_walk',
   'pt_straight_leg_raise',
-  'pt_terminal_knee_extension',
   'pt_step_down',
   'pt_wall_sit_iso',
   'pt_eccentric_heel_drop',
@@ -20,7 +19,6 @@ export const ANIMATED_EXERCISE_IDS: ReadonlySet<string> = new Set<string>([
   'pt_bird_dog',
   'pt_glute_bridge_march',
   'pt_chin_tuck',
-  'mob_90_90_hip',
   'mob_worlds_greatest',
   'mob_couch_stretch',
   'mob_hamstring_floss',
@@ -99,8 +97,6 @@ export const ANIMATED_EXERCISE_IDS: ReadonlySet<string> = new Set<string>([
   'cable_face_pull',
   'bb_curl',
   'db_incline_curl',
-  'db_hammer_curl',
-  'db_alternating_curl',
   'cable_curl',
   'preacher_curl_machine',
   'hanging_leg_raise',
@@ -390,7 +386,7 @@ const EXERCISE_POSE_ENTRIES: Record<string, ExercisePoseMedia> = {
     filename: "bb_ohp.jpg",
     figure: "female",
     alt: "Illustration of Standing Barbell Overhead Press proper form and position",
-    caption: "Squeeze glutes & abs tight, press bar straight up and tuck head through.",
+    caption: "Squeeze glutes & abs tight, lower bar behind head to nape, and press straight overhead.",
   },
   "db_seated_ohp": {
     id: "db_seated_ohp",
@@ -1003,6 +999,42 @@ const EXERCISE_POSE_ENTRIES: Record<string, ExercisePoseMedia> = {
   },
 };
 
+export const EXERCISE_POSE_REVISIONS: Readonly<Record<string, number>> = {
+  bb_conventional_dl: 2,
+  seated_leg_curl: 2,
+  db_hammer_curl: 2,
+  mob_hamstring_floss: 2,
+  mob_90_90_hip: 2,
+};
+
+export const EXERCISE_MOTION_REVISIONS: Readonly<Record<string, number>> = {
+  pt_clamshell: 2,
+  pt_monster_walk: 2,
+  pt_shoulder_ext_rotation: 2,
+  mob_hamstring_floss: 2,
+  mob_thoracic_open_book: 2,
+  bb_back_squat: 2,
+  goblet_squat: 2,
+  db_walking_lunge: 2,
+  bb_rdl: 2,
+  db_rdl: 2,
+  bb_conventional_dl: 2,
+  trap_bar_deadlift: 2,
+  trap_bar_farmers_carry: 2,
+  nordic_curl: 2,
+  hack_squat: 2,
+  seated_leg_curl: 2,
+  bb_bench_press: 2,
+  db_incline_press: 2,
+  weighted_dip: 2,
+  bb_ohp: 2,
+  bb_bent_row: 2,
+  inverted_row: 2,
+  lat_pulldown: 2,
+  ab_wheel_rollout: 2,
+  suitcase_carry: 2,
+};
+
 export const ALL_EXERCISE_POSE_MEDIA: ExercisePoseMedia[] = Object.values(
   EXERCISE_POSE_ENTRIES
 );
@@ -1016,8 +1048,10 @@ export function getExercisePoseMedia(
   if (!entry) return null;
   const rawBase = import.meta.env?.BASE_URL ?? '/';
   const base = rawBase.endsWith('/') ? rawBase : `${rawBase}/`;
+  const rev = EXERCISE_POSE_REVISIONS[exerciseId];
+  const suffix = rev ? `?v=${rev}` : '';
   return {
-    src: `${base}exercises/${entry.filename}`,
+    src: `${base}exercises/${entry.filename}${suffix}`,
     alt: entry.alt,
     caption: entry.caption,
   };
@@ -1031,15 +1065,17 @@ export function resolveExerciseMotionUrl(
   const rawOverride =
     baseOverride !== undefined ? baseOverride : env?.VITE_EXERCISE_MEDIA_BASE_URL ?? '';
   const customBase = typeof rawOverride === 'string' ? rawOverride.trim().replace(/\/+$/, '') : '';
+  const rev = EXERCISE_MOTION_REVISIONS[exerciseId];
+  const suffix = rev ? `?v=${rev}` : '';
   if (customBase) {
-    return `${customBase}/${exerciseId}.mp4`;
+    return `${customBase}/${exerciseId}.mp4${suffix}`;
   }
   const rawBase = env?.BASE_URL ?? '/';
   if (rawBase === './' || rawBase === '.') {
-    return `https://app.foundrylift.com/media/exercises/${exerciseId}.mp4`;
+    return `https://app.foundrylift.com/media/exercises/${exerciseId}.mp4${suffix}`;
   }
   const base = rawBase.endsWith('/') ? rawBase : `${rawBase}/`;
-  return `${base}media/exercises/${exerciseId}.mp4`;
+  return `${base}media/exercises/${exerciseId}.mp4${suffix}`;
 }
 
 export function getExerciseMotionMedia(
