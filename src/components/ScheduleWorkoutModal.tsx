@@ -11,6 +11,7 @@ import {
   clampPtDurationWeeks,
   suggestWeekdaysForFrequency,
 } from '../engine/physicalTherapy';
+import { isExternalWebBillingAllowed } from '../lib/nativePlatform';
 import {
   requestNotificationPermission,
   scheduleWorkoutReminderNotification,
@@ -623,13 +624,19 @@ export function ScheduleWorkoutModal({
                     Send Reminder Notification?
                   </div>
                   <div className="text-[11px] text-[var(--text-muted)] leading-snug mt-0.5">
-                    {!isSignedIn
+                    {!isExternalWebBillingAllowed()
+                      ? 'Sends a local phone alert and in-app banner at the chosen time.'
+                      : !isSignedIn
                       ? 'Sends a local phone/browser alert and in-app banner (sign in + Sync Pass required for cloud email reminders).'
                       : billingEnforced && !canUseCloudSync
                       ? 'Local phone/browser alerts included. Cloud email reminders require Cloud & Watch Sync Pass.'
                       : 'Sends a phone alert (native app), email reminder (Sync Pass), and in-app banner at the chosen time.'}
                   </div>
-                  {isSignedIn && billingEnforced && !canUseCloudSync && onOpenBilling && (
+                  {isExternalWebBillingAllowed() &&
+                    isSignedIn &&
+                    billingEnforced &&
+                    !canUseCloudSync &&
+                    onOpenBilling && (
                     <button
                       type="button"
                       onClick={onOpenBilling}

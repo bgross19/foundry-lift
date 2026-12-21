@@ -11,6 +11,7 @@ import {
 import { COPYRIGHT_NOTICE } from '../data/legal';
 import { formatGymProfileLabel, SPLITS } from '../data/splits';
 import { signInWithGoogle } from '../lib/googleAuth';
+import { isExternalWebBillingAllowed } from '../lib/nativePlatform';
 import { getSupabaseClient } from '../lib/supabase';
 import { isSupabaseConfigured } from '../lib/supabaseConfig';
 import type {
@@ -249,9 +250,15 @@ export function OnboardingModal({
               <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/70 p-3 flex items-start gap-2.5">
                 <Cloud className="h-4 w-4 text-[var(--blue)] mt-0.5 shrink-0" />
                 <div>
-                  <div className="font-bold">Start Free Right Now or Test for 7 Days</div>
+                  <div className="font-bold">
+                    {isExternalWebBillingAllowed()
+                      ? 'Start Free Right Now or Test for 7 Days'
+                      : 'Offline-First with Optional Cloud Sync'}
+                  </div>
                   <div className="text-[11px] text-[var(--text-secondary)]">
-                    Answer 3 quick setup questions, then create a free account or try Foundry risk-free for 7 days.
+                    {isExternalWebBillingAllowed()
+                      ? 'Answer 3 quick setup questions, then create a free account or try Foundry risk-free for 7 days.'
+                      : 'Answer 3 quick setup questions, then start training locally right away or create a free account to sync across devices.'}
                   </div>
                 </div>
               </div>
@@ -608,10 +615,14 @@ export function OnboardingModal({
                         }
                         className="w-full h-11 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:border-[var(--accent)] text-sm font-bold text-[var(--text-primary)] transition"
                       >
-                        Test Free for 7 Days
+                        {isExternalWebBillingAllowed()
+                          ? 'Test Free for 7 Days'
+                          : 'Continue Offline (No Account Needed)'}
                       </button>
                       <p className="text-[11px] text-center text-[var(--text-muted)]">
-                        Try Foundry completely offline for 7 days. Sign up anytime to keep your workouts &amp; unlock unlimited access.
+                        {isExternalWebBillingAllowed()
+                          ? 'Try Foundry completely offline for 7 days. Sign up anytime to keep your workouts & unlock unlimited access.'
+                          : 'Train completely offline on this device. Sign in anytime under Settings to back up and sync across devices.'}
                       </p>
                     </div>
                   </>
