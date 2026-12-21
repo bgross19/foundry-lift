@@ -10,6 +10,15 @@ export interface ReleaseNote {
  */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '2.40.4',
+    date: '2026-12-21',
+    title: 'Cloud Sync & Background Stability Fix',
+    highlights: [
+      'Fixed a background sync loop that could repeatedly re-check TempoHQ connection status during an active session.',
+      'Stopped automatic background Garmin Connect polling while direct Garmin API approval is pending, keeping cloud sync fast and error-free.',
+    ],
+  },
+  {
     version: '2.40.3',
     date: '2026-12-17',
     title: 'Exercise Form Illustrations & Movement Loop Polish',
