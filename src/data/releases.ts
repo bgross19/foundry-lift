@@ -10,6 +10,15 @@ export interface ReleaseNote {
  */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '2.40.5',
+    date: '2026-12-21',
+    title: 'iOS Layout & Native Onboarding Polish',
+    highlights: [
+      'Fixed iOS input auto-zoom and right-edge clipping when filling out onboarding or account forms inside the native iOS app.',
+      'Streamlined onboarding and Settings copy inside native iOS and Android builds to keep account sync and offline tracking clean and straightforward.',
+    ],
+  },
+  {
     version: '2.40.4',
     date: '2026-12-21',
     title: 'Cloud Sync & Background Stability Fix',

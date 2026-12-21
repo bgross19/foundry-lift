@@ -1695,12 +1695,16 @@ export function SettingsView({
                   <div>
                     <div className="flex items-center gap-1.5 flex-wrap">
                       <span className="font-semibold">Weekly Progress Email &amp; Foundry Wrapped</span>
-                      <span className="px-1.5 py-0.5 rounded-full bg-[var(--blue-soft)] text-[var(--blue)] text-[10px] font-bold">
-                        Sync Pass
-                      </span>
+                      {isExternalWebBillingAllowed() && (
+                        <span className="px-1.5 py-0.5 rounded-full bg-[var(--blue-soft)] text-[var(--blue)] text-[10px] font-bold">
+                          Sync Pass
+                        </span>
+                      )}
                     </div>
                     <div className="text-[11px] text-[var(--text-muted)]">
-                      Opt-in weekly recaps plus monthly &amp; annual Foundry Wrapped summaries (included with Cloud &amp; Watch Sync Pass).
+                      {isExternalWebBillingAllowed()
+                        ? 'Opt-in weekly recaps plus monthly & annual Foundry Wrapped summaries (included with Cloud & Watch Sync Pass).'
+                        : 'Opt-in weekly recaps plus monthly & annual Foundry Wrapped summaries when signed in.'}
                     </div>
                   </div>
                 </div>
@@ -1713,7 +1717,10 @@ export function SettingsView({
                 />
               </div>
 
-              {entitlementAccess?.billingEnforced && !entitlementAccess?.canUseCloudSync && onOpenBilling && (
+              {isExternalWebBillingAllowed() &&
+                entitlementAccess?.billingEnforced &&
+                !entitlementAccess?.canUseCloudSync &&
+                onOpenBilling && (
                 <div className="rounded-xl border border-[var(--blue)]/35 bg-[var(--blue-soft)]/50 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
                   <span className="text-[var(--text-secondary)]">
                     Cloud email progress digests, Foundry Wrapped &amp; workout email reminders require Cloud &amp; Watch Sync Pass.
@@ -3975,9 +3982,11 @@ export function SettingsView({
             subtitle="Connect Claude, ChatGPT, Shortcuts, or scripts with a personal API key"
             icon={<Terminal className="h-4 w-4 text-[var(--blue)]" />}
             badge={
-              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[var(--blue-soft)] text-[var(--blue)]">
-                Sync Pass
-              </span>
+              isExternalWebBillingAllowed() ? (
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[var(--blue-soft)] text-[var(--blue)]">
+                  Sync Pass
+                </span>
+              ) : undefined
             }
             isOpen={isSectionOpen('developer_api')}
             onToggle={() => toggleSection('developer_api')}
@@ -4327,9 +4336,11 @@ export function SettingsView({
                     <div className="flex items-center gap-1.5">
                       <Calendar className="h-3.5 w-3.5 text-[var(--blue)] shrink-0" />
                       <span className="font-bold">Live Calendar Feed (.ics)</span>
-                      <span className="px-1.5 py-0.5 rounded-full bg-[var(--blue-soft)] text-[var(--blue)] text-[9px] font-bold">
-                        Sync Pass
-                      </span>
+                      {isExternalWebBillingAllowed() && (
+                        <span className="px-1.5 py-0.5 rounded-full bg-[var(--blue-soft)] text-[var(--blue)] text-[9px] font-bold">
+                          Sync Pass
+                        </span>
+                      )}
                     </div>
                   </div>
                   <p className="text-[11px] text-[var(--text-muted)]">
@@ -4393,9 +4404,11 @@ export function SettingsView({
                     <div className="flex items-center gap-1.5">
                       <Cloud className="h-3.5 w-3.5 text-[var(--emerald)] shrink-0" />
                       <span className="font-bold">Cloud Backup Snapshots</span>
-                      <span className="px-1.5 py-0.5 rounded-full bg-[var(--blue-soft)] text-[var(--blue)] text-[9px] font-bold">
-                        Sync Pass
-                      </span>
+                      {isExternalWebBillingAllowed() && (
+                        <span className="px-1.5 py-0.5 rounded-full bg-[var(--blue-soft)] text-[var(--blue)] text-[9px] font-bold">
+                          Sync Pass
+                        </span>
+                      )}
                     </div>
                     <span className="text-[10px] text-[var(--text-muted)]">
                       {snapshots.length}/10 saved
