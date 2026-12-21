@@ -69,3 +69,9 @@ export const BILLING_ENFORCEMENT_ENABLED: boolean = false;
  * Set to `false` when the Founding Member window closes.
  */
 export const FOUNDING_MEMBER_PROMO_ENABLED: boolean = true;
+
+/**
+ * Gates direct Garmin Connect API calls (`garmin-bridge` Edge Function)
+ * until Garmin Business Access approval is granted and the Edge Function is deployed.
+ */
+export const GARMIN_BRIDGE_ENABLED: boolean = false;

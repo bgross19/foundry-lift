@@ -97,6 +97,7 @@ import {
 } from './lib/entitlements';
 import {
   capturePractitionerPreviewFromUrl,
+  GARMIN_BRIDGE_ENABLED,
   isCoachingFeaturesAvailable,
   isPractitionerPreviewEnabled,
   isPtWorkspaceAvailable,
@@ -295,6 +296,8 @@ const EMPTY_STRAVA_RUNS: StravaRunSummary[] = [];
 export function App() {
   const [tab, setTab] = useState<TabId>('train');
   const [settings, setSettings] = useState<UserSettings>(() => loadSettings());
+  const settingsRef = useRef<UserSettings>(settings);
+  settingsRef.current = settings;
   const [workouts, setWorkouts] = useState<Workout[]>(() => loadWorkouts());
   const [preferences, setPreferences] = useState<Record<string, ExercisePreference>>(() =>
     loadPreferences()
@@ -345,6 +348,16 @@ export function App() {
     Boolean(loadPendingTempoHqToken())
   );
   const tempoHqAutoSyncedRef = useRef<string | null>(null);
+  const tempoHqStatusCacheRef = useRef<{
+    userId: string;
+    status: TempoHqLinkStatus;
+  } | null>(null);
+  const tempoHqStatusInFlightRef = useRef<{
+    userId: string;
+    promise: Promise<TempoHqLinkStatus>;
+  } | null>(null);
+  const tempoHqStatusRef = useRef<TempoHqLinkStatus>(tempoHqStatus);
+  tempoHqStatusRef.current = tempoHqStatus;
   const [stravaMessage, setStravaMessage] = useState<string | null>(null);
 
   const [activeDraft, setActiveDraft] = useState<Workout | null>(() => loadActiveDraft());
@@ -743,7 +756,13 @@ export function App() {
   }, []);
 
   const refreshGarminData = useCallback(async (uid: string | null) => {
-    if (!uid || (typeof navigator !== 'undefined' && !navigator.onLine)) return;
+    if (
+      !GARMIN_BRIDGE_ENABLED ||
+      !uid ||
+      (typeof navigator !== 'undefined' && !navigator.onLine)
+    ) {
+      return;
+    }
     try {
       const st = await fetchGarminStatus();
       setGarminStatus(st);
@@ -1188,19 +1207,44 @@ export function App() {
     notifyBackStateChanged();
   }, [tab, isWorkoutFullscreen, activeDraft]);
 
-  const commitSettings = (next: UserSettings) => {
-    const stamped = { ...next, updatedAt: new Date().toISOString() };
-    setSettings(stamped);
-    if (demoModeRef.current) return;
-    saveSettings(stamped);
-    const q = enqueueSyncOp({ type: 'upsert_settings', payload: stamped });
-    setPendingSyncCount(q.length);
-    if (userId) runSync(userId, false);
-  };
+  const persistAndSyncSettings = useCallback(
+    (stamped: UserSettings) => {
+      if (demoModeRef.current) return;
+      saveSettings(stamped);
+      const q = enqueueSyncOp({ type: 'upsert_settings', payload: stamped });
+      setPendingSyncCount(q.length);
+      if (userId) runSync(userId, false);
+    },
+    [userId, runSync]
+  );
 
-  const handleUpdateSettings = (patch: Partial<UserSettings>) => {
-    commitSettings({ ...settings, ...patch });
-  };
+  const commitSettings = useCallback(
+    (next: UserSettings) => {
+      const stamped = { ...next, updatedAt: new Date().toISOString() };
+      settingsRef.current = stamped;
+      setSettings(stamped);
+      persistAndSyncSettings(stamped);
+    },
+    [persistAndSyncSettings]
+  );
+
+  const handleUpdateSettings = useCallback(
+    (patch: Partial<UserSettings>) => {
+      const updatedAt = new Date().toISOString();
+      const next = { ...settingsRef.current, ...patch, updatedAt };
+      settingsRef.current = next;
+      setSettings((prev) => ({
+        ...prev,
+        ...patch,
+        updatedAt,
+      }));
+      persistAndSyncSettings(next);
+    },
+    [persistAndSyncSettings]
+  );
+
+  const handleUpdateSettingsRef = useRef(handleUpdateSettings);
+  handleUpdateSettingsRef.current = handleUpdateSettings;
 
   const handleSelectGymPreset = (preset: SavedGymProfileId) => {
     commitSettings({
@@ -1692,6 +1736,7 @@ export function App() {
     try {
       const res = await syncTempoHqWorkouts();
       const nextStatus = await fetchTempoHqStatus();
+      tempoHqStatusCacheRef.current = { userId, status: nextStatus };
       setTempoHqStatus(nextStatus);
       await runSync(userId, true);
       setStravaMessage(
@@ -1712,7 +1757,9 @@ export function App() {
     async (removeFuturePlanned: boolean) => {
       if (!userId) return;
       await disconnectTempoHq(removeFuturePlanned);
-      setTempoHqStatus({ ...DEFAULT_TEMPOHQ_STATUS });
+      const resetStatus = { ...DEFAULT_TEMPOHQ_STATUS };
+      tempoHqStatusCacheRef.current = { userId, status: resetStatus };
+      setTempoHqStatus(resetStatus);
       await runSync(userId, true);
       setStravaMessage('Disconnected TempoHQ calendar sync.');
     },
@@ -1721,11 +1768,39 @@ export function App() {
 
   useEffect(() => {
     if (!userId || demoMode) {
+      tempoHqStatusCacheRef.current = null;
+      tempoHqStatusInFlightRef.current = null;
+      if (!userId) {
+        tempoHqAutoSyncedRef.current = null;
+      }
       setTempoHqStatus(DEFAULT_TEMPOHQ_STATUS);
       return;
     }
     let cancelled = false;
     const pendingToken = loadPendingTempoHqToken();
+
+    const getSessionTempoHqStatus = (): Promise<TempoHqLinkStatus> => {
+      const cached = tempoHqStatusCacheRef.current;
+      if (cached && cached.userId === userId) {
+        return Promise.resolve(cached.status);
+      }
+      const inFlight = tempoHqStatusInFlightRef.current;
+      if (inFlight && inFlight.userId === userId) {
+        return inFlight.promise;
+      }
+      const promise = fetchTempoHqStatus()
+        .then((status) => {
+          tempoHqStatusCacheRef.current = { userId, status };
+          return status;
+        })
+        .finally(() => {
+          if (tempoHqStatusInFlightRef.current?.promise === promise) {
+            tempoHqStatusInFlightRef.current = null;
+          }
+        });
+      tempoHqStatusInFlightRef.current = { userId, promise };
+      return promise;
+    };
 
     const runTempoHqSetup = async () => {
       if (pendingToken) {
@@ -1735,12 +1810,13 @@ export function App() {
           const res = await exchangeTempoHqConnectToken(pendingToken);
           if (cancelled) return;
           if (!loadSettings().runnerFeaturesEnabled) {
-            handleUpdateSettings({ runnerFeaturesEnabled: true });
+            handleUpdateSettingsRef.current({ runnerFeaturesEnabled: true });
           }
           const [nextEnt, nextSt] = await Promise.all([
             fetchUserEntitlements(userId),
             fetchTempoHqStatus(),
           ]);
+          tempoHqStatusCacheRef.current = { userId, status: nextSt };
           if (cancelled) return;
           setEntitlements(nextEnt);
           setTempoHqStatus(nextSt);
@@ -1764,9 +1840,11 @@ export function App() {
         }
       }
 
-      const st = await fetchTempoHqStatus();
+      const st = await getSessionTempoHqStatus();
       if (cancelled) return;
-      setTempoHqStatus(st);
+      if (tempoHqStatusRef.current !== st) {
+        setTempoHqStatus(st);
+      }
 
       if (
         st.connected &&
@@ -1778,6 +1856,7 @@ export function App() {
           const syncRes = await syncTempoHqWorkouts();
           if (cancelled) return;
           const refreshedSt = await fetchTempoHqStatus();
+          tempoHqStatusCacheRef.current = { userId, status: refreshedSt };
           if (!cancelled) setTempoHqStatus(refreshedSt);
           if (syncRes.upsertedCount > 0 || syncRes.removedCount > 0) {
             await runSync(userId, true);
@@ -1792,7 +1871,7 @@ export function App() {
     return () => {
       cancelled = true;
     };
-  }, [userId, demoMode, entitlementAccess.canUseCloudSync, handleUpdateSettings, runSync, setTab]);
+  }, [userId, demoMode, entitlementAccess.canUseCloudSync, runSync, setTab]);
 
   const handleExportJsonBackup = () => {
     const backup = {

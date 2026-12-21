@@ -1,12 +1,15 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   buildGarminRedirectUri,
   DEFAULT_GARMIN_STATUS,
+  fetchGarminStatus,
   GARMIN_OAUTH_STATE_PREFIX,
   isGarminOAuthState,
   normalizeGarminStatus,
 } from '../garminClient';
+import { GARMIN_BRIDGE_ENABLED } from '../featureFlags';
 import { NATIVE_OAUTH_CALLBACK_URL } from '../googleAuth';
+import * as supabaseModule from '../supabase';
 
 describe('garminClient helpers', () => {
   it('recognizes Garmin OAuth PKCE state values accurately', () => {
@@ -44,5 +47,14 @@ describe('garminClient helpers', () => {
       permissions: ['ACTIVITY_EXPORT', 'WORKOUT_IMPORT'],
       connectedAt: '2026-12-10T14:00:00Z',
     });
+  });
+
+  it('gates fetchGarminStatus when GARMIN_BRIDGE_ENABLED is false without invoking Supabase', async () => {
+    expect(GARMIN_BRIDGE_ENABLED).toBe(false);
+    const getClientSpy = vi.spyOn(supabaseModule, 'getSupabaseClient');
+    const status = await fetchGarminStatus();
+    expect(status).toEqual(DEFAULT_GARMIN_STATUS);
+    expect(getClientSpy).not.toHaveBeenCalled();
+    getClientSpy.mockRestore();
   });
 });

@@ -4,6 +4,7 @@ import type {
   PlannedWorkout,
   RunningPaceProfile,
 } from '../types/running';
+import { GARMIN_BRIDGE_ENABLED } from './featureFlags';
 import { NATIVE_OAUTH_CALLBACK_URL } from './googleAuth';
 import { getSupabaseClient } from './supabase';
 
@@ -73,6 +74,9 @@ async function invokeGarminBridge<T>(body: Record<string, unknown>): Promise<T> 
 }
 
 export async function fetchGarminStatus(): Promise<GarminStatus> {
+  if (!GARMIN_BRIDGE_ENABLED) {
+    return { ...DEFAULT_GARMIN_STATUS };
+  }
   const raw = await invokeGarminBridge<unknown>({ action: 'get_status' });
   return normalizeGarminStatus(raw);
 }
