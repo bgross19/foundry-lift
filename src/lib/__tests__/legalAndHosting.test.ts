@@ -91,6 +91,16 @@ describe('legal notices & Cloudflare hosting config', () => {
     expect(PT_WORKSPACE_ENABLED).toBe(false);
     expect(BILLING_ENFORCEMENT_ENABLED).toBe(false);
 
+    const privacyHtml = fs.readFileSync(
+      new URL('../../../public/privacy.html', import.meta.url),
+      'utf8'
+    );
+    expect(privacyHtml).toContain('Apple Health');
+    expect(privacyHtml).toContain('Health Connect');
+    expect(privacyHtml).toContain('ExerciseSession');
+    expect(privacyHtml).toContain('SleepSession');
+    expect(privacyHtml).toContain('never sold');
+
     const termsHtml = fs.readFileSync(
       new URL('../../../public/terms.html', import.meta.url),
       'utf8'
