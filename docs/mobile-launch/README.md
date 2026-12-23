@@ -61,7 +61,7 @@ Each module below is already implemented with automatic native Capacitor detecti
 2. **Android (Closed Test -> Production)**:
    - Run `npx cap open android`, generate a release keystore (back up safely outside git), build signed `.aab`, and upload to **Closed Testing**.
    - Invite 12+ testers to opt in for 14 continuous days, then apply for Production access.
-   - **Automated Play Console CI (`.github/workflows/android-play-console.yml`)**: Builds a signed `app-release.aab` (with Temurin Java 21 + `jarsigner -verify -strict`), archives it as a workflow artifact, and uploads it via `r0adkll/upload-google-play@v1` on manual dispatch or `v*` tag push.
+   - **Automated Play Console CI (`.github/workflows/android-play-console.yml`)**: Builds a signed `app-release.aab` (with Temurin Java 21 + `jarsigner -verify`), archives it as a workflow artifact, and uploads it via `r0adkll/upload-google-play@v1` on manual dispatch or `v*` tag push.
      - Required GitHub Actions secrets: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`, and `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` (raw or base64 JSON).
      - Play Console prerequisite: Grant the Google Cloud service account **Release manager** (or target track) permissions in **Google Play Console -> Users and permissions**.
      - Keep `release_status: draft` until initial app publishing is live; leave `version_code` / `version_name` blank to default to `android/app/build.gradle`.
