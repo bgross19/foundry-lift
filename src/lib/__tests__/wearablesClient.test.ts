@@ -76,5 +76,21 @@ describe('wearablesClient helpers', () => {
       strainScore: null,
     };
     expect(shouldSuggestWearableRecoveryAction(shortSleepFitbit)).toBe(true);
+
+    const sleepOnlyHealthConnect = {
+      provider: 'health_connect' as const,
+      recordedDate: '2026-12-23',
+      readinessScore: null,
+      sleepScore: null,
+      sleepDurationMin: 315,
+      hrvMs: null,
+      restingHr: null,
+      strainScore: null,
+    };
+    expect(formatRecoverySummaryBadge(sleepOnlyHealthConnect)).toBe(
+      'Health Connect · 5h 15m sleep'
+    );
+    expect(computeWearableReadinessNote(sleepOnlyHealthConnect)?.level).toBe('low');
+    expect(shouldSuggestWearableRecoveryAction(sleepOnlyHealthConnect)).toBe(true);
   });
 });

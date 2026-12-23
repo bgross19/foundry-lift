@@ -3385,8 +3385,9 @@ export function SettingsView({
                 </span>
               </div>
               <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
-                Logs completed lifts &amp; mobility sessions to close Exercise rings, pulls HRV &amp;
-                sleep recovery, and sends structured runs to Apple Watch (WorkoutKit).
+                {nativeHealthInfo.platform === 'android'
+                  ? 'Logs completed lifts & mobility sessions to Health Connect and reads sleep duration for daily training readiness.'
+                  : 'Logs completed lifts & mobility sessions to close Exercise rings, pulls HRV & sleep recovery, and sends structured runs to Apple Watch (WorkoutKit).'}
               </p>
               {nativeHealthInfo.isNative && onToggleNativeHealthSync ? (
                 <div className="flex flex-wrap items-center gap-2 pt-1">
@@ -3432,7 +3433,10 @@ export function SettingsView({
                           await onSyncNativeRecovery();
                           setWearableFeedback({
                             provider: 'native',
-                            text: 'Refreshed HRV & sleep recovery from device health.',
+                            text:
+                              nativeHealthInfo.platform === 'android'
+                                ? 'Refreshed sleep recovery from Health Connect.'
+                                : 'Refreshed HRV & sleep recovery from device health.',
                           });
                         } catch (err) {
                           setWearableFeedback({

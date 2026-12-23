@@ -43,4 +43,4 @@ Source file: [`native-plugins/android/FoundryHealthConnectPlugin.kt`](../../nati
    ```groovy
    implementation "androidx.health.connect:connect-client:1.1.0-alpha11"
    ```
-4. Declare Health Connect permissions in `android/app/src/main/AndroidManifest.xml` (`WRITE_EXERCISE`, `READ_SLEEP`, `READ_HEART_RATE_VARIABILITY`, `READ_RESTING_HEART_RATE`) and register `FoundryHealthConnectPlugin::class.java` in `MainActivity.kt`.
+4. Declare Health Connect permissions in `android/app/src/main/AndroidManifest.xml` (`WRITE_EXERCISE`, `READ_SLEEP`), enable the Kotlin Android Gradle plugin so `.kt` files compile, add the Health Connect permission rationale intent filter (`androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE`), and register `FoundryHealthConnectPlugin.class` in `MainActivity.java`.
