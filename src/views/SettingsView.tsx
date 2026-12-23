@@ -130,6 +130,7 @@ import {
 } from '../lib/lineupSwipe';
 import {
   requestExactAlarmPermission,
+  requestNotificationPermission,
   sendTestLockScreenNotification,
   syncNativeNotificationPermission,
   useNotificationStatus,
@@ -1780,6 +1781,29 @@ export function SettingsView({
                     ))}
                   </select>
                 </label>
+              </div>
+
+              <div className="flex items-start justify-between gap-3 rounded-xl bg-[var(--bg-surface)]/70 border border-[var(--border-subtle)] px-3 py-2.5">
+                <div>
+                  <div className="font-semibold text-[var(--text-primary)]">
+                    Weekly Strength Recap Phone Notification
+                  </div>
+                  <div className="text-[11px] text-[var(--text-muted)]">
+                    Sends a local alert on your chosen day &amp; time with your estimated 1RM % strength gain.
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={Boolean(weeklyDigestPrefs.weeklyRecapNotificationEnabled)}
+                  onChange={async (e) => {
+                    const nextEnabled = e.target.checked;
+                    updateWeeklyDigest({ weeklyRecapNotificationEnabled: nextEnabled });
+                    if (nextEnabled) {
+                      await requestNotificationPermission();
+                    }
+                  }}
+                  className="h-4 w-4 mt-0.5 accent-[var(--accent)] shrink-0"
+                />
               </div>
 
               <div className="flex flex-wrap gap-3 text-[11px]">

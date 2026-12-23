@@ -129,6 +129,7 @@ export interface WeeklyDigestPreferences {
   includeUpcoming: boolean;
   monthlyWrappedEnabled?: boolean;
   annualWrappedEnabled?: boolean;
+  weeklyRecapNotificationEnabled?: boolean;
   lastSentAt?: string | null;
   updatedAt: string;
 }

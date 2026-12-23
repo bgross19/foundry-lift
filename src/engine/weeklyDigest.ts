@@ -1,5 +1,5 @@
 import { buildExerciseMap } from '../data/exercises';
-import { MUSCLE_LABELS } from '../data/splits';
+import { MOBILITY_DAY_KEY, MUSCLE_LABELS, PT_DAY_KEY } from '../data/splits';
 import { calculateMuscleFreshness } from '../engine/freshness';
 import { formatWeightDisplay } from '../engine/progression';
 import { computeCumulativeVolume, getVolumeEquivalency } from '../lib/volumeEquivalency';
@@ -74,6 +74,7 @@ export function DEFAULT_WEEKLY_DIGEST_PREFS(
     includeUpcoming: true,
     monthlyWrappedEnabled: false,
     annualWrappedEnabled: false,
+    weeklyRecapNotificationEnabled: false,
     lastSentAt: null,
     updatedAt: new Date().toISOString(),
   };
@@ -124,6 +125,130 @@ export interface DigestUpcomingItem {
   reminderTime: string | null;
 }
 
+export interface WeeklyStrengthTopMover {
+  exerciseId: string;
+  exerciseName: string;
+  deltaPct: number;
+  beforeE1rm: number;
+  afterE1rm: number;
+}
+
+export interface WeeklyStrengthGain {
+  avgDeltaPct: number;
+  matchedLiftCount: number;
+  topMover: WeeklyStrengthTopMover | null;
+}
+
+export function estimateSetE1rm(weight: number, reps: number): number {
+  if (!Number.isFinite(weight) || !Number.isFinite(reps)) return 0;
+  if (weight <= 0 || reps <= 0 || reps > 30) return 0;
+  return reps === 1 ? weight : weight * (1 + reps / 30);
+}
+
+/**
+ * Computes average estimated-1RM (Epley) percentage change across lifts performed
+ * in the last 7 days compared with each lift's most recent prior completed session
+ * within the preceding 60 days.
+ */
+export function computeWeeklyStrengthGain(
+  workouts: Workout[],
+  customExercises: ExerciseDef[] = [],
+  now: Date = new Date()
+): WeeklyStrengthGain | null {
+  const exerciseMap = buildExerciseMap(customExercises);
+  const endMs = now.getTime();
+  const oneWeekAgoMs = endMs - 7 * 86400 * 1000;
+  const baselineCutoffMs = oneWeekAgoMs - 60 * 86400 * 1000;
+
+  const isStrengthExercise = (w: Workout, exerciseId: string): boolean => {
+    if (w.dayKey === MOBILITY_DAY_KEY || w.dayKey === PT_DAY_KEY) return false;
+    const def = exerciseMap[exerciseId];
+    if (def?.movementPattern === 'mobility' || def?.movementPattern === 'physical_therapy') {
+      return false;
+    }
+    if (exerciseId.startsWith('mob_') || exerciseId.startsWith('pt_')) return false;
+    return true;
+  };
+
+  const getBestExerciseE1rm = (ex: Workout['exercises'][number]): number => {
+    let best = 0;
+    for (const s of ex.sets) {
+      if (s.isWarmup || !s.completed) continue;
+      const e1rm = estimateSetE1rm(s.weight, s.reps);
+      if (e1rm > best) best = e1rm;
+    }
+    return best;
+  };
+
+  const currentBestByEx = new Map<string, number>();
+  const priorWorkouts: Workout[] = [];
+
+  for (const w of workouts) {
+    if (!w.completedAt) continue;
+    const t = new Date(w.completedAt).getTime();
+    if (!Number.isFinite(t)) continue;
+    if (t >= oneWeekAgoMs && t <= endMs) {
+      for (const ex of w.exercises) {
+        if (!isStrengthExercise(w, ex.exerciseId)) continue;
+        const best = getBestExerciseE1rm(ex);
+        if (best <= 0) continue;
+        const prevBest = currentBestByEx.get(ex.exerciseId) ?? 0;
+        if (best > prevBest) currentBestByEx.set(ex.exerciseId, best);
+      }
+    } else if (t >= baselineCutoffMs && t < oneWeekAgoMs) {
+      priorWorkouts.push(w);
+    }
+  }
+
+  if (currentBestByEx.size === 0 || priorWorkouts.length === 0) return null;
+
+  priorWorkouts.sort(
+    (a, b) => new Date(b.completedAt!).getTime() - new Date(a.completedAt!).getTime()
+  );
+
+  const baselineBestByEx = new Map<string, number>();
+  for (const w of priorWorkouts) {
+    for (const ex of w.exercises) {
+      if (!currentBestByEx.has(ex.exerciseId) || baselineBestByEx.has(ex.exerciseId)) continue;
+      if (!isStrengthExercise(w, ex.exerciseId)) continue;
+      const best = getBestExerciseE1rm(ex);
+      if (best > 0) baselineBestByEx.set(ex.exerciseId, best);
+    }
+  }
+
+  const matched: WeeklyStrengthTopMover[] = [];
+  let clampedSum = 0;
+
+  for (const [exerciseId, current] of currentBestByEx.entries()) {
+    const baseline = baselineBestByEx.get(exerciseId);
+    if (!baseline || baseline <= 0) continue;
+    const rawPct = ((current - baseline) / baseline) * 100;
+    const clampedPct = Math.max(-50, Math.min(50, rawPct));
+    clampedSum += clampedPct;
+    const def = exerciseMap[exerciseId];
+    matched.push({
+      exerciseId,
+      exerciseName: def?.name ?? exerciseId,
+      deltaPct: Math.round(clampedPct * 10) / 10,
+      beforeE1rm: Math.round(baseline),
+      afterE1rm: Math.round(current),
+    });
+  }
+
+  if (matched.length === 0) return null;
+
+  const avgDeltaPct = Math.round((clampedSum / matched.length) * 10) / 10;
+  const gainers = matched
+    .filter((m) => m.deltaPct > 0)
+    .sort((a, b) => b.deltaPct - a.deltaPct);
+
+  return {
+    avgDeltaPct,
+    matchedLiftCount: matched.length,
+    topMover: gainers[0] ?? null,
+  };
+}
+
 export interface WeeklyDigestData {
   subject: string;
   periodLabel: string;
@@ -136,6 +261,7 @@ export interface WeeklyDigestData {
   tonnageThisWeek: number;
   tonnagePrevWeek: number;
   tonnageDeltaPct: number | null;
+  strengthGain: WeeklyStrengthGain | null;
   cumulativeVolume: number;
   volumeEquivalencyHeadline: string;
   workingSetsThisWeek: number;
@@ -234,6 +360,8 @@ export function computeWeeklyDigestData(params: {
     tonnagePrevWeek > 0
       ? Math.round(((tonnageThisWeek - tonnagePrevWeek) / tonnagePrevWeek) * 100)
       : null;
+
+  const strengthGain = computeWeeklyStrengthGain(workouts, customExercises, now);
 
   let workingSetsThisWeek = 0;
   const prsThisWeek: DigestPrHighlight[] = [];
@@ -382,6 +510,15 @@ export function computeWeeklyDigestData(params: {
       prsThisWeek.length === 1 ? 'PR' : 'PRs'
     } locked in`;
     encouragementBody = `Progressive overload is paying off (${prsThisWeek[0].exerciseName}: ${prsThisWeek[0].bestSetLabel}). Recover well and ride that strength curve into next week.`;
+  } else if (strengthGain && strengthGain.avgDeltaPct >= 0.5) {
+    encouragementTitle = `+${strengthGain.avgDeltaPct}% stronger this week`;
+    encouragementBody = `Your estimated 1RM climbed across ${strengthGain.matchedLiftCount} repeated ${
+      strengthGain.matchedLiftCount === 1 ? 'lift' : 'lifts'
+    }${
+      strengthGain.topMover
+        ? `, led by ${strengthGain.topMover.exerciseName} (+${strengthGain.topMover.deltaPct}%)`
+        : ''
+    }.`;
   } else if (thisWeekWorkouts.length >= weeklyGoal) {
     encouragementTitle = `Weekly goal crushed (${thisWeekWorkouts.length}/${weeklyGoal})`;
     encouragementBody =
@@ -400,6 +537,8 @@ export function computeWeeklyDigestData(params: {
   const subject =
     prsThisWeek.length > 0
       ? `Foundry Weekly: ${prsThisWeek.length} PR${prsThisWeek.length > 1 ? 's' : ''} + ${thisWeekWorkouts.length} sessions`
+      : strengthGain && strengthGain.avgDeltaPct >= 0.5
+      ? `Foundry Weekly: +${strengthGain.avgDeltaPct}% stronger across ${strengthGain.matchedLiftCount} lift${strengthGain.matchedLiftCount === 1 ? '' : 's'}`
       : `Your Foundry Weekly Recap (${thisWeekWorkouts.length} sessions · ${tonnageThisWeek.toLocaleString()} ${units})`;
 
   return {
@@ -414,6 +553,7 @@ export function computeWeeklyDigestData(params: {
     tonnageThisWeek,
     tonnagePrevWeek,
     tonnageDeltaPct,
+    strengthGain,
     cumulativeVolume,
     volumeEquivalencyHeadline: volumeEquiv.headline,
     workingSetsThisWeek,
@@ -571,6 +711,36 @@ export function renderWeeklyDigestHtml(
                   </td>
                 </tr>
               </table>
+
+              ${
+                includeLifts && data.strengthGain
+                  ? (() => {
+                      const sg = data.strengthGain;
+                      const isUp = sg.avgDeltaPct > 0;
+                      const isFlat = sg.avgDeltaPct === 0;
+                      const bg = isUp ? '#ecfdf5' : isFlat ? '#f8fafc' : '#fffbeb';
+                      const border = isUp ? '#a7f3d0' : isFlat ? '#e2e8f0' : '#fde68a';
+                      const labelColor = isUp ? '#047857' : isFlat ? '#475569' : '#b45309';
+                      const headline = isUp
+                        ? `+${sg.avgDeltaPct}% stronger this week`
+                        : isFlat
+                        ? 'Strength held steady (0%)'
+                        : `${sg.avgDeltaPct}% vs. prior session (Est. 1RM)`;
+                      const detail = `Estimated 1RM across ${sg.matchedLiftCount} repeated ${
+                        sg.matchedLiftCount === 1 ? 'lift' : 'lifts'
+                      }${
+                        sg.topMover
+                          ? ` · Top mover: ${escapeHtml(sg.topMover.exerciseName)} (+${sg.topMover.deltaPct}%)`
+                          : ''
+                      }`;
+                      return `<div style="margin:0 0 18px;padding:14px 16px;border-radius:12px;background:${bg};border:1px solid ${border};">
+                      <div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:${labelColor};margin-bottom:4px;">Weekly Strength Trend (Est. 1RM)</div>
+                      <div style="font-size:15px;font-weight:800;color:#0f172a;">${escapeHtml(headline)}</div>
+                      <div style="font-size:12px;color:#475569;margin-top:3px;">${detail}</div>
+                    </div>`;
+                    })()
+                  : ''
+              }
 
               ${
                 data.cumulativeVolume > 0

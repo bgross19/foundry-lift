@@ -10,6 +10,15 @@ export interface ReleaseNote {
  */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '2.42.0',
+    date: '2026-12-23',
+    title: 'Weekly Strength Gain % & Phone Recap Notification',
+    highlights: [
+      'Added a Weekly Strength Trend card to the Weekly Progress Email showing your average estimated-1RM (Epley) percentage change across repeated lifts plus your top-moving lift.',
+      'Added an optional Weekly Strength Recap phone notification inside Settings (scheduled locally on your chosen day and time — no push server required).',
+    ],
+  },
+  {
     version: '2.41.0',
     date: '2026-12-23',
     title: 'Post-Workout Muscle Readiness Impact',

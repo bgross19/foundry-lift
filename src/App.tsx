@@ -168,6 +168,7 @@ import {
 } from './lib/nativePlatform';
 import {
   buildUpcomingNativeReminders,
+  buildWeeklyStrengthRecapNotification,
   cancelAllScheduledWorkoutReminders,
   cancelWorkoutReminderNotification,
   checkDueInAppReminders,
@@ -177,8 +178,10 @@ import {
   showScheduledReminderBrowserNotification,
   subscribeNativeNotificationAction,
   syncScheduledWorkoutReminders,
+  syncWeeklyRecapNotification,
   useNotificationStatus,
 } from './lib/notifications';
+import { computeWeeklyDigestData } from './engine/weeklyDigest';
 import {
   clearPendingTempoHqToken,
   DEFAULT_TEMPOHQ_STATUS,
@@ -520,6 +523,36 @@ export function App() {
     if (!isNativePlatform() || demoMode || notifPermission !== 'granted') return;
     void syncScheduledWorkoutReminders(plannedWorkouts);
   }, [reminderSyncSignature, notifPermission, demoMode, plannedWorkouts]);
+
+  useEffect(() => {
+    if (!isNativePlatform() || demoMode) return;
+    const weeklyPrefs = settings.weeklyDigest;
+    const enabled = Boolean(weeklyPrefs?.weeklyRecapNotificationEnabled);
+    if (!enabled || notifPermission !== 'granted') {
+      void syncWeeklyRecapNotification(false, null);
+      return;
+    }
+    const digest = computeWeeklyDigestData({
+      workouts,
+      plannedWorkouts,
+      stravaRuns,
+      settings,
+      customExercises,
+    });
+    const payload = buildWeeklyStrengthRecapNotification(digest, {
+      dayOfWeek: weeklyPrefs?.dayOfWeek ?? 0,
+      hour: weeklyPrefs?.hour ?? 18,
+    });
+    void syncWeeklyRecapNotification(true, payload);
+  }, [
+    demoMode,
+    notifPermission,
+    workouts,
+    plannedWorkouts,
+    stravaRuns,
+    settings,
+    customExercises,
+  ]);
 
   const dueReminderWorkouts = useMemo(() => {
     const due = checkDueInAppReminders(plannedWorkouts, new Date(reminderNowMs));
