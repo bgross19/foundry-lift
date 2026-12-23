@@ -76,12 +76,14 @@ import {
   ANDROID_CHANNEL_REST_ALERTS,
   ANDROID_CHANNEL_WORKOUT_STATUS,
   buildUpcomingNativeReminders,
+  buildWeeklyStrengthRecapNotification,
   buildWorkoutNotificationPayload,
   cancelWorkoutReminderNotification,
   checkDueInAppReminders,
   clearWorkoutNotifications,
   findNextPendingSet,
   getExactAlarmPermission,
+  getNextWeeklyRecapDate,
   getNotificationPermission,
   hashPlannedIdToNotifId,
   initNativeNotifications,
@@ -89,6 +91,7 @@ import {
   NATIVE_REST_ACTION_TYPE,
   NATIVE_REST_DONE_ID,
   NATIVE_TEST_ID,
+  NATIVE_WEEKLY_RECAP_ID,
   requestNotificationPermission,
   resetNotificationStateForTests,
   scheduleRestCompleteNotification,
@@ -594,5 +597,84 @@ describe('native iOS & Android notification wiring', () => {
     expect(localNotificationsMock.removeDeliveredNotificationsById).toHaveBeenCalledWith({
       ids: [hashPlannedIdToNotifId('pw-future-1')],
     });
+  });
+
+  it('computes next weekly recap date and formats estimated-1RM strength gain notifications', () => {
+    // Wednesday 2026-12-23 10:00 local
+    const wed = new Date(2026, 11, 23, 10, 0, 0);
+    const sameDayLater = getNextWeeklyRecapDate(3, 18, wed);
+    expect(sameDayLater.getDay()).toBe(3);
+    expect(sameDayLater.getDate()).toBe(23);
+    expect(sameDayLater.getHours()).toBe(18);
+
+    const sameDayPast = getNextWeeklyRecapDate(3, 8, wed);
+    expect(sameDayPast.getDay()).toBe(3);
+    expect(sameDayPast.getDate()).toBe(30);
+
+    const sundayNext = getNextWeeklyRecapDate(0, 18, wed);
+    expect(sundayNext.getDay()).toBe(0);
+    expect(sundayNext.getDate()).toBe(27);
+
+    const baseDigest = {
+      subject: '',
+      periodLabel: '',
+      units: 'lbs' as const,
+      runDistanceUnit: 'mi' as const,
+      sessionsThisWeek: 3,
+      sessionsPrevWeek: 3,
+      weeklyGoal: 4,
+      weeklyStreak: 2,
+      tonnageThisWeek: 18500,
+      tonnagePrevWeek: 17000,
+      tonnageDeltaPct: 9,
+      strengthGain: {
+        avgDeltaPct: 2.4,
+        matchedLiftCount: 5,
+        topMover: {
+          exerciseId: 'bb_back_squat',
+          exerciseName: 'Barbell Back Squat',
+          deltaPct: 4.1,
+          beforeE1rm: 245,
+          afterE1rm: 255,
+        },
+      },
+      cumulativeVolume: 50000,
+      volumeEquivalencyHeadline: '',
+      workingSetsThisWeek: 32,
+      runsThisWeek: 0,
+      runDistanceThisWeek: 0,
+      runDistancePrevWeek: 0,
+      prsThisWeek: [],
+      recentWorkouts: [],
+      freshestMuscles: [{ muscle: 'chest' as const, label: 'Chest', pct: 100 }],
+      upcomingScheduled: [],
+      raceCountdown: null,
+      encouragementTitle: '',
+      encouragementBody: '',
+      runnerFeaturesEnabled: false,
+    };
+
+    const upNotif = buildWeeklyStrengthRecapNotification(baseDigest, { dayOfWeek: 0, hour: 18 }, wed);
+    expect(upNotif.id).toBe(NATIVE_WEEKLY_RECAP_ID);
+    expect(upNotif.title).toBe('Foundry Weekly: +2.4% Stronger');
+    expect(upNotif.body).toContain('+2.4% stronger across 5 lifts');
+    expect(upNotif.body).toContain('Barbell Back Squat led at +4.1%');
+
+    const flatNotif = buildWeeklyStrengthRecapNotification(
+      {
+        ...baseDigest,
+        strengthGain: { avgDeltaPct: 0, matchedLiftCount: 3, topMover: null },
+      },
+      { dayOfWeek: 0, hour: 18 },
+      wed
+    );
+    expect(flatNotif.body).toContain('held steady (0%)');
+
+    const fallbackNotif = buildWeeklyStrengthRecapNotification(
+      { ...baseDigest, strengthGain: null },
+      { dayOfWeek: 0, hour: 18 },
+      wed
+    );
+    expect(fallbackNotif.title).toContain('3 Sessions');
   });
 });

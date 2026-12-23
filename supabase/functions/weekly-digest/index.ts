@@ -49,6 +49,12 @@ function formatExerciseLabel(id: string): string {
     .join(" ");
 }
 
+function estimateSetE1rm(weight: number, reps: number): number {
+  if (!Number.isFinite(weight) || !Number.isFinite(reps)) return 0;
+  if (weight <= 0 || reps <= 0 || reps > 30) return 0;
+  return reps === 1 ? weight : weight * (1 + reps / 30);
+}
+
 const VOLUME_EQUIVALENCY_TIERS = [
   { id: "bowling_ball", singular: "bowling ball", plural: "bowling balls", weightLbs: 16, signOff: "solid start!" },
   { id: "golden_retriever", singular: "golden retriever", plural: "golden retrievers", weightLbs: 65, signOff: "not bad at all!" },
@@ -240,8 +246,9 @@ async function buildUserDigestPayload(
   }
 ): Promise<{ subject: string; html: string; text: string }> {
   const now = new Date();
-  const twoWeeksAgoIso = new Date(now.getTime() - 14 * 86400 * 1000).toISOString();
   const oneWeekAgoMs = now.getTime() - 7 * 86400 * 1000;
+  const twoWeeksAgoMs = now.getTime() - 14 * 86400 * 1000;
+  const sixtyDaysAgoIso = new Date(oneWeekAgoMs - 60 * 86400 * 1000).toISOString();
   const todayStr = now.toISOString().slice(0, 10);
   const plus7Str = new Date(now.getTime() + 7 * 86400 * 1000)
     .toISOString()
@@ -257,7 +264,7 @@ async function buildUserDigestPayload(
       .from("workouts")
       .select("id, title, completed_at, duration_sec, total_volume")
       .eq("user_id", userId)
-      .gte("completed_at", twoWeeksAgoIso)
+      .gte("completed_at", sixtyDaysAgoIso)
       .order("completed_at", { ascending: false }),
     admin
       .from("planned_workouts")
@@ -291,7 +298,12 @@ async function buildUserDigestPayload(
   const thisWeek = allWorkouts.filter(
     (w) => w.completed_at && new Date(w.completed_at).getTime() >= oneWeekAgoMs
   );
-  const prevWeek = allWorkouts.filter(
+  const prevWeek = allWorkouts.filter((w) => {
+    if (!w.completed_at) return false;
+    const t = new Date(w.completed_at).getTime();
+    return t >= twoWeeksAgoMs && t < oneWeekAgoMs;
+  });
+  const priorBaselineWorkouts = allWorkouts.filter(
     (w) => w.completed_at && new Date(w.completed_at).getTime() < oneWeekAgoMs
   );
 
@@ -308,6 +320,11 @@ async function buildUserDigestPayload(
   let prCount = 0;
   let workingSetsCount = 0;
   const workoutBestByWorkout = new Map<string, string[]>();
+  let strengthGain: {
+    avgDeltaPct: number;
+    matchedLiftCount: number;
+    topMover: { exerciseName: string; deltaPct: number } | null;
+  } | null = null;
 
   if (thisWeekIds.length > 0 && opts.includeLifts) {
     const [exRes, setRes] = await Promise.all([
@@ -342,6 +359,7 @@ async function buildUserDigestPayload(
       setsByExId.set(s.workout_exercise_id, list);
     }
 
+    const currentBestByEx = new Map<string, number>();
     for (const ex of exRes.data ?? []) {
       const done = (setsByExId.get(ex.id) ?? []).filter(
         (s) => !s.is_warmup && s.completed && s.reps > 0
@@ -355,6 +373,92 @@ async function buildUserDigestPayload(
         );
         workoutBestByWorkout.set(ex.workout_id, arr);
       }
+
+      if (!String(ex.exercise_id).startsWith("mob_") && !String(ex.exercise_id).startsWith("pt_")) {
+        let bestE1rm = 0;
+        for (const s of done) {
+          const e1rm = estimateSetE1rm(s.weight, s.reps);
+          if (e1rm > bestE1rm) bestE1rm = e1rm;
+        }
+        if (bestE1rm > (currentBestByEx.get(ex.exercise_id) ?? 0)) {
+          currentBestByEx.set(ex.exercise_id, bestE1rm);
+        }
+      }
+    }
+
+    const priorIds = priorBaselineWorkouts.map((w) => w.id);
+    if (currentBestByEx.size > 0 && priorIds.length > 0) {
+      const [priorExRes, priorSetRes] = await Promise.all([
+        admin
+          .from("workout_exercises")
+          .select("id, workout_id, exercise_id")
+          .in("workout_id", priorIds)
+          .in("exercise_id", Array.from(currentBestByEx.keys())),
+        admin
+          .from("workout_sets")
+          .select("workout_exercise_id, weight, reps, completed, is_warmup")
+          .in("workout_id", priorIds),
+      ]);
+
+      const priorSetsByExId = new Map<
+        string,
+        Array<{ weight: number; reps: number; completed: boolean; is_warmup: boolean }>
+      >();
+      for (const s of priorSetRes.data ?? []) {
+        const list = priorSetsByExId.get(s.workout_exercise_id) ?? [];
+        list.push({
+          weight: Number(s.weight ?? 0),
+          reps: Number(s.reps ?? 0),
+          completed: Boolean(s.completed),
+          is_warmup: Boolean(s.is_warmup),
+        });
+        priorSetsByExId.set(s.workout_exercise_id, list);
+      }
+
+      const priorExByWorkout = new Map<string, Array<{ id: string; exercise_id: string }>>();
+      for (const ex of priorExRes.data ?? []) {
+        const list = priorExByWorkout.get(ex.workout_id) ?? [];
+        list.push({ id: ex.id, exercise_id: ex.exercise_id });
+        priorExByWorkout.set(ex.workout_id, list);
+      }
+
+      const baselineBestByEx = new Map<string, number>();
+      for (const w of priorBaselineWorkouts) {
+        for (const ex of priorExByWorkout.get(w.id) ?? []) {
+          if (baselineBestByEx.has(ex.exercise_id)) continue;
+          let bestE1rm = 0;
+          for (const s of priorSetsByExId.get(ex.id) ?? []) {
+            if (s.is_warmup || !s.completed) continue;
+            const e1rm = estimateSetE1rm(s.weight, s.reps);
+            if (e1rm > bestE1rm) bestE1rm = e1rm;
+          }
+          if (bestE1rm > 0) baselineBestByEx.set(ex.exercise_id, bestE1rm);
+        }
+      }
+
+      const matched: Array<{ exerciseName: string; deltaPct: number }> = [];
+      let clampedSum = 0;
+      for (const [exerciseId, current] of currentBestByEx.entries()) {
+        const baseline = baselineBestByEx.get(exerciseId);
+        if (!baseline || baseline <= 0) continue;
+        const clamped = Math.max(-50, Math.min(50, ((current - baseline) / baseline) * 100));
+        clampedSum += clamped;
+        matched.push({
+          exerciseName: formatExerciseLabel(exerciseId),
+          deltaPct: Math.round(clamped * 10) / 10,
+        });
+      }
+
+      if (matched.length > 0) {
+        const gainers = matched
+          .filter((m) => m.deltaPct > 0)
+          .sort((a, b) => b.deltaPct - a.deltaPct);
+        strengthGain = {
+          avgDeltaPct: Math.round((clampedSum / matched.length) * 10) / 10,
+          matchedLiftCount: matched.length,
+          topMover: gainers[0] ?? null,
+        };
+      }
     }
   }
 
@@ -366,6 +470,15 @@ async function buildUserDigestPayload(
     encouragementTitle = `${prCount} PR set${prCount === 1 ? "" : "s"} locked in this week`;
     encouragementBody =
       "Progressive overload is actively working for you. Recover well and keep chasing steady quality reps.";
+  } else if (strengthGain && strengthGain.avgDeltaPct >= 0.5) {
+    encouragementTitle = `+${strengthGain.avgDeltaPct}% stronger this week`;
+    encouragementBody = `Your estimated 1RM climbed across ${strengthGain.matchedLiftCount} repeated ${
+      strengthGain.matchedLiftCount === 1 ? "lift" : "lifts"
+    }${
+      strengthGain.topMover
+        ? `, led by ${strengthGain.topMover.exerciseName} (+${strengthGain.topMover.deltaPct}%)`
+        : ""
+    }.`;
   } else if (thisWeek.length >= weeklyGoal) {
     encouragementTitle = `Weekly goal hit (${thisWeek.length}/${weeklyGoal} sessions)`;
     encouragementBody =
@@ -379,6 +492,8 @@ async function buildUserDigestPayload(
   const subject =
     prCount > 0
       ? `Foundry Weekly: ${prCount} PRs + ${thisWeek.length} sessions`
+      : strengthGain && strengthGain.avgDeltaPct >= 0.5
+      ? `Foundry Weekly: +${strengthGain.avgDeltaPct}% stronger across ${strengthGain.matchedLiftCount} lift${strengthGain.matchedLiftCount === 1 ? "" : "s"}`
       : `Your Foundry Weekly Recap (${thisWeek.length} sessions · ${tonnageThis.toLocaleString()} ${units})`;
 
   const recentSlices = thisWeek.slice(0, 4);
@@ -479,6 +594,34 @@ async function buildUserDigestPayload(
                 </tr>
               </table>
               ${
+                opts.includeLifts && strengthGain
+                  ? (() => {
+                      const isUp = strengthGain.avgDeltaPct > 0;
+                      const isFlat = strengthGain.avgDeltaPct === 0;
+                      const bg = isUp ? "#ecfdf5" : isFlat ? "#f8fafc" : "#fffbeb";
+                      const border = isUp ? "#a7f3d0" : isFlat ? "#e2e8f0" : "#fde68a";
+                      const labelColor = isUp ? "#047857" : isFlat ? "#475569" : "#b45309";
+                      const headline = isUp
+                        ? `+${strengthGain.avgDeltaPct}% stronger this week`
+                        : isFlat
+                        ? "Strength held steady (0%)"
+                        : `${strengthGain.avgDeltaPct}% vs. prior session (Est. 1RM)`;
+                      const detail = `Estimated 1RM across ${strengthGain.matchedLiftCount} repeated ${
+                        strengthGain.matchedLiftCount === 1 ? "lift" : "lifts"
+                      }${
+                        strengthGain.topMover
+                          ? ` &middot; Top mover: ${escapeHtml(strengthGain.topMover.exerciseName)} (+${strengthGain.topMover.deltaPct}%)`
+                          : ""
+                      }`;
+                      return `<div style="margin:0 0 18px;padding:14px 16px;border-radius:12px;background:${bg};border:1px solid ${border};">
+                      <div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:${labelColor};margin-bottom:4px;">Weekly Strength Trend (Est. 1RM)</div>
+                      <div style="font-size:15px;font-weight:800;color:#0f172a;">${escapeHtml(headline)}</div>
+                      <div style="font-size:12px;color:#475569;margin-top:3px;">${detail}</div>
+                    </div>`;
+                    })()
+                  : ""
+              }
+              ${
                 volumeEquivalencyHeadline
                   ? `<div style="margin:0 0 18px;padding:14px 16px;border-radius:12px;background:#f8fafc;border:1px solid #e2e8f0;">
                       <div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:#ea580c;margin-bottom:4px;">Lifetime Tonnage Fun Fact</div>
@@ -516,6 +659,19 @@ async function buildUserDigestPayload(
     `Sessions: ${thisWeek.length}/${weeklyGoal}`,
     `Tonnage: ${tonnageThis.toLocaleString()} ${units} (${deltaLabel})`,
     `Working Sets: ${workingSetsCount}`,
+    ...(opts.includeLifts && strengthGain
+      ? [
+          `Weekly Strength Trend (Est. 1RM): ${
+            strengthGain.avgDeltaPct > 0
+              ? `+${strengthGain.avgDeltaPct}% stronger`
+              : `${strengthGain.avgDeltaPct}%`
+          } across ${strengthGain.matchedLiftCount} repeated lift${strengthGain.matchedLiftCount === 1 ? "" : "s"}${
+            strengthGain.topMover
+              ? ` (Top mover: ${strengthGain.topMover.exerciseName} +${strengthGain.topMover.deltaPct}%)`
+              : ""
+          }`,
+        ]
+      : []),
     ...(volumeEquivalencyHeadline
       ? [
           `Lifetime Tonnage Fun Fact: ${volumeEquivalencyHeadline} (${cumulativeVolume.toLocaleString()} ${units} total)`,

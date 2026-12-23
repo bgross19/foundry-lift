@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import type { LocalNotificationSchema } from '@capacitor/local-notifications';
 import { formatWeightDisplay } from '../engine/progression';
+import type { WeeklyDigestData } from '../engine/weeklyDigest';
 import type { PlannedWorkout } from '../types/running';
-import type { ExerciseDef, Units, Workout } from '../types/workout';
+import type { ExerciseDef, Units, WeeklyDigestPreferences, Workout } from '../types/workout';
 import { formatDuration, formatRest } from './format';
 import { getNativePlatform, isNativePlatform } from './nativePlatform';
 
@@ -11,6 +12,7 @@ export const REST_COMPLETE_TAG = 'foundry-rest-done';
 export const NATIVE_ACTIVE_ID = 4101;
 export const NATIVE_REST_DONE_ID = 4102;
 export const NATIVE_TEST_ID = 4103;
+export const NATIVE_WEEKLY_RECAP_ID = 4104;
 export const REMINDER_ID_MIN = 5000;
 export const REMINDER_ID_MAX = 99999;
 export const MAX_NATIVE_PENDING_REMINDERS = 48;
@@ -977,6 +979,131 @@ export async function syncScheduledWorkoutReminders(
     return desired.length;
   } catch {
     return 0;
+  }
+}
+
+export interface WeeklyRecapNotificationPayload {
+  id: number;
+  title: string;
+  body: string;
+  at: Date;
+}
+
+export function getNextWeeklyRecapDate(
+  dayOfWeek: number,
+  hour: number,
+  now: Date = new Date()
+): Date {
+  const safeDay = ((Math.round(dayOfWeek) % 7) + 7) % 7;
+  const safeHour = ((Math.round(hour) % 24) + 24) % 24;
+  const target = new Date(now.getFullYear(), now.getMonth(), now.getDate(), safeHour, 0, 0, 0);
+  const deltaDays = (safeDay - target.getDay() + 7) % 7;
+  target.setDate(target.getDate() + deltaDays);
+  if (target.getTime() <= now.getTime()) {
+    target.setDate(target.getDate() + 7);
+  }
+  return target;
+}
+
+export function buildWeeklyStrengthRecapNotification(
+  digest: WeeklyDigestData,
+  prefs: Pick<WeeklyDigestPreferences, 'dayOfWeek' | 'hour'>,
+  now: Date = new Date()
+): WeeklyRecapNotificationPayload {
+  const at = getNextWeeklyRecapDate(prefs.dayOfWeek, prefs.hour, now);
+  const sg = digest.strengthGain;
+  if (sg && sg.avgDeltaPct > 0) {
+    const liftWord = sg.matchedLiftCount === 1 ? 'lift' : 'lifts';
+    return {
+      id: NATIVE_WEEKLY_RECAP_ID,
+      title: `Foundry Weekly: +${sg.avgDeltaPct}% Stronger`,
+      body: `You got +${sg.avgDeltaPct}% stronger across ${sg.matchedLiftCount} ${liftWord} this week${
+        sg.topMover ? ` (${sg.topMover.exerciseName} led at +${sg.topMover.deltaPct}%)` : ''
+      }.`,
+      at,
+    };
+  }
+  if (sg && sg.matchedLiftCount > 0) {
+    const liftWord = sg.matchedLiftCount === 1 ? 'lift' : 'lifts';
+    const sessionWord = digest.sessionsThisWeek === 1 ? 'session' : 'sessions';
+    return {
+      id: NATIVE_WEEKLY_RECAP_ID,
+      title: 'Foundry Weekly Strength Recap',
+      body: `Estimated 1RM ${
+        sg.avgDeltaPct === 0 ? 'held steady (0%)' : `${sg.avgDeltaPct}% vs. prior baseline`
+      } across ${sg.matchedLiftCount} ${liftWord} (${digest.sessionsThisWeek} ${sessionWord}).`,
+      at,
+    };
+  }
+  if (digest.sessionsThisWeek > 0) {
+    const sessionWord = digest.sessionsThisWeek === 1 ? 'Session' : 'Sessions';
+    return {
+      id: NATIVE_WEEKLY_RECAP_ID,
+      title: `Foundry Weekly Recap: ${digest.sessionsThisWeek} ${sessionWord}`,
+      body: `You logged ${digest.workingSetsThisWeek} working sets and ${digest.tonnageThisWeek.toLocaleString()} ${digest.units} this week. Tap to view your progress.`,
+      at,
+    };
+  }
+  return {
+    id: NATIVE_WEEKLY_RECAP_ID,
+    title: 'Foundry Weekly Check-In',
+    body: `Your ${digest.freshestMuscles[0]?.label ?? 'muscles'} are ${
+      digest.freshestMuscles[0]?.pct ?? 100
+    }% ready. Tap to plan your week.`,
+    at,
+  };
+}
+
+export async function syncWeeklyRecapNotification(
+  enabled: boolean,
+  payload: WeeklyRecapNotificationPayload | null
+): Promise<boolean> {
+  if (!isNativePlatform()) return false;
+  try {
+    const { LocalNotifications } = await import('@capacitor/local-notifications');
+    if (!enabled || !payload || nativeNotifPermission !== 'granted') {
+      await LocalNotifications.cancel({
+        notifications: [{ id: NATIVE_WEEKLY_RECAP_ID }],
+      }).catch(() => {});
+      return false;
+    }
+
+    await ensureNativeNotificationSetup();
+    const pendingRes = await LocalNotifications.getPending().catch(() => ({
+      notifications: [],
+    }));
+    const existing = pendingRes.notifications.find((n) => n.id === NATIVE_WEEKLY_RECAP_ID);
+    if (existing && pendingMatchesReminder(existing, { ...payload, plannedWorkoutId: 'weekly-recap', sport: 'strength' })) {
+      return true;
+    }
+
+    await LocalNotifications.cancel({
+      notifications: [{ id: NATIVE_WEEKLY_RECAP_ID }],
+    }).catch(() => {});
+    await LocalNotifications.schedule({
+      notifications: [
+        {
+          id: NATIVE_WEEKLY_RECAP_ID,
+          title: payload.title,
+          body: payload.body,
+          schedule: { at: payload.at, allowWhileIdle: true },
+          channelId: ANDROID_CHANNEL_REMINDERS,
+          sound: getNativeSound(true),
+          foreground: true,
+          interruptionLevel: 'active',
+          smallIcon: 'ic_stat_foundry',
+          iconColor: '#EA580C',
+          autoCancel: true,
+          isExactNotification: canUseAndroidExactAlarm(),
+          extra: {
+            kind: 'weekly_recap',
+          },
+        },
+      ],
+    });
+    return true;
+  } catch {
+    return false;
   }
 }
 
