@@ -28,6 +28,11 @@ on:
         required: false
         default: ''
         type: string
+      changes_not_sent_for_review:
+        description: 'Commit Play Console edit without automatically sending for review (required when Managed Publishing is ON or app was rejected)'
+        required: false
+        default: true
+        type: boolean
   push:
     tags:
       - 'v*'
@@ -152,8 +157,9 @@ jobs:
           serviceAccountJson: ${{ env.PLAY_SERVICE_ACCOUNT_PATH }}
           packageName: com.foundrylift.app
           releaseFiles: android/app/build/outputs/bundle/release/app-release.aab
-          track: ${{ inputs.track || 'internal' }}
+          tracks: ${{ inputs.track || 'internal' }}
           status: ${{ inputs.release_status || 'draft' }}
+          changesNotSentForReview: ${{ github.event_name != 'workflow_dispatch' || inputs.changes_not_sent_for_review }}
           inAppUpdatePriority: 0
 
       - name: Clean up signing & Play credentials
