@@ -30,17 +30,10 @@ Once bundled:
 
 ## 2. Android & Wear OS (`FoundryHealthConnectPlugin.kt`)
 
-Source file: [`native-plugins/android/FoundryHealthConnectPlugin.kt`](../../native-plugins/android/FoundryHealthConnectPlugin.kt)
+Canonical plugin source: [`native-plugins/android/FoundryHealthConnectPlugin.kt`](../../native-plugins/android/FoundryHealthConnectPlugin.kt) (synced into `android/app/src/main/java/com/foundrylift/app/FoundryHealthConnectPlugin.kt`).
 
-1. Generate/sync the Capacitor Android project:
-   ```bash
-   npm run build:mobile
-   npx cap add android
-   npx cap sync android
-   ```
-2. Copy `native-plugins/android/FoundryHealthConnectPlugin.kt` into `android/app/src/main/java/com/foundrylift/app/`.
-3. Add the Health Connect dependency to `android/app/build.gradle`:
-   ```groovy
-   implementation "androidx.health.connect:connect-client:1.1.0-alpha11"
-   ```
-4. Declare Health Connect permissions in `android/app/src/main/AndroidManifest.xml` (`WRITE_EXERCISE`, `READ_SLEEP`), enable the Kotlin Android Gradle plugin so `.kt` files compile, add the Health Connect permission rationale intent filter (`androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE`), and register `FoundryHealthConnectPlugin.class` in `MainActivity.java`.
+Wired Android configuration:
+1. `android/build.gradle` and `android/app/build.gradle` enable the Kotlin Android Gradle plugin (`jvmTarget = '21'`) and `androidx.health.connect:connect-client:1.1.0-alpha11`.
+2. `android/app/src/main/java/com/foundrylift/app/MainActivity.java` registers `FoundryHealthConnectPlugin.class` before `super.onCreate(savedInstanceState)`.
+3. `android/app/src/main/AndroidManifest.xml` declares only the minimum-scope Health Connect permissions (`android.permission.health.WRITE_EXERCISE` and `android.permission.health.READ_SLEEP`), `<queries>` for `com.google.android.apps.healthdata`, the Android <=13 `androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE` intent filter, and the Android 14+ `ViewPermissionUsageActivity` alias.
+4. `FoundryHealthConnectPlugin` launches the Health Connect permission consent flow (`PermissionController.createRequestPermissionResultContract()`), inserts completed strength/mobility/PT workouts as `ExerciseSessionRecord`, and reads `SleepSessionRecord` durations for `TrainView` `<6h` sleep deload/mobility guidance.

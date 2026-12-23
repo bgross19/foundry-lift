@@ -91,6 +91,21 @@ describe('wearablesClient helpers', () => {
       'Health Connect · 5h 15m sleep'
     );
     expect(computeWearableReadinessNote(sleepOnlyHealthConnect)?.level).toBe('low');
+    expect(computeWearableReadinessNote(sleepOnlyHealthConnect)?.message).toContain('Deload or Mobility');
     expect(shouldSuggestWearableRecoveryAction(sleepOnlyHealthConnect)).toBe(true);
+
+    const sevenPlusSleepHealthConnect = {
+      ...sleepOnlyHealthConnect,
+      sleepDurationMin: 440,
+    };
+    expect(computeWearableReadinessNote(sevenPlusSleepHealthConnect)?.level).toBe('high');
+    expect(shouldSuggestWearableRecoveryAction(sevenPlusSleepHealthConnect)).toBe(false);
+
+    const sixHourSleepHealthConnect = {
+      ...sleepOnlyHealthConnect,
+      sleepDurationMin: 380,
+    };
+    expect(computeWearableReadinessNote(sixHourSleepHealthConnect)?.level).toBe('moderate');
+    expect(shouldSuggestWearableRecoveryAction(sixHourSleepHealthConnect)).toBe(false);
   });
 });

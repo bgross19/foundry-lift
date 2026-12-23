@@ -318,10 +318,23 @@ export function computeWearableReadinessNote(
       message: 'Moderate recovery score — stay close to programmed target weights.',
     };
   }
-  if (snapshot.sleepDurationMin != null && snapshot.sleepDurationMin < 360) {
+  if (snapshot.sleepDurationMin != null && snapshot.sleepDurationMin > 0) {
+    if (snapshot.sleepDurationMin < 360) {
+      return {
+        level: 'low',
+        message:
+          'Under 6h sleep logged — consider a Deload or Mobility session and watch bar speed closely.',
+      };
+    }
+    if (snapshot.sleepDurationMin >= 420) {
+      return {
+        level: 'high',
+        message: '7h+ sleep logged — primed for normal training loads.',
+      };
+    }
     return {
-      level: 'low',
-      message: 'Under 6h sleep logged — watch bar speed closely during top sets.',
+      level: 'moderate',
+      message: '6–7h sleep logged — stay close to programmed target weights.',
     };
   }
   return null;

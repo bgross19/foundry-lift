@@ -130,6 +130,7 @@ import {
   exportCompletedWorkoutToNativeHealth,
   fetchNativeRecoverySnapshot,
   getNativeHealthPlatformInfo,
+  getNativeHealthProvider,
   pushPlannedRunToAppleWatch,
   requestNativeHealthPermissions,
 } from './lib/nativeHealthBridge';
@@ -776,8 +777,19 @@ export function App() {
     if (!uid || (typeof navigator !== 'undefined' && !navigator.onLine)) return;
     try {
       const st = await fetchWearableStatuses();
-      setWearableStatuses(st);
-      saveWearableStatuses(st);
+      const nativeProvider = getNativeHealthProvider();
+      setWearableStatuses((prev) => {
+        const preserveNative =
+          settingsRef.current.nativeHealthSyncEnabled &&
+          nativeProvider != null &&
+          prev.latestRecovery?.provider === nativeProvider &&
+          (!st.latestRecovery || st.latestRecovery.recordedDate <= prev.latestRecovery.recordedDate);
+        const merged: AllWearableStatuses = preserveNative
+          ? { ...st, latestRecovery: prev.latestRecovery }
+          : st;
+        saveWearableStatuses(merged);
+        return merged;
+      });
     } catch {
       // Non-fatal: wearables-bridge may not be configured yet
     }
@@ -1513,6 +1525,15 @@ export function App() {
   const handleToggleNativeHealthSync = async (enable: boolean) => {
     if (!enable) {
       handleUpdateSettings({ nativeHealthSyncEnabled: false });
+      const nativeProvider = getNativeHealthProvider();
+      if (nativeProvider) {
+        setWearableStatuses((prev) => {
+          if (prev.latestRecovery?.provider !== nativeProvider) return prev;
+          const next: AllWearableStatuses = { ...prev, latestRecovery: null };
+          saveWearableStatuses(next);
+          return next;
+        });
+      }
       return;
     }
     const res = await requestNativeHealthPermissions();
@@ -1523,22 +1544,85 @@ export function App() {
     await handleSyncNativeRecovery();
   };
 
-  const handleSyncNativeRecovery = async () => {
+  const lastNativeRecoverySyncAtRef = useRef<number>(0);
+
+  const handleSyncNativeRecovery = useCallback(async () => {
+    const nativeProvider = getNativeHealthProvider();
+    if (!nativeProvider) return;
+    lastNativeRecoverySyncAtRef.current = Date.now();
     const snap = await fetchNativeRecoverySnapshot();
-    if (!snap) return;
-    if (userId) {
-      const next = await saveNativeRecoverySnapshot(
-        snap.provider === 'apple_health' ? 'apple_health' : 'health_connect',
-        snap
-      );
-      setWearableStatuses(next);
-      saveWearableStatuses(next);
-    } else {
-      const updated: AllWearableStatuses = { ...wearableStatuses, latestRecovery: snap };
-      setWearableStatuses(updated);
-      saveWearableStatuses(updated);
+    if (!snap) {
+      setWearableStatuses((prev) => {
+        if (prev.latestRecovery?.provider !== nativeProvider) return prev;
+        const next: AllWearableStatuses = { ...prev, latestRecovery: null };
+        saveWearableStatuses(next);
+        return next;
+      });
+      return;
     }
-  };
+    setWearableStatuses((prev) => {
+      const next: AllWearableStatuses = { ...prev, latestRecovery: snap };
+      saveWearableStatuses(next);
+      return next;
+    });
+    if (userId && (typeof navigator === 'undefined' || navigator.onLine)) {
+      try {
+        const next = await saveNativeRecoverySnapshot(
+          snap.provider === 'apple_health' ? 'apple_health' : 'health_connect',
+          snap
+        );
+        setWearableStatuses(next);
+        saveWearableStatuses(next);
+      } catch {
+        // Keep local native recovery snapshot when offline or cloud persistence fails
+      }
+    }
+  }, [userId]);
+
+  useEffect(() => {
+    if (!settings.nativeHealthSyncEnabled || !isNativePlatform()) return;
+    const syncIfStale = (minIntervalMs = 0) => {
+      if (Date.now() - lastNativeRecoverySyncAtRef.current < minIntervalMs) return;
+      void handleSyncNativeRecovery();
+    };
+    syncIfStale(1500);
+
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        syncIfStale(1500);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+
+    let cancelled = false;
+    let removeAppListener: (() => Promise<void>) | null = null;
+    void import('@capacitor/app')
+      .then(({ App: CapApp }) =>
+        CapApp.addListener('appStateChange', ({ isActive }) => {
+          if (isActive) syncIfStale(1500);
+        })
+      )
+      .then((handle) => {
+        if (cancelled) {
+          void handle.remove();
+        } else {
+          removeAppListener = () => handle.remove();
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+      document.removeEventListener('visibilitychange', onVisibility);
+      if (removeAppListener) void removeAppListener();
+    };
+  }, [settings.nativeHealthSyncEnabled, handleSyncNativeRecovery]);
+
+  useEffect(() => {
+    if (tab !== 'train' || !settings.nativeHealthSyncEnabled || !isNativePlatform()) return;
+    if (Date.now() - lastNativeRecoverySyncAtRef.current < 10_000) return;
+    void handleSyncNativeRecovery();
+  }, [tab, settings.nativeHealthSyncEnabled, handleSyncNativeRecovery]);
 
   const handlePushRunToAppleWatch = async (workout: PlannedWorkout) => {
     const res = await pushPlannedRunToAppleWatch(

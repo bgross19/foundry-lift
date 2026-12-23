@@ -10,6 +10,15 @@ export interface ReleaseNote {
  */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '2.40.7',
+    date: '2026-12-23',
+    title: 'Android Health Connect Sleep & Recovery Wiring',
+    highlights: [
+      'Wired and registered the native Android Health Connect bridge so connecting Health Connect prompts for workout write and sleep read permissions.',
+      'Connected Health Connect sleep sessions end-to-end into the Train screen, automatically refreshing on launch and resume to surface Deload or Mobility guidance after under-6-hour nights.',
+    ],
+  },
+  {
     version: '2.40.6',
     date: '2026-12-23',
     title: 'Android Health Connect Scope Tightening',

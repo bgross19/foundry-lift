@@ -11,8 +11,8 @@ import type { Workout } from '../types/workout';
 import { getNativePlatform, isNativePlatform } from './nativePlatform';
 
 interface FoundryHealthBridgePlugin {
-  isAvailable(): Promise<{ available: boolean; platform: string }>;
-  requestAuthorization(): Promise<{ granted: boolean }>;
+  isAvailable(): Promise<{ available: boolean; sdkStatus?: number; platform: string }>;
+  requestAuthorization(): Promise<{ granted: boolean; error?: string }>;
   saveWorkout(payload: NativeHealthWorkoutPayload): Promise<{ saved: boolean }>;
   fetchLatestRecovery(): Promise<{
     recordedDate?: string;
@@ -151,25 +151,49 @@ export async function pushPlannedRunToAppleWatch(
   }
 }
 
+export function getNativeHealthProvider(): 'apple_health' | 'health_connect' | null {
+  if (!isNativePlatform()) return null;
+  const platform = getNativePlatform();
+  if (platform === 'ios') return 'apple_health';
+  if (platform === 'android') return 'health_connect';
+  return null;
+}
+
 export async function fetchNativeRecoverySnapshot(): Promise<WearableRecoverySnapshot | null> {
   if (!isNativePlatform() || !Capacitor.isPluginAvailable('FoundryHealthBridge')) {
     return null;
   }
-  const platform = getNativePlatform();
-  if (platform !== 'ios' && platform !== 'android') return null;
+  const provider = getNativeHealthProvider();
+  if (!provider) return null;
 
   try {
     const raw = await FoundryHealthBridge.fetchLatestRecovery();
     if (!raw) return null;
-    const provider = platform === 'ios' ? 'apple_health' : 'health_connect';
+    const sleepDurationMin =
+      raw.sleepDurationMin != null && raw.sleepDurationMin > 0
+        ? raw.sleepDurationMin
+        : null;
+    const readinessScore = raw.readinessScore ?? null;
+    const sleepScore = raw.sleepScore ?? null;
+    const hrvMs = raw.hrvMs ?? null;
+    const restingHr = raw.restingHr ?? null;
+    if (
+      sleepDurationMin == null &&
+      readinessScore == null &&
+      sleepScore == null &&
+      hrvMs == null &&
+      restingHr == null
+    ) {
+      return null;
+    }
     return {
       provider,
       recordedDate: raw.recordedDate ?? new Date().toISOString().slice(0, 10),
-      readinessScore: raw.readinessScore ?? null,
-      sleepScore: raw.sleepScore ?? null,
-      sleepDurationMin: raw.sleepDurationMin ?? null,
-      hrvMs: raw.hrvMs ?? null,
-      restingHr: raw.restingHr ?? null,
+      readinessScore,
+      sleepScore,
+      sleepDurationMin,
+      hrvMs,
+      restingHr,
       strainScore: null,
     };
   } catch {
