@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { MOBILITY_DAY_KEY } from '../../data/splits';
+import { MOBILITY_DAY_KEY, PT_DAY_KEY } from '../../data/splits';
 import type { PlannedWorkout } from '../../types/running';
 import type { StravaRunSummary, Workout } from '../../types/workout';
 import {
   calculateMuscleFreshness,
+  calculateWorkoutMuscleImpact,
   computeConsistencyStats,
   getLeastReadyMuscles,
   recommendNextDay,
@@ -336,5 +337,69 @@ describe('freshness & split rotation', () => {
     }
     expect(leastReady.every((m) => m.freshnessPct < 100)).toBe(true);
     expect(leastReady.some((m) => m.muscle === 'quads')).toBe(true);
+  });
+
+  it('computes before/after workout muscle readiness impact sorted by largest drop', () => {
+    const impacts = calculateWorkoutMuscleImpact(recentLegsWorkout, [], [], [], now);
+    expect(impacts.length).toBeGreaterThan(0);
+    const quads = impacts.find((m) => m.muscle === 'quads');
+    expect(quads).toBeDefined();
+    expect(quads?.beforePct).toBe(100);
+    expect(quads?.afterPct).toBeLessThan(100);
+    expect(quads?.deltaPct).toBe(quads!.afterPct - quads!.beforePct);
+    expect(quads!.deltaPct).toBeLessThan(0);
+    for (let i = 1; i < impacts.length; i++) {
+      expect(impacts[i].deltaPct).toBeGreaterThanOrEqual(impacts[i - 1].deltaPct);
+    }
+  });
+
+  it('accounts for prior fatigue and excludes the target workout and future workouts from baseline', () => {
+    const earlierWorkout: Workout = {
+      ...recentLegsWorkout,
+      id: 'w-earlier',
+      completedAt: new Date(now - 10 * 60 * 60 * 1000).toISOString(),
+    };
+    const laterWorkout: Workout = {
+      ...recentLegsWorkout,
+      id: 'w-later',
+      completedAt: new Date(now + 2 * 60 * 60 * 1000).toISOString(),
+    };
+    const impacts = calculateWorkoutMuscleImpact(
+      recentLegsWorkout,
+      [recentLegsWorkout, earlierWorkout, laterWorkout],
+      [],
+      [],
+      new Date(recentLegsWorkout.completedAt!).getTime()
+    );
+    const quads = impacts.find((m) => m.muscle === 'quads');
+    expect(quads).toBeDefined();
+    expect(quads!.beforePct).toBeLessThan(100);
+    expect(quads!.afterPct).toBeLessThan(quads!.beforePct);
+    expect(quads!.deltaPct).toBe(quads!.afterPct - quads!.beforePct);
+
+    // Passing the same target workout twice should never double-count it in baseline
+    const singleImpacts = calculateWorkoutMuscleImpact(
+      recentLegsWorkout,
+      [earlierWorkout],
+      [],
+      [],
+      new Date(recentLegsWorkout.completedAt!).getTime()
+    );
+    expect(impacts).toEqual(singleImpacts);
+  });
+
+  it('returns empty muscle impact for mobility and PT sessions', () => {
+    const mobilityWorkout: Workout = {
+      ...recentLegsWorkout,
+      id: 'w-mob-impact',
+      dayKey: MOBILITY_DAY_KEY,
+    };
+    const ptWorkout: Workout = {
+      ...recentLegsWorkout,
+      id: 'w-pt-impact',
+      dayKey: PT_DAY_KEY,
+    };
+    expect(calculateWorkoutMuscleImpact(mobilityWorkout, [], [], [], now)).toEqual([]);
+    expect(calculateWorkoutMuscleImpact(ptWorkout, [], [], [], now)).toEqual([]);
   });
 });

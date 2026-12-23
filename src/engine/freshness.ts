@@ -152,6 +152,75 @@ export function calculateMuscleFreshness(
   return result;
 }
 
+export interface WorkoutMuscleImpact {
+  muscle: MuscleGroup;
+  label: string;
+  beforePct: number;
+  afterPct: number;
+  deltaPct: number;
+}
+
+/**
+ * Computes readiness before vs. after a single workout so post-workout summaries
+ * can show exact depletion per muscle (e.g. Quads: 100% -> 45% (-55%)).
+ * Returns [] for pure Mobility or PT sessions.
+ */
+export function calculateWorkoutMuscleImpact(
+  targetWorkout: Workout,
+  priorCompletedWorkouts: Workout[],
+  customExercises: ExerciseDef[] = [],
+  stravaRuns: StravaRunSummary[] = [],
+  referenceNowMs?: number
+): WorkoutMuscleImpact[] {
+  if (targetWorkout.dayKey === MOBILITY_DAY_KEY || targetWorkout.dayKey === PT_DAY_KEY) {
+    return [];
+  }
+
+  const parsedCompletedMs = targetWorkout.completedAt
+    ? new Date(targetWorkout.completedAt).getTime()
+    : NaN;
+  const targetMs =
+    referenceNowMs ?? (Number.isFinite(parsedCompletedMs) ? parsedCompletedMs : Date.now());
+  const targetIso = new Date(targetMs).toISOString();
+
+  const baselineWorkouts = priorCompletedWorkouts.filter((w) => {
+    if (w.id === targetWorkout.id || !w.completedAt) return false;
+    const wMs = new Date(w.completedAt).getTime();
+    return Number.isFinite(wMs) && wMs <= targetMs;
+  });
+
+  const baselineRuns = stravaRuns.filter((r) => {
+    const rMs = new Date(r.startDate).getTime();
+    return Number.isFinite(rMs) && rMs <= targetMs;
+  });
+
+  const before = calculateMuscleFreshness(baselineWorkouts, targetMs, customExercises, baselineRuns);
+  const after = calculateMuscleFreshness(
+    [{ ...targetWorkout, completedAt: targetIso }, ...baselineWorkouts],
+    targetMs,
+    customExercises,
+    baselineRuns
+  );
+
+  const impacts: WorkoutMuscleImpact[] = [];
+  for (const muscle of ALL_MUSCLES) {
+    const beforePct = before[muscle].freshnessPct;
+    const afterPct = after[muscle].freshnessPct;
+    const deltaPct = afterPct - beforePct;
+    if (deltaPct < 0) {
+      impacts.push({
+        muscle,
+        label: MUSCLE_LABELS[muscle],
+        beforePct,
+        afterPct,
+        deltaPct,
+      });
+    }
+  }
+
+  return impacts.sort((a, b) => a.deltaPct - b.deltaPct || a.afterPct - b.afterPct);
+}
+
 /**
  * Returns the user's least-ready (most fatigued) muscles sorted ascending by freshnessPct.
  * Excludes muscles currently at 100% readiness.

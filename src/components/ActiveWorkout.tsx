@@ -31,6 +31,7 @@ import {
 import { buildExerciseMap } from '../data/exercises';
 import { PT_DAY_KEY } from '../data/splits';
 import { buildWorkoutExercise } from '../engine/generator';
+import { calculateWorkoutMuscleImpact } from '../engine/freshness';
 import {
   detectSetPR,
   formatWeightDisplay,
@@ -80,6 +81,7 @@ import type {
   EffortRating,
   ExerciseDef,
   ExercisePreference,
+  StravaRunSummary,
   UserSettings,
   Workout,
   WorkoutExercise,
@@ -95,6 +97,7 @@ interface Props {
   workout: Workout;
   settings: UserSettings;
   completedWorkouts: Workout[];
+  stravaRuns?: StravaRunSummary[];
   preferences: Record<string, ExercisePreference>;
   customExercises: ExerciseDef[];
   onChangeWorkout: (next: Workout) => void;
@@ -126,6 +129,7 @@ export function ActiveWorkout({
   workout,
   settings,
   completedWorkouts,
+  stravaRuns = [],
   preferences,
   customExercises,
   onChangeWorkout,
@@ -929,6 +933,13 @@ export function ActiveWorkout({
     }
     return out;
   }, [workout.exercises, exerciseMap, settings.units]);
+  const muscleImpacts = useMemo(
+    () =>
+      showFinishModal
+        ? calculateWorkoutMuscleImpact(workout, completedWorkouts, customExercises, stravaRuns)
+        : [],
+    [showFinishModal, workout, completedWorkouts, customExercises, stravaRuns]
+  );
   const detailExRow = detailExRowId
     ? workout.exercises.find((e) => e.id === detailExRowId) ?? null
     : null;
@@ -2227,6 +2238,7 @@ export function ActiveWorkout({
           completedSets={stats.completedSets}
           prCount={stats.prCount}
           prHighlights={prHighlights}
+          muscleImpacts={muscleImpacts}
           units={settings.units}
           initialNotes={workout.notes}
           initialSessionRpe={workout.sessionRpe ?? null}

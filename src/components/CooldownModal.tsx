@@ -6,10 +6,12 @@ import {
   sanitizeSessionRpe,
   SESSION_RPE_VALUES,
 } from '../lib/effortRating';
+import type { WorkoutMuscleImpact } from '../engine/freshness';
 import { formatDuration, formatVolume } from '../lib/format';
 import { playSoftBreathCue } from '../lib/audio';
 import { useBackHandler } from '../lib/useBackHandler';
 import type { Units } from '../types/workout';
+import { MuscleImpactCard } from './MuscleImpactCard';
 
 interface Props {
   title: string;
@@ -18,6 +20,7 @@ interface Props {
   completedSets: number;
   prCount: number;
   prHighlights?: Array<{ exerciseName: string; summary: string }>;
+  muscleImpacts?: WorkoutMuscleImpact[];
   units: Units;
   initialNotes: string;
   initialSessionRpe?: number | null;
@@ -59,6 +62,7 @@ export function CooldownModal({
   completedSets,
   prCount,
   prHighlights = [],
+  muscleImpacts = [],
   units,
   initialNotes,
   initialSessionRpe = null,
@@ -207,6 +211,12 @@ export function CooldownModal({
                     </div>
                   ))}
                 </div>
+              </div>
+            )}
+
+            {muscleImpacts.length > 0 && (
+              <div className="mb-4">
+                <MuscleImpactCard impacts={muscleImpacts} />
               </div>
             )}
 
