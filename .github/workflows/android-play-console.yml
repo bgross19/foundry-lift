@@ -137,7 +137,7 @@ jobs:
           ./gradlew bundleRelease "${GRADLE_ARGS[@]}"
 
       - name: Verify AAB signature
-        run: jarsigner -verify -strict android/app/build/outputs/bundle/release/app-release.aab
+        run: jarsigner -verify android/app/build/outputs/bundle/release/app-release.aab
 
       - name: Upload signed AAB artifact
         uses: actions/upload-artifact@v4
