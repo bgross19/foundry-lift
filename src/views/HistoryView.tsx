@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import { buildExerciseMap } from '../data/exercises';
 import { formatGymProfileLabel } from '../data/splits';
+import { calculateWorkoutMuscleImpact } from '../engine/freshness';
 import { getDumbbellMode } from '../engine/progression';
 import { formatDistanceMeters, formatPace } from '../engine/runningZones';
 import { formatCyclingSpeed } from '../lib/enduranceSports';
@@ -53,6 +54,7 @@ import {
 import type { PlannedWorkout, RunDistanceUnit } from '../types/running';
 import type { ExerciseDef, StravaRunSummary, Units, Workout } from '../types/workout';
 import { GymProfileIcon } from '../components/GymProfileIcon';
+import { MuscleImpactCard } from '../components/MuscleImpactCard';
 import { useBackHandler } from '../lib/useBackHandler';
 
 interface Props {
@@ -1075,6 +1077,17 @@ export function HistoryView({
                   </div>
                 )}
 
+                {previewItem.kind === 'lift' && (
+                  <MuscleImpactCard
+                    impacts={calculateWorkoutMuscleImpact(
+                      previewWorkout,
+                      workouts,
+                      customExercises,
+                      stravaRuns
+                    )}
+                  />
+                )}
+
                 <div className="space-y-2 max-h-[58vh] overflow-y-auto pr-1">
                   {previewWorkout.exercises.map((exRow) => {
                     const def = exerciseMap[exRow.exerciseId];
@@ -1304,6 +1317,15 @@ export function HistoryView({
                   <p className="text-xs text-[var(--emerald)] px-1">{fitDownloadStatus}</p>
                 )}
               </div>
+
+              <MuscleImpactCard
+                impacts={calculateWorkoutMuscleImpact(
+                  editing,
+                  workouts,
+                  customExercises,
+                  stravaRuns
+                )}
+              />
 
               <div className="rounded-xl bg-[var(--bg-surface)] p-3">
                 <div className="flex items-center justify-between gap-2 mb-2">

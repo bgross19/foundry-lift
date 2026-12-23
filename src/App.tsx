@@ -2271,6 +2271,7 @@ export function App() {
         workout={activeDraft}
         settings={settings}
         completedWorkouts={workouts}
+        stravaRuns={effectiveStravaRuns}
         preferences={preferences}
         customExercises={customExercises}
         onChangeWorkout={handleChangeDraft}

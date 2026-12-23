@@ -10,6 +10,15 @@ export interface ReleaseNote {
  */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '2.41.0',
+    date: '2026-12-23',
+    title: 'Post-Workout Muscle Readiness Impact',
+    highlights: [
+      'Added a Muscle Readiness Impact breakdown inside the Session Complete summary and History workout details showing each trained muscle’s exact before-to-after drop (e.g. Quads 100% → 45% -55%) with a depleted readiness bar.',
+      'Calculated retroactively across past strength workouts using your pre-workout baseline (including recent sessions and runs) with pure Mobility and PT sessions cleanly excluded.',
+    ],
+  },
+  {
     version: '2.40.7',
     date: '2026-12-23',
     title: 'Android Health Connect Sleep & Recovery Wiring',
