@@ -10,6 +10,15 @@ export interface ReleaseNote {
  */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '2.40.6',
+    date: '2026-12-23',
+    title: 'Android Health Connect Scope Tightening',
+    highlights: [
+      'Removed unused heart rate variability and resting heart rate permission requests from Android Health Connect to follow minimum-scope privacy practices.',
+      'Clarified Android Health Connect settings copy to focus on workout logging and sleep-based training readiness.',
+    ],
+  },
+  {
     version: '2.40.5',
     date: '2026-12-21',
     title: 'iOS Layout & Native Onboarding Polish',

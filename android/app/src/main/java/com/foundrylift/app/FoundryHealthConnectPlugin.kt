@@ -4,8 +4,6 @@ import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.PermissionController
 import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.ExerciseSessionRecord
-import androidx.health.connect.client.records.HeartRateVariabilityRmssdRecord
-import androidx.health.connect.client.records.RestingHeartRateRecord
 import androidx.health.connect.client.records.SleepSessionRecord
 import androidx.health.connect.client.request.ReadRecordsRequest
 import androidx.health.connect.client.time.TimeRangeFilter
@@ -29,9 +27,7 @@ class FoundryHealthConnectPlugin : Plugin() {
 
     private val requiredPermissions = setOf(
         HealthPermission.getWritePermission(ExerciseSessionRecord::class),
-        HealthPermission.getReadPermission(SleepSessionRecord::class),
-        HealthPermission.getReadPermission(HeartRateVariabilityRmssdRecord::class),
-        HealthPermission.getReadPermission(RestingHeartRateRecord::class)
+        HealthPermission.getReadPermission(SleepSessionRecord::class)
     )
 
     @PluginMethod
@@ -117,12 +113,6 @@ class FoundryHealthConnectPlugin : Plugin() {
                 put("recordedDate", LocalDate.now().toString())
             }
             runCatching {
-                val hrv = client.readRecords(ReadRecordsRequest(HeartRateVariabilityRmssdRecord::class, window)).records.lastOrNull()
-                if (hrv != null) result.put("hrvMs", kotlin.math.round(hrv.heartRateVariabilityMillis))
-
-                val rhr = client.readRecords(ReadRecordsRequest(RestingHeartRateRecord::class, window)).records.lastOrNull()
-                if (rhr != null) result.put("restingHr", rhr.beatsPerMinute)
-
                 val sleeps = client.readRecords(ReadRecordsRequest(SleepSessionRecord::class, window)).records
                 val totalMin = sleeps.sumOf { Duration.between(it.startTime, it.endTime).toMinutes() }
                 if (totalMin > 0) result.put("sleepDurationMin", totalMin.toInt())
