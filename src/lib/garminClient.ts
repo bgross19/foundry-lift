@@ -73,8 +73,10 @@ async function invokeGarminBridge<T>(body: Record<string, unknown>): Promise<T> 
   return data as T;
 }
 
-export async function fetchGarminStatus(): Promise<GarminStatus> {
-  if (!GARMIN_BRIDGE_ENABLED) {
+export async function fetchGarminStatus(
+  bridgeEnabled: boolean = GARMIN_BRIDGE_ENABLED
+): Promise<GarminStatus> {
+  if (!bridgeEnabled) {
     return { ...DEFAULT_GARMIN_STATUS };
   }
   const raw = await invokeGarminBridge<unknown>({ action: 'get_status' });

@@ -71,7 +71,8 @@ export const BILLING_ENFORCEMENT_ENABLED: boolean = false;
 export const FOUNDING_MEMBER_PROMO_ENABLED: boolean = true;
 
 /**
- * Gates direct Garmin Connect API calls (`garmin-bridge` Edge Function)
- * until Garmin Business Access approval is granted and the Edge Function is deployed.
+ * Enables direct Garmin Connect API calls (`garmin-bridge` Edge Function).
+ * Garmin Connect Developer Program access is approved and `garmin-bridge` /
+ * `garmin-webhook` + `009_garmin_integration` are deployed on Supabase.
  */
-export const GARMIN_BRIDGE_ENABLED: boolean = false;
+export const GARMIN_BRIDGE_ENABLED: boolean = true;
