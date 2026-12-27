@@ -3059,7 +3059,7 @@ export function SettingsView({
                       ? 'Connected'
                       : garminStatus.configured
                       ? 'Ready'
-                      : 'Awaiting API Approval'}
+                      : 'Setup Needed'}
                   </span>
                 </div>
 
@@ -3100,7 +3100,7 @@ export function SettingsView({
                   <div className="space-y-2">
                     <p className="text-[11px] text-[var(--text-muted)]">
                       Connect your Garmin account via OAuth 2.0 PKCE to push structured runs straight
-                      to your Garmin calendar and automatically match completed watches runs.
+                      to your Garmin calendar and automatically match completed watch runs.
                     </p>
                     <button
                       type="button"
@@ -3126,9 +3126,10 @@ export function SettingsView({
                   </div>
                 ) : (
                   <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
-                    Direct Garmin Connect integration is wired and will activate automatically once
-                    Garmin approves API access. Meanwhile, use Watch Sync (Intervals.icu) below or
-                    1-tap <code>.fit</code> downloads in Plan.
+                    Direct Garmin Connect sync is deployed and activates as soon as{' '}
+                    <code>GARMIN_CLIENT_ID</code> and <code>GARMIN_CLIENT_SECRET</code> are saved
+                    in Supabase secrets. Meanwhile, use Watch Sync (Intervals.icu) below or 1-tap{' '}
+                    <code>.fit</code> downloads in Plan.
                   </p>
                 )}
                 {garminFeedback && (

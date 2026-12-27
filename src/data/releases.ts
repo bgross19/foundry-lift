@@ -10,6 +10,16 @@ export interface ReleaseNote {
  */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '2.43.0',
+    date: '2026-12-27',
+    title: 'Direct Garmin Connect Watch Sync',
+    highlights: [
+      'Enabled direct Garmin Connect OAuth 2.0 linking inside Settings once Garmin developer app credentials are saved.',
+      'Unlocked 1-tap structured workout scheduling straight to your Garmin Connect calendar from planned runs in Plan.',
+      'Deployed automatic completed-run ingestion and one-click disconnect/deregistration support for linked Garmin accounts.',
+    ],
+  },
+  {
     version: '2.42.0',
     date: '2026-12-23',
     title: 'Weekly Strength Gain % & Phone Recap Notification',

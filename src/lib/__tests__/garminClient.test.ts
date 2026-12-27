@@ -49,12 +49,44 @@ describe('garminClient helpers', () => {
     });
   });
 
-  it('gates fetchGarminStatus when GARMIN_BRIDGE_ENABLED is false without invoking Supabase', async () => {
-    expect(GARMIN_BRIDGE_ENABLED).toBe(false);
+  it('enables GARMIN_BRIDGE_ENABLED, invokes garmin-bridge when enabled, and still gates when disabled', async () => {
+    expect(GARMIN_BRIDGE_ENABLED).toBe(true);
+
     const getClientSpy = vi.spyOn(supabaseModule, 'getSupabaseClient');
-    const status = await fetchGarminStatus();
-    expect(status).toEqual(DEFAULT_GARMIN_STATUS);
+    const gatedStatus = await fetchGarminStatus(false);
+    expect(gatedStatus).toEqual(DEFAULT_GARMIN_STATUS);
     expect(getClientSpy).not.toHaveBeenCalled();
+
+    const invokeMock = vi.fn().mockResolvedValueOnce({
+      data: {
+        configured: true,
+        connected: false,
+        garminUserId: null,
+        permissions: [],
+        connectedAt: null,
+      },
+      error: null,
+    });
+    getClientSpy.mockReturnValueOnce({
+      auth: {
+        getSession: vi.fn().mockResolvedValueOnce({
+          data: { session: { access_token: 'test-token' } },
+        }),
+      },
+      functions: {
+        invoke: invokeMock,
+      },
+    } as unknown as ReturnType<typeof supabaseModule.getSupabaseClient>);
+
+    const liveStatus = await fetchGarminStatus();
+    expect(invokeMock).toHaveBeenCalledWith('garmin-bridge', {
+      body: { action: 'get_status' },
+      headers: { Authorization: 'Bearer test-token' },
+    });
+    expect(liveStatus).toEqual({
+      ...DEFAULT_GARMIN_STATUS,
+      configured: true,
+    });
     getClientSpy.mockRestore();
   });
 });
