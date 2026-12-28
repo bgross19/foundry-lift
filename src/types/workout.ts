@@ -256,6 +256,10 @@ export interface WorkoutExercise {
   // Transient UI/generator metadata (not required in DB)
   progressionNote?: string;
   progressionBadge?: 'up_weight' | 'up_reps' | 'hold' | 'new';
+  targetRangeLabel?: string;
+  suggestedWeightMax?: number;
+  goalRepMin?: number;
+  goalRepMax?: number;
 }
 
 export interface Workout {

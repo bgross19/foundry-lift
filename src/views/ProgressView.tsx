@@ -3,6 +3,7 @@ import {
   Activity,
   Award,
   BarChart3,
+  ChevronDown,
   Download,
   Dumbbell,
   Flame,
@@ -37,6 +38,7 @@ import {
 } from '../lib/format';
 import {
   computeProgressMetrics,
+  groupLoggedExercisesByMuscle,
   PROGRESS_STAT_META,
   PROGRESS_STAT_ORDER,
   resolveProgressStatCards,
@@ -314,8 +316,22 @@ export function ProgressView({
       .sort((a, b) => b.history.length - a.history.length);
   }, [completed, customExercises, query]);
 
+  const [expandedMuscleGroups, setExpandedMuscleGroups] = useState<Record<string, boolean>>({});
+
+  const groupedLoggedExercises = useMemo(
+    () => groupLoggedExercisesByMuscle(loggedExercises),
+    [loggedExercises]
+  );
+
   const activeDetail =
-    loggedExercises.find((l) => l.ex.id === selectedExId) ?? loggedExercises[0] ?? null;
+    loggedExercises.find((l) => l.ex.id === selectedExId) ??
+    groupedLoggedExercises[0]?.items[0] ??
+    null;
+
+  const activeGroupKey =
+    groupedLoggedExercises.find((g) =>
+      g.items.some((i) => i.ex.id === activeDetail?.ex.id)
+    )?.key ?? null;
 
   const chartPoints = useMemo(() => {
     if (!activeDetail) return [];
@@ -945,7 +961,7 @@ export function ProgressView({
             Complete a workout to unlock per-lift progression charts and PR tracking.
           </div>
         ) : (
-          <div className="space-y-3 lg:space-y-0 lg:grid lg:grid-cols-[260px_minmax(0,1fr)] lg:gap-4 lg:items-start">
+          <div className="space-y-3 lg:space-y-0 lg:grid lg:grid-cols-[280px_minmax(0,1fr)] lg:gap-4 lg:items-start">
             <div className="space-y-2.5">
               <div className="relative">
                 <Search className="h-4 w-4 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
@@ -953,29 +969,91 @@ export function ProgressView({
                   type="text"
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
-                  placeholder="Filter logged lifts..."
+                  placeholder="Filter logged lifts or muscle..."
                   className="w-full h-10 pl-9 pr-3 rounded-xl bg-[var(--bg-input)] border border-[var(--border-subtle)] text-xs focus:outline-none focus:border-[var(--accent)]"
                 />
               </div>
 
-              <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-1 lg:flex-col lg:max-h-72 lg:overflow-y-auto lg:pr-1">
-                {loggedExercises.map((item) => {
-                  const active = item.ex.id === activeDetail?.ex.id;
+              <div className="max-h-80 lg:max-h-[420px] overflow-y-auto space-y-1.5 pr-0.5">
+                {groupedLoggedExercises.map((group) => {
+                  const isOpen =
+                    Boolean(query.trim()) ||
+                    (expandedMuscleGroups[group.key] ?? group.key === activeGroupKey);
                   return (
-                    <button
-                      key={item.ex.id}
-                      onClick={() => setSelectedExId(item.ex.id)}
-                      className={`px-3 py-1.5 rounded-xl text-xs font-medium shrink-0 border transition lg:text-left lg:flex lg:items-center lg:justify-between ${
-                        active
-                          ? 'bg-[var(--accent)] border-[var(--accent)] text-white'
-                          : 'bg-[var(--bg-surface)] border-transparent text-[var(--text-secondary)]'
-                      }`}
+                    <div
+                      key={group.key}
+                      className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/55 overflow-hidden"
                     >
-                      <span className="truncate">{item.ex.name}</span>
-                      <span className="hidden lg:inline text-[10px] opacity-80 tabular-nums">
-                        {item.history.length}x
-                      </span>
-                    </button>
+                      <button
+                        type="button"
+                        aria-expanded={isOpen}
+                        onClick={() =>
+                          setExpandedMuscleGroups((prev) => ({
+                            ...prev,
+                            [group.key]: !isOpen,
+                          }))
+                        }
+                        className="w-full px-3 py-2 flex items-center justify-between gap-2 text-left hover:bg-[var(--bg-surface)] transition"
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="font-bold text-xs text-[var(--text-primary)] truncate">
+                            {group.label}
+                          </span>
+                          <span className="px-1.5 py-0.5 rounded-full bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[10px] font-semibold text-[var(--text-muted)] tabular-nums shrink-0">
+                            {group.items.length}{' '}
+                            {group.items.length === 1 ? 'lift' : 'lifts'}
+                          </span>
+                        </div>
+                        <ChevronDown
+                          className={`h-3.5 w-3.5 text-[var(--text-muted)] shrink-0 transition-transform ${
+                            isOpen ? 'rotate-180' : ''
+                          }`}
+                        />
+                      </button>
+
+                      {isOpen && (
+                        <div className="p-1.5 pt-0 space-y-1">
+                          {group.items.map((item) => {
+                            const active = item.ex.id === activeDetail?.ex.id;
+                            return (
+                              <button
+                                key={item.ex.id}
+                                type="button"
+                                onClick={() => {
+                                  setSelectedExId(item.ex.id);
+                                  setExpandedMuscleGroups((prev) => ({
+                                    ...prev,
+                                    [group.key]: true,
+                                  }));
+                                }}
+                                className={`w-full px-2.5 py-1.5 rounded-lg text-xs font-medium text-left flex items-center justify-between gap-2 transition ${
+                                  active
+                                    ? 'bg-[var(--accent)] text-white shadow-xs'
+                                    : 'bg-[var(--bg-card)]/75 text-[var(--text-secondary)] hover:bg-[var(--bg-card)] hover:text-[var(--text-primary)]'
+                                }`}
+                              >
+                                <span className="truncate">{item.ex.name}</span>
+                                <span
+                                  className={`text-[10px] tabular-nums shrink-0 ${
+                                    active ? 'text-white/90' : 'text-[var(--text-muted)]'
+                                  }`}
+                                >
+                                  {item.history.length}×
+                                  {item.bestWeight > 0
+                                    ? ` · ${formatWeightDisplay(
+                                        item.bestWeight,
+                                        item.ex.loadType,
+                                        units,
+                                        item.ex.dumbbellMode
+                                      )}`
+                                    : ''}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
                   );
                 })}
               </div>

@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { computeProgressMetrics, resolveProgressStatCards } from '../progressStats';
+import { EXERCISE_MAP } from '../../data/exercises';
+import {
+  computeProgressMetrics,
+  groupLoggedExercisesByMuscle,
+  resolveProgressStatCards,
+} from '../progressStats';
 import type { Workout } from '../../types/workout';
 
 function makeCompletedWorkout(
@@ -167,5 +172,24 @@ describe('progressStats helpers', () => {
       hard: 0,
       totalRated: 1,
     });
+  });
+
+  it('groups logged exercises by primary muscle group, sorts by sessions, and splits mobility/PT', () => {
+    const groups = groupLoggedExercisesByMuscle([
+      { ex: EXERCISE_MAP['db_hammer_curl'], history: [1] },
+      { ex: EXERCISE_MAP['bb_back_squat'], history: [1, 2, 3] },
+      { ex: EXERCISE_MAP['bb_bench_press'], history: [1, 2] },
+      { ex: EXERCISE_MAP['bb_curl'], history: [1, 2, 3, 4] },
+      { ex: EXERCISE_MAP['mob_ankle_wall_mob'], history: [1] },
+    ]);
+
+    expect(groups.map((g) => g.key)).toEqual(['chest', 'biceps', 'quads', 'mobility']);
+    expect(groups.find((g) => g.key === 'biceps')?.items.map((i) => i.ex.id)).toEqual([
+      'bb_curl',
+      'db_hammer_curl',
+    ]);
+    expect(groups.find((g) => g.key === 'biceps')?.totalSessions).toBe(5);
+    expect(groups.some((g) => g.key === 'neck')).toBe(false);
+    expect(groups.find((g) => g.key === 'mobility')?.label).toBe('Mobility');
   });
 });

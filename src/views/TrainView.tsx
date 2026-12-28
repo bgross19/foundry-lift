@@ -22,6 +22,7 @@ import {
   GripVertical,
   HeartPulse,
   Link2,
+  Minus,
   Pin,
   Play,
   Plus,
@@ -50,11 +51,12 @@ import {
   recommendNextDay,
 } from '../engine/freshness';
 import {
+  applyWorkoutExerciseTargetOverride,
   buildWorkoutExercise,
   generateWorkout,
   reorderWorkoutExercises,
 } from '../engine/generator';
-import { formatWeightDisplay } from '../engine/progression';
+import { formatWeightDisplay, getManualWeightStep } from '../engine/progression';
 import {
   buildPreLongRunBannerState,
   computeHybridLookahead,
@@ -341,6 +343,7 @@ export function TrainView({
 
   useEffect(() => {
     setEditedPreview(null);
+    setEditingTargetExId(null);
     setRemovedUndo(null);
     setVariationSeed(0);
   }, [
@@ -356,6 +359,7 @@ export function TrainView({
     null
   );
   const [detailExRowId, setDetailExRowId] = useState<string | null>(null);
+  const [editingTargetExId, setEditingTargetExId] = useState<string | null>(null);
   const [showCustomModal, setShowCustomModal] = useState(false);
   const [showGymMenu, setShowGymMenu] = useState(false);
   const [hoveredMuscle, setHoveredMuscle] = useState<MuscleGroup | null>(null);
@@ -594,18 +598,21 @@ export function TrainView({
   const handleRegenerate = () => {
     setRemovedUndo(null);
     setEditedPreview(null);
+    setEditingTargetExId(null);
     setVariationSeed((s) => s + 1);
   };
 
   const handleSelectDay = (dayKey: string) => {
     setRemovedUndo(null);
     setEditedPreview(null);
+    setEditingTargetExId(null);
     setVariationSeed(0);
     setSelectedDayKey(dayKey);
   };
 
   const toggleCustomMuscle = (muscle: MuscleGroup) => {
     setEditedPreview(null);
+    setEditingTargetExId(null);
     if (customMuscles.includes(muscle)) {
       if (customMuscles.length <= 1) return;
       onChangeCustomMuscles(customMuscles.filter((m) => m !== muscle));
@@ -882,7 +889,14 @@ export function TrainView({
     if (immediate && !canReorder) return;
     if (!immediate && !canReorder && !hasSwipe) return;
     if (e.button !== 0 && e.pointerType === 'mouse') return;
-    if (!immediate && (e.target as HTMLElement | null)?.closest('button')) return;
+    if (
+      !immediate &&
+      (e.target as HTMLElement | null)?.closest(
+        'button, input, label, [data-no-card-open="true"]'
+      )
+    ) {
+      return;
+    }
 
     const g = gestureRef.current;
     endGesture();
@@ -2442,6 +2456,57 @@ export function TrainView({
           if (!def) return null;
           const workingSets = exRow.sets.filter((s) => !s.isWarmup);
           const firstWorking = workingSets[0];
+          const genEx = generatedWorkout.exercises.find(
+            (g) => g.id === exRow.id || g.exerciseId === exRow.exerciseId
+          );
+          const genWorking = genEx?.sets.find((s) => !s.isWarmup);
+          const currentWeight = firstWorking?.weight ?? 0;
+          const currentReps = firstWorking?.reps ?? exRow.targetRepMin;
+          const isTimed = isTimedExercise(def);
+          const isTargetCustomized = Boolean(
+            genWorking &&
+              (genWorking.weight !== currentWeight || genWorking.reps !== currentReps)
+          );
+          const isEditingTarget = editingTargetExId === exRow.id;
+          const weightStep = getManualWeightStep(def, settings.units);
+          const repStep = isTimed ? 5 : 1;
+          const repMinFloor = isTimed ? 5 : 1;
+          const weightUnitLabel =
+            def.loadType === 'bodyweight_plus'
+              ? `+${settings.units} BW`
+              : def.loadType === 'dumbbell'
+              ? `${settings.units} ${def.dumbbellMode === 'single' ? '(1 DB)' : 'ea'}`
+              : settings.units;
+          const applyTargetUpdate = (patch: { weight?: number; reps?: number }) => {
+            setEditedPreview((prev) =>
+              applyWorkoutExerciseTargetOverride({
+                workout: prev ?? generatedWorkout,
+                exRowId: exRow.id,
+                weight: patch.weight,
+                reps: patch.reps,
+                exerciseMap,
+                settings: effectiveSettings,
+              })
+            );
+          };
+          const handleResetTarget = () => {
+            if (!genEx) return;
+            setEditedPreview((prev) => {
+              const base = prev ?? generatedWorkout;
+              const nextExercises = base.exercises.map((e) =>
+                e.id === exRow.id
+                  ? {
+                      ...e,
+                      targetRepMin: genEx.targetRepMin,
+                      targetRepMax: genEx.targetRepMax,
+                      sets: genEx.sets.map((s) => ({ ...s })),
+                      updatedAt: new Date().toISOString(),
+                    }
+                  : e
+              );
+              return { ...base, exercises: nextExercises };
+            });
+          };
           const isPinned = Boolean(preferences[exRow.exerciseId]?.pinned);
           const isDragging = dragId === exRow.id;
           const activeSwipe = swipeState?.id === exRow.id ? swipeState : null;
@@ -2518,7 +2583,13 @@ export function TrainView({
                 tabIndex={0}
                 aria-label={`View form guide and history for ${def.name}`}
                 onClick={(e) => {
-                  if ((e.target as HTMLElement | null)?.closest('button')) return;
+                  if (
+                    (e.target as HTMLElement | null)?.closest(
+                      'button, input, label, [data-no-card-open="true"]'
+                    )
+                  ) {
+                    return;
+                  }
                   if (Date.now() < suppressClickUntilRef.current) return;
                   setDetailExRowId(exRow.id);
                 }}
@@ -2546,7 +2617,7 @@ export function TrainView({
                     ? { transform: `translate3d(${activeSwipe.offsetX}px, 0, 0)` }
                     : undefined
                 }
-                className={`relative rounded-2xl border bg-[var(--bg-card)] p-3.5 lg:p-4 flex items-center justify-between gap-2 touch-pan-y select-none ${
+                className={`relative rounded-2xl border bg-[var(--bg-card)] p-3.5 lg:p-4 flex flex-col touch-pan-y select-none ${
                   isSwiping ? '' : 'transition-[transform,box-shadow] duration-200 ease-out'
                 } ${
                   exRow.supersetGroup
@@ -2558,6 +2629,7 @@ export function TrainView({
                     : 'cursor-pointer hover:border-[var(--accent)]/40'
                 }`}
               >
+              <div className="flex items-center justify-between gap-2 w-full">
               <div className="flex items-center gap-2.5 min-w-0 flex-1">
                 <span className="hidden lg:flex h-6 w-6 rounded-lg bg-[var(--bg-surface)] text-[10px] font-bold tabular-nums text-[var(--text-muted)] items-center justify-center shrink-0">
                   {String(idx + 1).padStart(2, '0')}
@@ -2632,29 +2704,55 @@ export function TrainView({
                   </div>
 
                   <div className="font-semibold text-sm truncate">{def.name}</div>
-                  <div className="text-xs text-[var(--text-secondary)] tabular-nums mt-0.5 flex items-center gap-2">
-                    <span className="inline-flex items-center gap-1">
-                      <Dumbbell className="h-3 w-3 text-[var(--text-muted)]" />
-                      {isTimedExercise(def) ? (
-                        `Hold: ${firstWorking?.reps ?? exRow.targetRepMin}s per set`
-                      ) : def.movementPattern === 'physical_therapy' &&
-                        (firstWorking?.weight ?? 0) === 0 ? (
-                        `Prescribed: ${workingSets.length} × ${
-                          firstWorking?.reps ?? exRow.targetRepMin
-                        } reps`
-                      ) : (
-                        <>
-                          Target:{' '}
-                          {formatWeightDisplay(
-                            firstWorking?.weight ?? 0,
-                            def.loadType,
-                            settings.units,
-                            def.dumbbellMode
-                          )}{' '}
-                          × {firstWorking?.reps ?? exRow.targetRepMin}
-                        </>
+                  <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <button
+                      type="button"
+                      data-no-card-open="true"
+                      aria-expanded={isEditingTarget}
+                      aria-label={`Adjust target weight and reps for ${def.name}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setEditingTargetExId((prev) => (prev === exRow.id ? null : exRow.id));
+                      }}
+                      className={`inline-flex items-center gap-1.5 rounded-lg px-2 py-0.5 text-xs tabular-nums border transition ${
+                        isEditingTarget || isTargetCustomized
+                          ? 'bg-[var(--accent-soft)] border-[var(--accent)]/40 text-[var(--accent)] font-semibold'
+                          : 'bg-[var(--bg-surface)] border-transparent text-[var(--text-secondary)] hover:border-[var(--accent)]/40 hover:text-[var(--text-primary)]'
+                      }`}
+                    >
+                      <Dumbbell className="h-3 w-3 shrink-0 opacity-80" />
+                      <span>
+                        {isTimed
+                          ? `Hold: ${currentReps}s per set`
+                          : def.movementPattern === 'physical_therapy' && currentWeight === 0
+                          ? `Prescribed: ${workingSets.length} × ${currentReps} reps`
+                          : `Target: ${formatWeightDisplay(
+                              currentWeight,
+                              def.loadType,
+                              settings.units,
+                              def.dumbbellMode
+                            )} × ${currentReps}`}
+                      </span>
+                      {isTargetCustomized && (
+                        <span className="text-[10px] font-bold uppercase tracking-wide">
+                          Edited
+                        </span>
                       )}
-                    </span>
+                      <SlidersHorizontal className="h-3 w-3 shrink-0 opacity-70" />
+                    </button>
+                    {exRow.targetRangeLabel && !isMobilityDay && !isPtDay && (
+                      <span
+                        className={`text-[11px] tabular-nums ${
+                          exRow.progressionBadge === 'up_weight'
+                            ? 'text-[var(--emerald)] font-medium'
+                            : exRow.progressionBadge === 'up_reps'
+                            ? 'text-[var(--blue)] font-medium'
+                            : 'text-[var(--text-muted)]'
+                        }`}
+                      >
+                        Shoot for {exRow.targetRangeLabel}
+                      </span>
+                    )}
                   </div>
                 </div>
               </div>
@@ -2702,6 +2800,169 @@ export function TrainView({
                   <Pin className="h-3.5 w-3.5" />
                 </button>
               </div>
+              </div>
+
+              {isEditingTarget && (
+                <div
+                  data-no-card-open="true"
+                  className="mt-3 pt-3 border-t border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2.5 cursor-default"
+                >
+                  <div className="flex flex-wrap items-center gap-3">
+                    {def.movementPattern !== 'mobility' && (
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-[10px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
+                          Weight
+                        </span>
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              applyTargetUpdate({
+                                weight: Math.max(0, Math.round((currentWeight - weightStep) * 100) / 100),
+                              })
+                            }
+                            className="h-8 w-8 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] active:scale-95"
+                            aria-label={`Decrease target weight by ${weightStep} ${settings.units}`}
+                          >
+                            <Minus className="h-3.5 w-3.5" />
+                          </button>
+                          <input
+                            type="number"
+                            inputMode="decimal"
+                            min={0}
+                            step={weightStep}
+                            aria-label={`Target weight for ${def.name}`}
+                            value={currentWeight}
+                            onChange={(e) => {
+                              const raw = e.target.value;
+                              if (raw.trim() === '') return;
+                              const parsed = Number(raw);
+                              if (Number.isFinite(parsed) && parsed >= 0) {
+                                applyTargetUpdate({ weight: parsed });
+                              }
+                            }}
+                            className="w-16 h-8 text-center rounded-lg bg-[var(--bg-input)] border border-[var(--border-subtle)] text-xs font-bold tabular-nums focus:outline-none focus:border-[var(--accent)]"
+                          />
+                          <button
+                            type="button"
+                            onClick={() =>
+                              applyTargetUpdate({
+                                weight: Math.round((currentWeight + weightStep) * 100) / 100,
+                              })
+                            }
+                            className="h-8 w-8 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] active:scale-95"
+                            aria-label={`Increase target weight by ${weightStep} ${settings.units}`}
+                          >
+                            <Plus className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                        <span className="text-[11px] text-[var(--text-muted)]">
+                          {weightUnitLabel}
+                        </span>
+                      </div>
+                    )}
+
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-[10px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
+                        {isTimed ? 'Hold' : 'Reps'}
+                      </span>
+                      <div className="inline-flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            applyTargetUpdate({
+                              reps: Math.max(repMinFloor, currentReps - repStep),
+                            })
+                          }
+                          className="h-8 w-8 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] active:scale-95"
+                          aria-label={`Decrease target ${isTimed ? 'seconds' : 'reps'} by ${repStep}`}
+                        >
+                          <Minus className="h-3.5 w-3.5" />
+                        </button>
+                        <input
+                          type="number"
+                          inputMode="numeric"
+                          min={repMinFloor}
+                          max={300}
+                          step={repStep}
+                          aria-label={`Target ${isTimed ? 'seconds' : 'reps'} for ${def.name}`}
+                          value={currentReps}
+                          onChange={(e) => {
+                            const raw = e.target.value;
+                            if (raw.trim() === '') return;
+                            const parsed = Number(raw);
+                            if (Number.isFinite(parsed) && parsed >= 1) {
+                              applyTargetUpdate({ reps: parsed });
+                            }
+                          }}
+                          className="w-14 h-8 text-center rounded-lg bg-[var(--bg-input)] border border-[var(--border-subtle)] text-xs font-bold tabular-nums focus:outline-none focus:border-[var(--accent)]"
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            applyTargetUpdate({
+                              reps: Math.min(300, currentReps + repStep),
+                            })
+                          }
+                          className="h-8 w-8 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] active:scale-95"
+                          aria-label={`Increase target ${isTimed ? 'seconds' : 'reps'} by ${repStep}`}
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                      <span className="text-[11px] text-[var(--text-muted)]">
+                        {isTimed ? 'sec' : 'reps'}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {!isTimed &&
+                      exRow.suggestedWeightMax !== undefined &&
+                      genWorking &&
+                      exRow.suggestedWeightMax > genWorking.weight &&
+                      [genWorking.weight, exRow.suggestedWeightMax].map((presetW) => {
+                        const activePreset = currentWeight === presetW;
+                        return (
+                          <button
+                            key={presetW}
+                            type="button"
+                            onClick={() => applyTargetUpdate({ weight: presetW })}
+                            className={`h-7 px-2 rounded-lg text-[11px] font-semibold tabular-nums border transition ${
+                              activePreset
+                                ? 'bg-[var(--emerald-soft)] border-[var(--emerald)]/40 text-[var(--emerald)]'
+                                : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                            }`}
+                          >
+                            {formatWeightDisplay(
+                              presetW,
+                              def.loadType,
+                              settings.units,
+                              def.dumbbellMode
+                            )}
+                          </button>
+                        );
+                      })}
+                    {isTargetCustomized && genEx && (
+                      <button
+                        type="button"
+                        onClick={handleResetTarget}
+                        className="h-7 px-2.5 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[11px] font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] inline-flex items-center gap-1"
+                      >
+                        <RotateCcw className="h-3 w-3" />
+                        Reset
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setEditingTargetExId(null)}
+                      className="h-7 px-2.5 rounded-lg bg-[var(--accent)] text-white text-[11px] font-semibold"
+                    >
+                      Done
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
             </div>
           );

@@ -11,11 +11,32 @@ import type {
 } from '../types/workout';
 import { getEstimatedStartingWeightForExercise } from './startingWeights';
 
+export type MuscleProgressionTier =
+  | 'lower_compound'
+  | 'upper_compound'
+  | 'small_isolation';
+
+export interface MuscleProgressionProfile {
+  tier: MuscleProgressionTier;
+  /** Base plate/pin/bell step & manual UI +/- step */
+  manualStep: number;
+  /** Standard automatic progression jump when graduating weight */
+  progressionStep: number;
+  /** Optional extra stretch ceiling above suggestedWeight for targetRangeLabel */
+  stretchStep: number;
+}
+
 export interface TargetSuggestion {
   suggestedWeight: number;
+  suggestedWeightMax: number;
   suggestedReps: number;
+  goalRepMin: number;
+  goalRepMax: number;
   targetRepMin: number;
   targetRepMax: number;
+  targetRangeLabel: string;
+  muscleTier: MuscleProgressionTier;
+  weightIncrement: number;
   restSec: number;
   progressionNote: string;
   progressionBadge: 'up_weight' | 'up_reps' | 'hold' | 'new';
@@ -81,13 +102,135 @@ export function roundWeight(weight: number, step: number): number {
   return Math.round(weight / step) * step;
 }
 
-function getWeightIncrement(exercise: ExerciseDef, units: Units): number {
-  if (units === 'kg') {
-    return exercise.loadType === 'barbell' || exercise.loadType === 'machine' ? 2.5 : 2;
+const LOWER_POWER_MUSCLES: MuscleGroup[] = ['quads', 'hamstrings', 'glutes'];
+
+/**
+ * Classifies an exercise into a physiological progression tier so large lower-body
+ * compounds, upper compounds, and small isolations scale by realistic increments.
+ */
+export function getMuscleProgressionProfile(
+  exercise: ExerciseDef,
+  units: Units,
+  workingWeight = 0
+): MuscleProgressionProfile {
+  const isKg = units === 'kg';
+  const primary = exercise.primaryMuscles[0];
+  const isLowerPower = primary ? LOWER_POWER_MUSCLES.includes(primary) : false;
+  const isHeavyEquip = exercise.loadType === 'barbell' || exercise.loadType === 'machine';
+  const isBwOrBand =
+    exercise.loadType === 'bodyweight_plus' || exercise.loadType === 'band';
+
+  if (exercise.category === 'compound' && isLowerPower) {
+    const manualStep = isKg
+      ? exercise.loadType === 'dumbbell'
+        ? 2
+        : isBwOrBand
+        ? 1.25
+        : 2.5
+      : isBwOrBand
+      ? 2.5
+      : 5;
+    const progressionStep =
+      isHeavyEquip && workingWeight >= (isKg ? 60 : 135)
+        ? isKg
+          ? 5
+          : 10
+        : manualStep;
+    const stretchStep = isHeavyEquip
+      ? manualStep
+      : exercise.loadType === 'dumbbell' &&
+        exercise.dumbbellMode === 'single' &&
+        workingWeight >= (isKg ? 20 : 45)
+      ? manualStep
+      : 0;
+    return { tier: 'lower_compound', manualStep, progressionStep, stretchStep };
   }
-  if (exercise.loadType === 'dumbbell') return 5;
-  if (exercise.loadType === 'barbell' || exercise.loadType === 'machine') return 5;
-  return 2.5;
+
+  const isHeavyLowerIsolation =
+    exercise.category === 'isolation' &&
+    (isLowerPower || primary === 'calves') &&
+    isHeavyEquip;
+
+  if ((exercise.category === 'compound' && !isLowerPower) || isHeavyLowerIsolation) {
+    const manualStep = isBwOrBand
+      ? isKg
+        ? 1.25
+        : 2.5
+      : exercise.loadType === 'dumbbell'
+      ? isKg
+        ? 2
+        : 5
+      : isKg
+      ? 2.5
+      : 5;
+    const stretchStep =
+      (isHeavyEquip && workingWeight >= (isKg ? 40 : 95)) ||
+      exercise.loadType === 'bodyweight_plus'
+        ? manualStep
+        : 0;
+    return {
+      tier: 'upper_compound',
+      manualStep,
+      progressionStep: manualStep,
+      stretchStep,
+    };
+  }
+
+  const manualStep =
+    exercise.loadType === 'dumbbell' ? (isKg ? 2 : 5) : isKg ? 1.25 : 2.5;
+  const stretchStep =
+    isHeavyEquip && workingWeight >= (isKg ? 15 : 35) ? manualStep : 0;
+  return {
+    tier: 'small_isolation',
+    manualStep,
+    progressionStep: manualStep,
+    stretchStep,
+  };
+}
+
+/**
+ * Base plate/pin/bell step for manual +/- UI controls on a given exercise.
+ */
+export function getManualWeightStep(exercise: ExerciseDef, units: Units): number {
+  return getMuscleProgressionProfile(exercise, units, 0).manualStep;
+}
+
+/**
+ * Formats a target weight/rep range cleanly (e.g. "195–200 lbs × 6–7" or "35 lbs ea × 8–10").
+ */
+export function formatTargetRangeLabel(params: {
+  weightMin: number;
+  weightMax: number;
+  repMin: number;
+  repMax: number;
+  exercise: ExerciseDef;
+  units: Units;
+}): string {
+  const { weightMin, weightMax, repMin, repMax, exercise, units } = params;
+  let weightStr: string;
+  if (weightMax <= weightMin) {
+    weightStr = formatWeightDisplay(
+      weightMin,
+      exercise.loadType,
+      units,
+      exercise.dumbbellMode
+    );
+  } else if (exercise.loadType === 'bodyweight_plus') {
+    weightStr =
+      weightMin <= 0
+        ? `BW–BW + ${weightMax} ${units}`
+        : `BW + ${weightMin}–${weightMax} ${units}`;
+  } else if (exercise.loadType === 'dumbbell') {
+    weightStr =
+      exercise.dumbbellMode === 'single'
+        ? `${weightMin}–${weightMax} ${units} (1 DB)`
+        : `${weightMin}–${weightMax} ${units} ea`;
+  } else {
+    weightStr = `${weightMin}–${weightMax} ${units}`;
+  }
+
+  const repStr = repMax > repMin ? `${repMin}–${repMax}` : `${repMin}`;
+  return `${weightStr} × ${repStr}`;
 }
 
 function defaultStartingWeight(exercise: ExerciseDef, settings: UserSettings): number {
@@ -123,7 +266,7 @@ function applyTrainingModifier(
   exercise: ExerciseDef,
   settings: UserSettings
 ): TargetSuggestion {
-  const step = getWeightIncrement(exercise, settings.units);
+  const step = getManualWeightStep(exercise, settings.units);
   const floor = exercise.loadType === 'barbell' ? settings.barbellWeight : 0;
 
   if (settings.trainingModifier === 'deload') {
@@ -134,6 +277,15 @@ function applyTrainingModifier(
     return {
       ...suggestion,
       suggestedWeight: scaled,
+      suggestedWeightMax: scaled,
+      targetRangeLabel: formatTargetRangeLabel({
+        weightMin: scaled,
+        weightMax: scaled,
+        repMin: suggestion.goalRepMin,
+        repMax: suggestion.goalRepMax,
+        exercise,
+        units: settings.units,
+      }),
       progressionBadge: 'hold',
       progressionNote: 'Deload week (-15% load · 2 sets)',
     };
@@ -148,6 +300,15 @@ function applyTrainingModifier(
     return {
       ...suggestion,
       suggestedWeight: scaled,
+      suggestedWeightMax: scaled,
+      targetRangeLabel: formatTargetRangeLabel({
+        weightMin: scaled,
+        weightMax: scaled,
+        repMin: suggestion.goalRepMin,
+        repMax: suggestion.goalRepMax,
+        exercise,
+        units: settings.units,
+      }),
       progressionBadge: 'hold',
       progressionNote: 'Pre-long-run mode (low DOMS · 2 sets)',
     };
@@ -218,15 +379,31 @@ export function suggestExerciseTargets(
   const targetRepMax = isCompound ? settings.compoundRepMax : settings.isolationRepMax;
   const restSec = isCompound ? settings.compoundRestSec : settings.isolationRestSec;
 
+  const baseProfile = getMuscleProgressionProfile(exercise, settings.units, 0);
   const history = getExerciseHistory(exercise.id, completedWorkouts);
   if (history.length === 0) {
     const startWeight = defaultStartingWeight(exercise, settings);
+    const startReps = Math.round((targetRepMin + targetRepMax) / 2);
+    const startRangeLabel = formatTargetRangeLabel({
+      weightMin: startWeight,
+      weightMax: startWeight,
+      repMin: targetRepMin,
+      repMax: targetRepMax,
+      exercise,
+      units: settings.units,
+    });
     return applyTrainingModifier(
       {
         suggestedWeight: startWeight,
-        suggestedReps: Math.round((targetRepMin + targetRepMax) / 2),
+        suggestedWeightMax: startWeight,
+        suggestedReps: startReps,
+        goalRepMin: targetRepMin,
+        goalRepMax: targetRepMax,
         targetRepMin,
         targetRepMax,
+        targetRangeLabel: startRangeLabel,
+        muscleTier: baseProfile.tier,
+        weightIncrement: baseProfile.manualStep,
         restSec,
         progressionNote: 'First session — find your 1–2 RIR working weight',
         progressionBadge: 'new',
@@ -240,10 +417,11 @@ export function suggestExerciseTargets(
   const last = history[0];
   const sets = last.workingSets;
   const avgWeight = sets.reduce((sum, s) => sum + s.weight, 0) / sets.length;
-  const step = getWeightIncrement(exercise, settings.units);
-  const workingWeight = roundWeight(last.topWeight || avgWeight, step);
+  const workingWeight = roundWeight(last.topWeight || avgWeight, baseProfile.manualStep);
+  const profile = getMuscleProgressionProfile(exercise, settings.units, workingWeight);
 
   const allSetsHitTop = sets.every((s) => s.reps >= targetRepMax);
+  const setsAtTop = sets.filter((s) => s.reps >= targetRepMax).length;
   const minRepsHit = Math.min(...sets.map((s) => s.reps));
   const maxRepsHit = Math.max(...sets.map((s) => s.reps));
   const totalReps = sets.reduce((sum, s) => sum + s.reps, 0);
@@ -266,42 +444,127 @@ export function suggestExerciseTargets(
     exercise.loadType === 'dumbbell' && settings.maxDumbbellWeight > 0
       ? settings.maxDumbbellWeight
       : null;
+  const cappedCurrent = dbCap !== null ? Math.min(workingWeight, dbCap) : workingWeight;
 
   let baseSuggestion: TargetSuggestion;
 
   if (exceededRepCeiling || (allSetsHitTop && last.effortRating !== 'hard')) {
-    const bump =
-      last.effortRating === 'easy' && exercise.loadType === 'barbell' ? step * 2 : step;
-    const rawNextWeight = workingWeight + bump;
-
     if (dbCap !== null && workingWeight >= dbCap) {
       const repCapBoost = Math.min(targetRepMax + 2, avgReps + 1);
+      const goalRepMax = repCapBoost + 1;
+      const targetRangeLabel = formatTargetRangeLabel({
+        weightMin: dbCap,
+        weightMax: dbCap,
+        repMin: repCapBoost,
+        repMax: goalRepMax,
+        exercise,
+        units: settings.units,
+      });
       baseSuggestion = {
         suggestedWeight: dbCap,
+        suggestedWeightMax: dbCap,
         suggestedReps: repCapBoost,
+        goalRepMin: repCapBoost,
+        goalRepMax,
         targetRepMin,
         targetRepMax,
+        targetRangeLabel,
+        muscleTier: profile.tier,
+        weightIncrement: profile.manualStep,
         restSec,
-        progressionNote: `At ${dbCap} ${settings.units} DB cap → push ${repCapBoost} reps / slow tempo`,
+        progressionNote: `At ${dbCap} ${settings.units} DB cap → push ${repCapBoost}–${goalRepMax} reps / slow tempo`,
         progressionBadge: 'up_reps',
         lastSessionSummary: lastSummary,
       };
-    } else {
+    } else if (last.effortRating === 'hard') {
+      // Exceeded rep ceiling even though rated hard: take a single conservative manualStep bump
+      const rawNextWeight = workingWeight + profile.manualStep;
       const cappedWeight = dbCap !== null ? Math.min(rawNextWeight, dbCap) : rawNextWeight;
       const actualBump = cappedWeight - workingWeight;
+      const goalRepMin = targetRepMin;
+      const goalRepMax = Math.min(targetRepMax, targetRepMin + 1);
+      const targetRangeLabel = formatTargetRangeLabel({
+        weightMin: cappedWeight,
+        weightMax: cappedWeight,
+        repMin: goalRepMin,
+        repMax: goalRepMax,
+        exercise,
+        units: settings.units,
+      });
       const progressionNote =
-        exceededRepCeiling && last.effortRating === 'hard'
-          ? exercise.loadType === 'bodyweight_plus' && workingWeight === 0
-            ? `Exceeded ${targetRepMax} BW reps (${maxRepsHit}) → add +${actualBump} ${settings.units}`
-            : `Exceeded ${targetRepMax}-rep cap (${maxRepsHit} reps) → +${actualBump} ${settings.units}`
-          : exercise.loadType === 'bodyweight_plus' && workingWeight === 0
-          ? `Hit ${targetRepMax} BW reps → add +${actualBump} ${settings.units}`
-          : `Hit ${targetRepMax} reps across sets → +${actualBump} ${settings.units}`;
+        exercise.loadType === 'bodyweight_plus' && workingWeight === 0
+          ? `Exceeded ${targetRepMax} BW reps (${maxRepsHit}) → add +${actualBump} ${settings.units}`
+          : `Exceeded ${targetRepMax}-rep cap (${maxRepsHit} reps) → +${actualBump} ${settings.units}`;
       baseSuggestion = {
         suggestedWeight: cappedWeight,
-        suggestedReps: targetRepMin,
+        suggestedWeightMax: cappedWeight,
+        suggestedReps: goalRepMin,
+        goalRepMin,
+        goalRepMax,
         targetRepMin,
         targetRepMax,
+        targetRangeLabel,
+        muscleTier: profile.tier,
+        weightIncrement: profile.manualStep,
+        restSec,
+        progressionNote,
+        progressionBadge: 'up_weight',
+        lastSessionSummary: lastSummary,
+      };
+    } else {
+      const bump =
+        last.effortRating === 'easy' &&
+        profile.tier !== 'small_isolation' &&
+        (exercise.loadType === 'barbell' || exercise.loadType === 'machine')
+          ? Math.max(profile.progressionStep, profile.manualStep * 2)
+          : profile.progressionStep;
+      const rawNextWeight = workingWeight + bump;
+      const cappedWeight = dbCap !== null ? Math.min(rawNextWeight, dbCap) : rawNextWeight;
+      const rawMax = cappedWeight + profile.stretchStep;
+      const suggestedWeightMax = dbCap !== null ? Math.min(rawMax, dbCap) : rawMax;
+      const relJump = workingWeight > 0 ? (cappedWeight - workingWeight) / workingWeight : 0;
+
+      let goalRepMin: number;
+      let goalRepMax: number;
+      let suggestedReps: number;
+      if (workingWeight > 0 && relJump >= 0.1) {
+        goalRepMin = targetRepMin;
+        goalRepMax = Math.min(targetRepMax, targetRepMin + 2);
+        suggestedReps = Math.min(goalRepMax, targetRepMin + 1);
+      } else {
+        goalRepMin = Math.min(targetRepMax, targetRepMin + 1);
+        goalRepMax = Math.min(
+          targetRepMax,
+          targetRepMin + 2 + (last.effortRating === 'easy' ? 1 : 0)
+        );
+        suggestedReps = goalRepMin;
+      }
+
+      const targetRangeLabel = formatTargetRangeLabel({
+        weightMin: cappedWeight,
+        weightMax: suggestedWeightMax,
+        repMin: goalRepMin,
+        repMax: goalRepMax,
+        exercise,
+        units: settings.units,
+      });
+      const progressionNote =
+        exercise.loadType === 'bodyweight_plus' && workingWeight === 0
+          ? `Hit ${targetRepMax} BW reps → shoot for ${targetRangeLabel}`
+          : exceededRepCeiling
+          ? `Exceeded ${targetRepMax}-rep cap (${maxRepsHit} reps) → shoot for ${targetRangeLabel}`
+          : `Hit ${targetRepMax} reps → shoot for ${targetRangeLabel}`;
+      baseSuggestion = {
+        suggestedWeight: cappedWeight,
+        suggestedWeightMax,
+        suggestedReps,
+        goalRepMin,
+        goalRepMax,
+        targetRepMin,
+        targetRepMax,
+        targetRangeLabel,
+        muscleTier: profile.tier,
+        weightIncrement: profile.manualStep,
         restSec,
         progressionNote,
         progressionBadge: 'up_weight',
@@ -309,13 +572,29 @@ export function suggestExerciseTargets(
       };
     }
   } else if (last.effortRating === 'hard') {
+    const suggestedReps = allSetsHitTop
+      ? targetRepMax
+      : Math.max(targetRepMin, Math.min(targetRepMax, minRepsHit));
+    const goalRepMax = Math.min(targetRepMax, Math.max(suggestedReps, avgReps));
+    const targetRangeLabel = formatTargetRangeLabel({
+      weightMin: cappedCurrent,
+      weightMax: cappedCurrent,
+      repMin: suggestedReps,
+      repMax: goalRepMax,
+      exercise,
+      units: settings.units,
+    });
     baseSuggestion = {
-      suggestedWeight: dbCap ? Math.min(workingWeight, dbCap) : workingWeight,
-      suggestedReps: allSetsHitTop
-        ? targetRepMax
-        : Math.max(targetRepMin, Math.min(targetRepMax, minRepsHit)),
+      suggestedWeight: cappedCurrent,
+      suggestedWeightMax: cappedCurrent,
+      suggestedReps,
+      goalRepMin: suggestedReps,
+      goalRepMax,
       targetRepMin,
       targetRepMax,
+      targetRangeLabel,
+      muscleTier: profile.tier,
+      weightIncrement: profile.manualStep,
       restSec,
       progressionNote: allSetsHitTop
         ? `Hit ${targetRepMax} reps (felt hard) — own cleanly before bumping`
@@ -323,45 +602,178 @@ export function suggestExerciseTargets(
       progressionBadge: 'hold',
       lastSessionSummary: lastSummary,
     };
-  } else if (last.effortRating === 'easy' && (workingWeight > 0 || exercise.loadType === 'bodyweight_plus')) {
-    const rawNextWeight = workingWeight + step;
+  } else if (
+    last.effortRating === 'easy' &&
+    (workingWeight > 0 || exercise.loadType === 'bodyweight_plus')
+  ) {
     if (dbCap !== null && workingWeight >= dbCap) {
       const repCapBoost = Math.min(targetRepMax + 2, avgReps + 1);
+      const goalRepMax = repCapBoost + 1;
+      const targetRangeLabel = formatTargetRangeLabel({
+        weightMin: dbCap,
+        weightMax: dbCap,
+        repMin: repCapBoost,
+        repMax: goalRepMax,
+        exercise,
+        units: settings.units,
+      });
       baseSuggestion = {
         suggestedWeight: dbCap,
+        suggestedWeightMax: dbCap,
         suggestedReps: repCapBoost,
+        goalRepMin: repCapBoost,
+        goalRepMax,
         targetRepMin,
         targetRepMax,
+        targetRangeLabel,
+        muscleTier: profile.tier,
+        weightIncrement: profile.manualStep,
         restSec,
-        progressionNote: `At ${dbCap} ${settings.units} DB cap → push ${repCapBoost} reps`,
+        progressionNote: `At ${dbCap} ${settings.units} DB cap → push ${repCapBoost}–${goalRepMax} reps`,
+        progressionBadge: 'up_reps',
+        lastSessionSummary: lastSummary,
+      };
+    } else if (
+      profile.tier === 'small_isolation' &&
+      exercise.loadType === 'dumbbell' &&
+      workingWeight > 0 &&
+      profile.progressionStep / workingWeight > 0.12 &&
+      avgReps < targetRepMax - 1
+    ) {
+      const rawNextWeight = workingWeight + profile.progressionStep;
+      const cappedNext = dbCap !== null ? Math.min(rawNextWeight, dbCap) : rawNextWeight;
+      const goalRepMin = Math.min(targetRepMax, avgReps + 1);
+      const targetRangeLabel = formatTargetRangeLabel({
+        weightMin: cappedCurrent,
+        weightMax: cappedNext,
+        repMin: goalRepMin,
+        repMax: targetRepMax,
+        exercise,
+        units: settings.units,
+      });
+      baseSuggestion = {
+        suggestedWeight: cappedCurrent,
+        suggestedWeightMax: cappedNext,
+        suggestedReps: targetRepMax,
+        goalRepMin,
+        goalRepMax: targetRepMax,
+        targetRepMin,
+        targetRepMax,
+        targetRangeLabel,
+        muscleTier: profile.tier,
+        weightIncrement: profile.manualStep,
+        restSec,
+        progressionNote: `Last felt easy → shoot for ${targetRangeLabel}`,
         progressionBadge: 'up_reps',
         lastSessionSummary: lastSummary,
       };
     } else {
+      const rawNextWeight = workingWeight + profile.progressionStep;
       const cappedWeight = dbCap !== null ? Math.min(rawNextWeight, dbCap) : rawNextWeight;
+      const rawStretch = cappedWeight + profile.stretchStep;
+      const suggestedWeightMax = dbCap !== null ? Math.min(rawStretch, dbCap) : rawStretch;
+      const goalRepMin = Math.max(targetRepMin, avgReps);
+      const goalRepMax = Math.min(targetRepMax, goalRepMin + 1);
+      const targetRangeLabel = formatTargetRangeLabel({
+        weightMin: cappedWeight,
+        weightMax: suggestedWeightMax,
+        repMin: goalRepMin,
+        repMax: goalRepMax,
+        exercise,
+        units: settings.units,
+      });
       baseSuggestion = {
         suggestedWeight: cappedWeight,
-        suggestedReps: Math.max(targetRepMin, avgReps),
+        suggestedWeightMax,
+        suggestedReps: goalRepMin,
+        goalRepMin,
+        goalRepMax,
         targetRepMin,
         targetRepMax,
+        targetRangeLabel,
+        muscleTier: profile.tier,
+        weightIncrement: profile.manualStep,
         restSec,
-        progressionNote:
-          exercise.loadType === 'bodyweight_plus' && workingWeight === 0
-            ? `Last felt easy → add +${cappedWeight} ${settings.units}`
-            : `Last felt easy → bump +${cappedWeight - workingWeight} ${settings.units}`,
+        progressionNote: `Last felt easy → shoot for ${targetRangeLabel}`,
         progressionBadge: 'up_weight',
         lastSessionSummary: lastSummary,
       };
     }
-  } else {
-    const nextReps = Math.min(targetRepMax, Math.max(targetRepMin, minRepsHit + 1));
+  } else if (
+    setsAtTop >= Math.ceil(sets.length / 2) &&
+    minRepsHit >= targetRepMax - 1 &&
+    !allSetsHitTop
+  ) {
+    // Near-ceiling stretch: e.g. 8/8/7 on 5-8 or 12/11 on 8-12 -> offer stretch weight option
+    const rawStretch = workingWeight + profile.progressionStep;
+    const stretchW = dbCap !== null ? Math.min(rawStretch, dbCap) : rawStretch;
+    const goalRepMin = Math.max(targetRepMin, targetRepMax - 1);
+    const goalRepMax = targetRepMax;
+    const stretchReps = Math.min(targetRepMax, targetRepMin + 1);
+    const targetRangeLabel =
+      stretchW > cappedCurrent
+        ? `${formatWeightDisplay(
+            cappedCurrent,
+            exercise.loadType,
+            settings.units,
+            exercise.dumbbellMode
+          )} × ${targetRepMax} (or ${formatWeightDisplay(
+            stretchW,
+            exercise.loadType,
+            settings.units,
+            exercise.dumbbellMode
+          )} × ${stretchReps})`
+        : formatTargetRangeLabel({
+            weightMin: cappedCurrent,
+            weightMax: cappedCurrent,
+            repMin: goalRepMin,
+            repMax: goalRepMax,
+            exercise,
+            units: settings.units,
+          });
     baseSuggestion = {
-      suggestedWeight: dbCap ? Math.min(workingWeight, dbCap) : workingWeight,
-      suggestedReps: nextReps,
+      suggestedWeight: cappedCurrent,
+      suggestedWeightMax: stretchW,
+      suggestedReps: targetRepMax,
+      goalRepMin,
+      goalRepMax,
       targetRepMin,
       targetRepMax,
+      targetRangeLabel,
+      muscleTier: profile.tier,
+      weightIncrement: profile.manualStep,
       restSec,
-      progressionNote: `Double progression: push toward ${nextReps} reps`,
+      progressionNote: `Nearly cleared ${targetRepMax}s → shoot for ${targetRangeLabel}`,
+      progressionBadge: 'up_reps',
+      lastSessionSummary: lastSummary,
+    };
+  } else {
+    const goalRepMin = Math.min(
+      targetRepMax,
+      Math.max(targetRepMin, minRepsHit < avgReps ? avgReps : avgReps + 1)
+    );
+    const goalRepMax = Math.min(targetRepMax, goalRepMin + 1);
+    const targetRangeLabel = formatTargetRangeLabel({
+      weightMin: cappedCurrent,
+      weightMax: cappedCurrent,
+      repMin: goalRepMin,
+      repMax: goalRepMax,
+      exercise,
+      units: settings.units,
+    });
+    baseSuggestion = {
+      suggestedWeight: cappedCurrent,
+      suggestedWeightMax: cappedCurrent,
+      suggestedReps: goalRepMin,
+      goalRepMin,
+      goalRepMax,
+      targetRepMin,
+      targetRepMax,
+      targetRangeLabel,
+      muscleTier: profile.tier,
+      weightIncrement: profile.manualStep,
+      restSec,
+      progressionNote: `Double progression → shoot for ${targetRangeLabel}`,
       progressionBadge: 'up_reps',
       lastSessionSummary: lastSummary,
     };

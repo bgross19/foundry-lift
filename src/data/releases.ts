@@ -10,6 +10,16 @@ export interface ReleaseNote {
  */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '2.47.0',
+    date: '2026-12-28',
+    title: 'Editable Train Targets, Muscle-Grouped Lift PRs & Muscle-Scaled Progression',
+    highlights: [
+      'Added inline target weight and rep/hold editing directly on Today’s Lineup cards in Train (with quick range-preset chips, automatic opener warmup recalculation, and 1-tap Reset) so adjustments flow straight into Start Workout, Schedule, and Garmin sync.',
+      'Grouped logged lifts under collapsible muscle-group sections (plus Mobility and Physical Therapy) inside Progress -> Lift Progression & PRs with lift counts, session/PR tags, and auto-expansion while searching.',
+      'Upgraded automatic progression to scale by muscle-group tier (+10 lb standard bumps on loaded lower-body compounds, +5 lbs on upper compounds, and +2.5 lb fractional steps on barbell/cable arms & isolations) and surface an actionable target range to shoot for.',
+    ],
+  },
+  {
     version: '2.46.1',
     date: '2026-12-28',
     title: 'Garmin Auto-Sync Deduplication & Rate-Limit Protection',
