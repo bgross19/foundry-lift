@@ -240,11 +240,11 @@ describe('cycling & endurance multi-sport support', () => {
     expect(garmin.segments[0].sport).toBe('CYCLING');
     expect(garmin.segments[0].steps).toHaveLength(3);
     const repeat = garmin.segments[0].steps[1];
-    expect(repeat.type).toBe('RepeatGroupDTO');
-    if (repeat.type === 'RepeatGroupDTO') {
+    expect(repeat.type).toBe('WorkoutRepeatStep');
+    if (repeat.type === 'WorkoutRepeatStep') {
       expect(repeat.steps[0].targetType).toBe('POWER');
-      expect(repeat.steps[0].targetValueOne).toBe(228);
-      expect(repeat.steps[0].targetValueTwo).toBe(263);
+      expect(repeat.steps[0].targetValueLow).toBe(228);
+      expect(repeat.steps[0].targetValueHigh).toBe(263);
     }
 
     const wahoo = compilePlannedRunToWahooPlanJson(plannedBikeWorkout, null, 250);
