@@ -161,4 +161,87 @@ describe('garminAutoSync planner', () => {
     ]);
     expect(plan.batchSignature).not.toBe('');
   });
+
+  it('treats garminWorkoutId alone as synced even when garminScheduleId is null', () => {
+    const pw1 = makeWorkout({ id: 'pw-1', scheduledDate: '2026-12-28', title: 'Easy 4' });
+    const h1 = computeGarminWorkoutSyncHash(
+      pw1.scheduledDate,
+      compilePlannedRunToGarminTrainingJson(pw1)
+    );
+    const pw2 = makeWorkout({ id: 'pw-2', scheduledDate: '2026-12-29', title: 'Tempo 20' });
+    const h2 = computeGarminWorkoutSyncHash(
+      pw2.scheduledDate,
+      compilePlannedRunToGarminTrainingJson(pw2)
+    );
+
+    // Zero pushes when all synced workouts have garminWorkoutId + matching hash
+    const idlePlan = planGarminWindowSync({
+      plannedWorkouts: [
+        { ...pw1, garminWorkoutId: '1808613710', garminScheduleId: null, garminSyncedHash: h1 },
+        { ...pw2, garminWorkoutId: '1808613717', garminScheduleId: null, garminSyncedHash: h2 },
+      ],
+      todayStr: '2026-12-28',
+    });
+    expect(idlePlan.toPush).toHaveLength(0);
+    expect(idlePlan.toUnschedule).toHaveLength(0);
+    expect(idlePlan.batchSignature).toBe('');
+
+    // Moving only pw2 pushes only pw2 (not pw1)
+    const movedInWindow = planGarminWindowSync({
+      plannedWorkouts: [
+        { ...pw1, garminWorkoutId: '1808613710', garminScheduleId: null, garminSyncedHash: h1 },
+        {
+          ...pw2,
+          scheduledDate: '2026-12-30',
+          garminWorkoutId: '1808613717',
+          garminScheduleId: null,
+          garminSyncedHash: h2,
+        },
+      ],
+      todayStr: '2026-12-28',
+    });
+    expect(movedInWindow.toPush.map((p) => p.plannedWorkoutId)).toEqual(['pw-2']);
+
+    // Moving pw2 beyond window end unschedules it even with garminScheduleId: null
+    const movedOut = planGarminWindowSync({
+      plannedWorkouts: [
+        { ...pw1, garminWorkoutId: '1808613710', garminScheduleId: null, garminSyncedHash: h1 },
+        {
+          ...pw2,
+          scheduledDate: '2027-01-05',
+          garminWorkoutId: '1808613717',
+          garminScheduleId: null,
+          garminSyncedHash: h2,
+        },
+      ],
+      todayStr: '2026-12-28',
+    });
+    expect(movedOut.toPush).toHaveLength(0);
+    expect(movedOut.toUnschedule.map((u) => u.plannedWorkoutId)).toEqual(['pw-2']);
+  });
+
+  it('excludes TempoHQ OFF / Rest Day placeholder runs with no steps, distance, or duration', () => {
+    const offDay = makeWorkout({
+      id: 'pw-off',
+      scheduledDate: '2026-12-29',
+      title: 'OFF',
+      estimatedDistanceMeters: null,
+      estimatedDurationSec: null,
+      steps: [],
+    });
+    const restDay = makeWorkout({
+      id: 'pw-rest',
+      scheduledDate: '2026-12-30',
+      title: 'Rest Day',
+      estimatedDistanceMeters: 0,
+      estimatedDurationSec: 0,
+      steps: [],
+    });
+    const plan = planGarminWindowSync({
+      plannedWorkouts: [offDay, restDay],
+      todayStr: '2026-12-28',
+    });
+    expect(plan.toPush).toHaveLength(0);
+    expect(plan.toUnschedule).toHaveLength(0);
+  });
 });

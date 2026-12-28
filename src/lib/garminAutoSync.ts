@@ -64,12 +64,24 @@ export function computeGarminWorkoutSyncHash(
   return `g1_${fnv1aHash32(canonical)}`;
 }
 
+export function isRestPlaceholderEnduranceWorkout(pw: PlannedWorkout): boolean {
+  if (pw.sport !== 'run' && pw.sport !== 'bike') return false;
+  const title = (pw.title ?? '').trim();
+  if (!/^(off|rest|rest\s+day|none)$/i.test(title)) return false;
+  if (pw.steps && pw.steps.length > 0) return false;
+  if (pw.estimatedDistanceMeters && pw.estimatedDistanceMeters > 0) return false;
+  if (pw.estimatedDurationSec && pw.estimatedDurationSec > 0) return false;
+  return true;
+}
+
 export function isEligibleForGarminAutoSync(
   pw: PlannedWorkout,
   fallbackStrengthSnapshots?: Record<string, Workout>
 ): boolean {
   if (pw.status !== 'planned') return false;
-  if (pw.sport === 'run' || pw.sport === 'bike') return true;
+  if (pw.sport === 'run' || pw.sport === 'bike') {
+    return !isRestPlaceholderEnduranceWorkout(pw);
+  }
   if (pw.sport === 'strength') {
     const snap = pw.strengthSnapshot ?? fallbackStrengthSnapshots?.[pw.id];
     return Boolean(snap?.exercises?.length);
@@ -103,10 +115,15 @@ export function planGarminWindowSync(params: {
   const toUnschedule: GarminWindowUnscheduleItem[] = [];
 
   for (const pw of plannedWorkouts) {
-    const hasSchedule = Boolean(pw.garminScheduleId);
+    const isSyncedOnGarmin = Boolean(pw.garminWorkoutId || pw.garminScheduleId);
 
     // Keep past (< todayStr) and completed workouts untouched on Garmin history/calendar.
-    if (hasSchedule && (pw.status === 'skipped' || pw.scheduledDate > endDateStr)) {
+    if (
+      isSyncedOnGarmin &&
+      (pw.status === 'skipped' ||
+        pw.scheduledDate > endDateStr ||
+        isRestPlaceholderEnduranceWorkout(pw))
+    ) {
       toUnschedule.push({
         plannedWorkoutId: pw.id,
         garminScheduleId: pw.garminScheduleId ?? null,
@@ -132,7 +149,7 @@ export function planGarminWindowSync(params: {
     });
     const syncHash = computeGarminWorkoutSyncHash(pw.scheduledDate, workoutPayload);
 
-    if (!hasSchedule || pw.garminSyncedHash !== syncHash) {
+    if (!isSyncedOnGarmin || pw.garminSyncedHash !== syncHash) {
       toPush.push({
         plannedWorkoutId: pw.id,
         scheduledDate: pw.scheduledDate,
@@ -149,7 +166,9 @@ export function planGarminWindowSync(params: {
       ? ''
       : [
           ...toPush.map((p) => `P:${p.plannedWorkoutId}:${p.syncHash}`),
-          ...toUnschedule.map((u) => `U:${u.plannedWorkoutId}:${u.garminScheduleId ?? ''}`),
+          ...toUnschedule.map(
+            (u) => `U:${u.plannedWorkoutId}:${u.garminScheduleId ?? ''}:${u.garminWorkoutId ?? ''}`
+          ),
         ]
           .sort()
           .join('|');

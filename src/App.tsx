@@ -358,7 +358,23 @@ export function App() {
     sig: string;
     ts: number;
     inFlight: boolean;
-  }>({ sig: '', ts: 0, inFlight: false });
+    rateLimitedUntilMs: number;
+  }>({ sig: '', ts: 0, inFlight: false, rateLimitedUntilMs: 0 });
+  const garminStrengthGenContextRef = useRef<{
+    workouts: Workout[];
+    preferences: Record<string, ExercisePreference>;
+    customExercises: ExerciseDef[];
+    stravaRuns: StravaRunSummary[];
+    customMuscles: MuscleGroup[];
+    exerciseMap: Record<string, ExerciseDef>;
+  }>({
+    workouts,
+    preferences,
+    customExercises,
+    stravaRuns,
+    customMuscles,
+    exerciseMap: {},
+  });
   const plannedWorkoutsRef = useRef<PlannedWorkout[]>(plannedWorkouts);
   plannedWorkoutsRef.current = plannedWorkouts;
   const [wearableStatuses, setWearableStatuses] = useState<AllWearableStatuses>(() =>
@@ -1629,6 +1645,10 @@ export function App() {
       ) {
         return;
       }
+      const guard = garminAutoSyncGuardRef.current;
+      if (!force && Date.now() < guard.rateLimitedUntilMs) return;
+
+      const ctx = garminStrengthGenContextRef.current;
       const todayStr = toLocalDateString(new Date());
       const fallbackStrengthSnapshots: Record<string, Workout> = {};
       for (const pw of plannedWorkoutsRef.current) {
@@ -1641,13 +1661,13 @@ export function App() {
         ) {
           fallbackStrengthSnapshots[pw.id] = generateWorkout({
             splitId: settingsRef.current.activeSplit,
-            settings: settingsRef.current,
+            settings: { ...settingsRef.current, defaultLineupMode: 'repeat' },
             dayKey: pw.strengthDayKey,
-            completedWorkouts: workouts,
-            preferences,
-            customExercises,
-            stravaRuns,
-            customMuscles,
+            completedWorkouts: ctx.workouts,
+            preferences: ctx.preferences,
+            customExercises: ctx.customExercises,
+            stravaRuns: ctx.stravaRuns,
+            customMuscles: ctx.customMuscles,
           });
         }
       }
@@ -1657,17 +1677,16 @@ export function App() {
         paceProfile: settingsRef.current.runningPaceProfile ?? null,
         cyclingFtpWatts: settingsRef.current.cyclingFtpWatts ?? null,
         units: settingsRef.current.units,
-        exerciseMap,
+        exerciseMap: ctx.exerciseMap,
         fallbackStrengthSnapshots,
       });
       if (!plan.batchSignature) return;
 
-      const guard = garminAutoSyncGuardRef.current;
       if (guard.inFlight) return;
       if (
         !force &&
         guard.sig === plan.batchSignature &&
-        Date.now() - guard.ts < 60_000
+        Date.now() - guard.ts < 10 * 60_000
       ) {
         return;
       }
@@ -1686,6 +1705,11 @@ export function App() {
           unschedules: plan.toUnschedule,
           timezone,
         });
+
+        if (res.rateLimited) {
+          guard.rateLimitedUntilMs =
+            Date.now() + Math.max(60, res.retryAfterSec ?? 1800) * 1000;
+        }
 
         const unschedSet = new Set(res.unscheduledIds ?? []);
         const resultMap = new Map(
@@ -1711,8 +1735,12 @@ export function App() {
           }
           const matched = resultMap.get(pw.id);
           if (matched) {
+            const fallbackSnap = fallbackStrengthSnapshots[pw.id];
             const synced: PlannedWorkout = {
               ...pw,
+              ...(!pw.strengthSnapshot && fallbackSnap
+                ? { strengthSnapshot: fallbackSnap }
+                : {}),
               garminWorkoutId: matched.garminWorkoutId,
               garminScheduleId: matched.garminScheduleId,
               garminSyncedHash: matched.garminSyncedHash,
@@ -1731,13 +1759,16 @@ export function App() {
           q = enqueueSyncOp({ type: 'upsert_planned_workout', payload: item });
         }
         setPendingSyncCount(q.length);
-      } catch {
-        // Non-fatal: guard prevents retry loops on transient errors
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err ?? '');
+        if (msg.includes('429') || msg.toLowerCase().includes('too many request')) {
+          guard.rateLimitedUntilMs = Date.now() + 30 * 60_000;
+        }
       } finally {
         guard.inFlight = false;
       }
     },
-    [userId, garminStatus.connected, exerciseMap, workouts, preferences, customExercises, stravaRuns, customMuscles]
+    [userId, garminStatus.connected]
   );
 
   useEffect(() => {
@@ -1752,7 +1783,7 @@ export function App() {
     }
     const timer = window.setTimeout(() => {
       void runGarminWindowSync(false);
-    }, 800);
+    }, 2500);
     return () => window.clearTimeout(timer);
   }, [
     demoMode,
@@ -2431,7 +2462,7 @@ export function App() {
     const next = plannedWorkouts.filter((p) => p.id !== plannedId);
     setPlannedWorkouts(next);
     if (demoModeRef.current) return;
-    if (removed?.garminScheduleId && garminStatus.connected && userId) {
+    if ((removed?.garminScheduleId || removed?.garminWorkoutId) && garminStatus.connected && userId) {
       void unscheduleGarminWorkout({
         garminScheduleId: removed.garminScheduleId,
         garminWorkoutId: removed.garminWorkoutId,
@@ -2450,7 +2481,7 @@ export function App() {
     const applyNow = () => {
       const deleteSet = new Set(deleteIds);
       const removedWithGarmin = plannedWorkouts.filter(
-        (pw) => deleteSet.has(pw.id) && pw.garminScheduleId
+        (pw) => deleteSet.has(pw.id) && (pw.garminScheduleId || pw.garminWorkoutId)
       );
       for (const delId of deleteIds) {
         dismissedStravaMatchIdsRef.current.delete(delId);
@@ -2521,6 +2552,14 @@ export function App() {
         : EMPTY_STRAVA_RUNS,
     [enduranceEnabled, mergedActivityRuns, settings]
   );
+  garminStrengthGenContextRef.current = {
+    workouts,
+    preferences,
+    customExercises,
+    stravaRuns: mergedActivityRuns,
+    customMuscles,
+    exerciseMap,
+  };
 
   useEffect(() => {
     if (!enduranceEnabled || effectiveStravaRuns.length === 0) return;

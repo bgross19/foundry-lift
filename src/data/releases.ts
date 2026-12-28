@@ -10,6 +10,16 @@ export interface ReleaseNote {
  */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '2.46.1',
+    date: '2026-12-28',
+    title: 'Garmin Auto-Sync Deduplication & Rate-Limit Protection',
+    highlights: [
+      'Fixed a Garmin 429 rate-limit loop caused when Garmin Connect returned no scheduleId field on schedule responses, ensuring workouts already carrying a garminWorkoutId are recognized as synced instead of being re-uploaded on every sync.',
+      'Skipped OFF / Rest Day placeholder rows from Garmin sync, added deterministic repeat-mode fallback snapshots for strength workouts, and expanded scheduleId extraction (scheduleId, workoutScheduleId, calendarId, id, or Location header).',
+      'Added a 429 circuit breaker in garmin-bridge sync_window/cron_sync_all plus a 30-minute client backoff, 10-minute signature dedup, and 2.5s debounce.',
+    ],
+  },
+  {
     version: '2.46.0',
     date: '2026-12-28',
     title: 'Garmin Watch Completed Lift & Run Result Sync',
