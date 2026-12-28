@@ -61,6 +61,10 @@ describe('legal notices & Cloudflare hosting config', () => {
     expect(landingHtml).toContain('SoftwareApplication');
     expect(landingHtml).toContain('hybrid athlete workout tracker');
     expect(landingHtml).toContain('pay once');
+    expect(landingHtml).toContain('Garmin Connect 4-day auto-push');
+    expect(landingHtml).not.toContain('pending review');
+    expect(landingHtml).not.toContain('in partner review');
+    expect(landingHtml).not.toContain('upcoming Garmin');
     expect(landingHtml).not.toContain('3-day');
 
     expect(fs.existsSync(new URL('../../../public/og-image.png', import.meta.url))).toBe(true);
@@ -95,6 +99,8 @@ describe('legal notices & Cloudflare hosting config', () => {
       new URL('../../../public/privacy.html', import.meta.url),
       'utf8'
     );
+    expect(privacyHtml).toContain('December 28, 2026');
+    expect(privacyHtml).toContain('rolling 4-day auto-sync');
     expect(privacyHtml).toContain('Apple Health');
     expect(privacyHtml).toContain('Health Connect');
     expect(privacyHtml).toContain('ExerciseSession');
@@ -111,6 +117,8 @@ describe('legal notices & Cloudflare hosting config', () => {
     expect(termsHtml).toContain('Founding Member');
     expect(termsHtml).toContain('7-day');
     expect(termsHtml).toContain('Sync Pass');
+    expect(termsHtml).toContain('Garmin Connect');
+    expect(termsHtml).not.toContain('upcoming Garmin');
     expect(termsHtml).not.toContain('3-day');
     expect(termsHtml).not.toContain('Coach or Team subscriptions');
     expect(termsHtml).not.toContain('join a Coach workspace');
