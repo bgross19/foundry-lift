@@ -157,7 +157,9 @@ export function applyWorkoutExerciseTargetOverride(params: {
   settings: UserSettings;
 }): Workout {
   const { workout, exRowId, weight, reps, exerciseMap, settings } = params;
-  const idx = workout.exercises.findIndex((e) => e.id === exRowId);
+  const idx = workout.exercises.findIndex(
+    (e) => e.id === exRowId || e.exerciseId === exRowId
+  );
   if (idx === -1) return workout;
 
   const exRow = workout.exercises[idx];
