@@ -1407,268 +1407,70 @@ export function PlanView({
                 } ${isDone ? 'opacity-75' : ''}`}
               >
                 <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                      <span className="font-semibold text-[var(--text-secondary)]">
-                        {formatShortCalendarDate(pw.scheduledDate)}
+                  <div className="min-w-0 flex-1 flex flex-wrap items-center gap-1.5 text-[11px]">
+                    <span className="font-semibold text-[var(--text-secondary)]">
+                      {formatShortCalendarDate(pw.scheduledDate)}
+                    </span>
+                    {pw.coachId && (
+                      <span className="px-2 py-0.5 rounded-full bg-[var(--accent-soft)] text-[var(--accent)] font-bold text-[10px]">
+                        Coach
                       </span>
-                      {pw.coachId && (
-                        <span className="px-2 py-0.5 rounded-full bg-[var(--accent-soft)] text-[var(--accent)] font-bold text-[10px]">
-                          Coach
-                        </span>
-                      )}
-                      {pw.source === 'tempohq' && (
-                        <span className="px-2 py-0.5 rounded-full bg-[var(--blue-soft)] text-[var(--blue)] font-bold text-[10px]">
-                          TempoHQ
-                        </span>
-                      )}
-                      {isEndurance ? (
-                        <>
-                          {isBike && (
-                            <span className="px-2 py-0.5 rounded-full font-bold text-[10px] bg-[var(--blue-soft)] text-[var(--blue)] inline-flex items-center gap-0.5">
-                              <Bike className="h-2.5 w-2.5" />
-                              Bike
-                            </span>
-                          )}
-                          <span className={`px-2 py-0.5 rounded-full font-bold text-[10px] ${badge.className}`}>
-                            {isBike && badge.label === 'Long Run' ? 'Long Ride' : badge.label}
+                    )}
+                    {pw.source === 'tempohq' && (
+                      <span className="px-2 py-0.5 rounded-full bg-[var(--blue-soft)] text-[var(--blue)] font-bold text-[10px]">
+                        TempoHQ
+                      </span>
+                    )}
+                    {isEndurance ? (
+                      <>
+                        {isBike && (
+                          <span className="px-2 py-0.5 rounded-full font-bold text-[10px] bg-[var(--blue-soft)] text-[var(--blue)] inline-flex items-center gap-0.5">
+                            <Bike className="h-2.5 w-2.5" />
+                            Bike
                           </span>
-                        </>
-                      ) : (
-                        <span
-                          className={`px-2 py-0.5 rounded-full font-bold text-[10px] uppercase ${
-                            pw.sport === 'physical_therapy'
-                              ? 'bg-[var(--blue-soft)] text-[var(--blue)]'
-                              : 'bg-[var(--emerald-soft)] text-[var(--emerald)]'
-                          }`}
-                        >
-                          {pw.sport === 'physical_therapy' ? 'PT' : pw.sport}
+                        )}
+                        <span className={`px-2 py-0.5 rounded-full font-bold text-[10px] ${badge.className}`}>
+                          {isBike && badge.label === 'Long Run' ? 'Long Ride' : badge.label}
                         </span>
-                      )}
-                      {pw.strengthSnapshot?.exercises?.length ? (
-                        <span className="px-2 py-0.5 rounded-full bg-[var(--bg-surface)] text-[var(--text-secondary)] font-semibold text-[10px]">
-                          {pw.strengthSnapshot.exercises.length}{' '}
-                          {pw.sport === 'mobility' || pw.sport === 'physical_therapy'
-                            ? 'drills'
-                            : 'lifts'}
-                        </span>
-                      ) : null}
-                      {pw.reminderEnabled && (
-                        <span className="px-2 py-0.5 rounded-full bg-[var(--accent-soft)] text-[var(--accent)] font-semibold text-[10px] inline-flex items-center gap-0.5">
-                          <Bell className="h-2.5 w-2.5" />
-                          {pw.reminderTime ?? '07:00'}
-                        </span>
-                      )}
-                      {pw.athleteRpe != null && (
-                        <span className="px-2 py-0.5 rounded-full bg-[var(--amber-soft)] text-[var(--amber)] font-bold text-[10px]">
-                          RPE {pw.athleteRpe}/10
-                        </span>
-                      )}
-                      {isDone && (
-                        <span className="px-2 py-0.5 rounded-full bg-[var(--emerald-soft)] text-[var(--emerald)] font-bold text-[10px]">
-                          Completed
-                        </span>
-                      )}
-                    </div>
-                    <h3 className="text-sm font-bold mt-1">{pw.title}</h3>
-                    {isEndurance && (
-                      <div className="text-[11px] text-[var(--text-secondary)] tabular-nums">
-                        ~{formatDistanceMeters(est.distanceMeters, unit)} ·{' '}
-                        {formatDuration(est.durationSec)}
-                      </div>
+                      </>
+                    ) : (
+                      <span
+                        className={`px-2 py-0.5 rounded-full font-bold text-[10px] uppercase ${
+                          pw.sport === 'physical_therapy'
+                            ? 'bg-[var(--blue-soft)] text-[var(--blue)]'
+                            : 'bg-[var(--emerald-soft)] text-[var(--emerald)]'
+                        }`}
+                      >
+                        {pw.sport === 'physical_therapy' ? 'PT' : pw.sport}
+                      </span>
+                    )}
+                    {pw.strengthSnapshot?.exercises?.length ? (
+                      <span className="px-2 py-0.5 rounded-full bg-[var(--bg-surface)] text-[var(--text-secondary)] font-semibold text-[10px]">
+                        {pw.strengthSnapshot.exercises.length}{' '}
+                        {pw.sport === 'mobility' || pw.sport === 'physical_therapy'
+                          ? 'drills'
+                          : 'lifts'}
+                      </span>
+                    ) : null}
+                    {pw.reminderEnabled && (
+                      <span className="px-2 py-0.5 rounded-full bg-[var(--accent-soft)] text-[var(--accent)] font-semibold text-[10px] inline-flex items-center gap-0.5">
+                        <Bell className="h-2.5 w-2.5" />
+                        {pw.reminderTime ?? '07:00'}
+                      </span>
+                    )}
+                    {pw.athleteRpe != null && (
+                      <span className="px-2 py-0.5 rounded-full bg-[var(--amber-soft)] text-[var(--amber)] font-bold text-[10px]">
+                        RPE {pw.athleteRpe}/10
+                      </span>
+                    )}
+                    {isDone && (
+                      <span className="px-2 py-0.5 rounded-full bg-[var(--emerald-soft)] text-[var(--emerald)] font-bold text-[10px]">
+                        Completed
+                      </span>
                     )}
                   </div>
 
                   <div className="flex items-center gap-1 shrink-0">
-                    {!isEndurance && onStartPrescribedLift && (
-                      <button
-                        type="button"
-                        onClick={() => onStartPrescribedLift(pw.strengthDayKey, pw.id)}
-                        className="h-8 px-2.5 rounded-lg bg-[var(--accent)] text-white text-[11px] font-bold flex items-center gap-1"
-                      >
-                        <Play className="h-3 w-3 fill-current" />
-                        Start
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onSavePlannedWorkout({
-                          ...pw,
-                          status: isDone ? 'planned' : 'completed',
-                          updatedAt: new Date().toISOString(),
-                        })
-                      }
-                      className={`h-8 w-8 rounded-lg flex items-center justify-center border ${
-                        isDone
-                          ? 'bg-[var(--emerald)] border-[var(--emerald)] text-white'
-                          : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-secondary)]'
-                      }`}
-                      title={isDone ? 'Mark planned' : 'Mark completed'}
-                      aria-label={isDone ? 'Mark planned' : 'Mark completed'}
-                    >
-                      <Check className="h-3.5 w-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (feedbackOpenId === pw.id) {
-                          setFeedbackOpenId(null);
-                        } else {
-                          setFeedbackOpenId(pw.id);
-                          setRpeDraft(pw.athleteRpe ?? 6);
-                          setCommentDraft(pw.athleteComment ?? '');
-                        }
-                      }}
-                      className="h-8 px-2 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[11px] font-semibold flex items-center gap-1"
-                      title="Log RPE & Athlete Feedback"
-                    >
-                      <MessageSquare className="h-3 w-3 text-[var(--accent)]" />
-                      RPE
-                    </button>
-                    {isEndurance && garminConnected && onPushRunToGarmin && (
-                      <button
-                        type="button"
-                        disabled={pushingId === `garmin:${pw.id}`}
-                        onClick={async () => {
-                          setPushingId(`garmin:${pw.id}`);
-                          setFitFeedback(null);
-                          try {
-                            await onPushRunToGarmin(pw);
-                            setFitFeedback(
-                              `Synced "${pw.title}" directly to your Garmin Connect calendar.`
-                            );
-                          } catch (err) {
-                            setFitFeedback(
-                              err instanceof Error ? err.message : 'Garmin sync failed'
-                            );
-                          } finally {
-                            setPushingId(null);
-                          }
-                        }}
-                        className={`h-8 px-2 rounded-lg border text-[11px] font-semibold flex items-center gap-1 disabled:opacity-50 ${
-                          pw.garminScheduleId != null
-                            ? 'bg-[var(--emerald-soft)] border-[var(--emerald)]/40 text-[var(--emerald)]'
-                            : 'bg-[var(--bg-surface)] border-[var(--border-subtle)]'
-                        }`}
-                        title="Push structured workout straight to Garmin Connect"
-                      >
-                        <Watch className="h-3 w-3 text-[var(--blue)]" />
-                        {pushingId === `garmin:${pw.id}`
-                          ? 'Syncing'
-                          : pw.garminScheduleId != null
-                          ? 'Garmin ✓'
-                          : 'Garmin'}
-                      </button>
-                    )}
-                    {isEndurance && appleWatchSupported && onPushRunToAppleWatch && (
-                      <button
-                        type="button"
-                        disabled={pushingId === `apple:${pw.id}`}
-                        onClick={async () => {
-                          setPushingId(`apple:${pw.id}`);
-                          setFitFeedback(null);
-                          try {
-                            await onPushRunToAppleWatch(pw);
-                            setFitFeedback(
-                              `Scheduled "${pw.title}" straight to your Apple Watch Workout app.`
-                            );
-                          } catch (err) {
-                            setFitFeedback(
-                              err instanceof Error ? err.message : 'Apple Watch sync failed'
-                            );
-                          } finally {
-                            setPushingId(null);
-                          }
-                        }}
-                        className="h-8 px-2 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[11px] font-semibold flex items-center gap-1 disabled:opacity-50"
-                        title="Send structured intervals to Apple Watch (WorkoutKit)"
-                      >
-                        <Watch className="h-3 w-3 text-[var(--accent)]" />
-                        {pushingId === `apple:${pw.id}` ? 'Syncing' : 'Apple Watch'}
-                      </button>
-                    )}
-                    {isEndurance && wahooConnected && onPushRunToWahoo && (
-                      <button
-                        type="button"
-                        disabled={pushingId === `wahoo:${pw.id}`}
-                        onClick={async () => {
-                          setPushingId(`wahoo:${pw.id}`);
-                          setFitFeedback(null);
-                          try {
-                            await onPushRunToWahoo(pw);
-                            setFitFeedback(
-                              `Synced "${pw.title}" directly to your Wahoo Cloud calendar.`
-                            );
-                          } catch (err) {
-                            setFitFeedback(
-                              err instanceof Error ? err.message : 'Wahoo sync failed'
-                            );
-                          } finally {
-                            setPushingId(null);
-                          }
-                        }}
-                        className={`h-8 px-2 rounded-lg border text-[11px] font-semibold flex items-center gap-1 disabled:opacity-50 ${
-                          pw.wahooPlanId != null
-                            ? 'bg-[var(--emerald-soft)] border-[var(--emerald)]/40 text-[var(--emerald)]'
-                            : 'bg-[var(--bg-surface)] border-[var(--border-subtle)]'
-                        }`}
-                        title="Push structured workout straight to Wahoo Cloud Plans API"
-                      >
-                        <Watch className="h-3 w-3 text-[var(--blue)]" />
-                        {pushingId === `wahoo:${pw.id}`
-                          ? 'Syncing'
-                          : pw.wahooPlanId != null
-                          ? 'Wahoo ✓'
-                          : 'Wahoo'}
-                      </button>
-                    )}
-                    {isEndurance && intervalsConnected && onPushRunToIntervals && (
-                      <button
-                        type="button"
-                        disabled={pushingId === pw.id}
-                        onClick={async () => {
-                          setPushingId(pw.id);
-                          setFitFeedback(null);
-                          try {
-                            await onPushRunToIntervals(pw);
-                            setFitFeedback(
-                              `Synced "${pw.title}" to Intervals.icu (pushes automatically to linked GPS watches & bike computers).`
-                            );
-                          } catch (err) {
-                            setFitFeedback(
-                              err instanceof Error ? err.message : 'Watch sync failed'
-                            );
-                          } finally {
-                            setPushingId(null);
-                          }
-                        }}
-                        className={`h-8 px-2 rounded-lg border text-[11px] font-semibold flex items-center gap-1 disabled:opacity-50 ${
-                          pw.intervalsEventId != null
-                            ? 'bg-[var(--emerald-soft)] border-[var(--emerald)]/40 text-[var(--emerald)]'
-                            : 'bg-[var(--bg-surface)] border-[var(--border-subtle)]'
-                        }`}
-                        title="Push structured workout to watch or bike computer via Intervals.icu"
-                      >
-                        <Watch className="h-3 w-3" />
-                        {pushingId === pw.id
-                          ? 'Syncing'
-                          : pw.intervalsEventId != null
-                          ? 'Watch ✓'
-                          : 'Watch'}
-                      </button>
-                    )}
-                    {isEndurance && (
-                      <button
-                        type="button"
-                        onClick={() => void handleDownloadRunFit(pw)}
-                        className="h-8 px-2 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[11px] font-semibold flex items-center gap-1"
-                        title="Download Garmin/Wahoo .fit workout"
-                      >
-                        <Download className="h-3 w-3 text-[var(--accent)]" />
-                        .fit
-                      </button>
-                    )}
                     {isEndurance && (
                       <button
                         type="button"
@@ -1676,7 +1478,7 @@ export function PlanView({
                           setEditingWorkout(pw);
                           setShowRunModal(true);
                         }}
-                        className="h-8 w-8 rounded-lg bg-[var(--bg-surface)] flex items-center justify-center text-[var(--text-secondary)]"
+                        className="h-7 w-7 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] flex items-center justify-center text-[var(--text-secondary)]"
                         aria-label="Edit planned workout"
                       >
                         <Pencil className="h-3.5 w-3.5" />
@@ -1687,7 +1489,7 @@ export function PlanView({
                       onClick={() =>
                         setMovingId(movingId === pw.id ? null : pw.id)
                       }
-                      className={`h-8 w-8 rounded-lg flex items-center justify-center border ${
+                      className={`h-7 w-7 rounded-lg flex items-center justify-center border ${
                         movingId === pw.id
                           ? 'bg-[var(--accent-soft)] border-[var(--accent)]/40 text-[var(--accent)]'
                           : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-secondary)]'
@@ -1700,12 +1502,215 @@ export function PlanView({
                     <button
                       type="button"
                       onClick={() => onDeletePlannedWorkout(pw.id)}
-                      className="h-8 w-8 rounded-lg bg-[var(--bg-surface)] flex items-center justify-center text-[var(--text-muted)] hover:text-red-400"
+                      className="h-7 w-7 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] flex items-center justify-center text-[var(--text-muted)] hover:text-red-400"
                       aria-label="Delete planned run"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
                   </div>
+                </div>
+
+                <div className="min-w-0">
+                  <h3 className="text-sm sm:text-base font-bold leading-snug">{pw.title}</h3>
+                  {isEndurance && (
+                    <div className="text-xs text-[var(--text-secondary)] tabular-nums mt-0.5">
+                      ~{formatDistanceMeters(est.distanceMeters, unit)} ·{' '}
+                      {formatDuration(est.durationSec)}
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {!isEndurance && onStartPrescribedLift && (
+                    <button
+                      type="button"
+                      onClick={() => onStartPrescribedLift(pw.strengthDayKey, pw.id)}
+                      className="h-8 px-2.5 rounded-lg bg-[var(--accent)] text-white text-[11px] font-bold flex items-center gap-1"
+                    >
+                      <Play className="h-3 w-3 fill-current" />
+                      Start
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onSavePlannedWorkout({
+                        ...pw,
+                        status: isDone ? 'planned' : 'completed',
+                        updatedAt: new Date().toISOString(),
+                      })
+                    }
+                    className={`h-8 px-2.5 rounded-lg inline-flex items-center gap-1 text-[11px] font-semibold border ${
+                      isDone
+                        ? 'bg-[var(--emerald)] border-[var(--emerald)] text-white'
+                        : 'bg-[var(--bg-surface)] border-[var(--border-subtle)] text-[var(--text-secondary)]'
+                    }`}
+                    title={isDone ? 'Mark planned' : 'Mark completed'}
+                    aria-label={isDone ? 'Mark planned' : 'Mark completed'}
+                  >
+                    <Check className="h-3.5 w-3.5" />
+                    {isDone ? 'Done' : 'Complete'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (feedbackOpenId === pw.id) {
+                        setFeedbackOpenId(null);
+                      } else {
+                        setFeedbackOpenId(pw.id);
+                        setRpeDraft(pw.athleteRpe ?? 6);
+                        setCommentDraft(pw.athleteComment ?? '');
+                      }
+                    }}
+                    className="h-8 px-2 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[11px] font-semibold flex items-center gap-1"
+                    title="Log RPE & Athlete Feedback"
+                  >
+                    <MessageSquare className="h-3 w-3 text-[var(--accent)]" />
+                    RPE
+                  </button>
+                  {isEndurance && garminConnected && onPushRunToGarmin && (
+                    <button
+                      type="button"
+                      disabled={pushingId === `garmin:${pw.id}`}
+                      onClick={async () => {
+                        setPushingId(`garmin:${pw.id}`);
+                        setFitFeedback(null);
+                        try {
+                          await onPushRunToGarmin(pw);
+                          setFitFeedback(
+                            `Synced "${pw.title}" directly to your Garmin Connect calendar.`
+                          );
+                        } catch (err) {
+                          setFitFeedback(
+                            err instanceof Error ? err.message : 'Garmin sync failed'
+                          );
+                        } finally {
+                          setPushingId(null);
+                        }
+                      }}
+                      className={`h-8 px-2 rounded-lg border text-[11px] font-semibold flex items-center gap-1 disabled:opacity-50 ${
+                        pw.garminScheduleId != null
+                          ? 'bg-[var(--emerald-soft)] border-[var(--emerald)]/40 text-[var(--emerald)]'
+                          : 'bg-[var(--bg-surface)] border-[var(--border-subtle)]'
+                      }`}
+                      title="Push structured workout straight to Garmin Connect"
+                    >
+                      <Watch className="h-3 w-3 text-[var(--blue)]" />
+                      {pushingId === `garmin:${pw.id}`
+                        ? 'Syncing'
+                        : pw.garminScheduleId != null
+                        ? 'Garmin ✓'
+                        : 'Garmin'}
+                    </button>
+                  )}
+                  {isEndurance && appleWatchSupported && onPushRunToAppleWatch && (
+                    <button
+                      type="button"
+                      disabled={pushingId === `apple:${pw.id}`}
+                      onClick={async () => {
+                        setPushingId(`apple:${pw.id}`);
+                        setFitFeedback(null);
+                        try {
+                          await onPushRunToAppleWatch(pw);
+                          setFitFeedback(
+                            `Scheduled "${pw.title}" straight to your Apple Watch Workout app.`
+                          );
+                        } catch (err) {
+                          setFitFeedback(
+                            err instanceof Error ? err.message : 'Apple Watch sync failed'
+                          );
+                        } finally {
+                          setPushingId(null);
+                        }
+                      }}
+                      className="h-8 px-2 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[11px] font-semibold flex items-center gap-1 disabled:opacity-50"
+                      title="Send structured intervals to Apple Watch (WorkoutKit)"
+                    >
+                      <Watch className="h-3 w-3 text-[var(--accent)]" />
+                      {pushingId === `apple:${pw.id}` ? 'Syncing' : 'Apple Watch'}
+                    </button>
+                  )}
+                  {isEndurance && wahooConnected && onPushRunToWahoo && (
+                    <button
+                      type="button"
+                      disabled={pushingId === `wahoo:${pw.id}`}
+                      onClick={async () => {
+                        setPushingId(`wahoo:${pw.id}`);
+                        setFitFeedback(null);
+                        try {
+                          await onPushRunToWahoo(pw);
+                          setFitFeedback(
+                            `Synced "${pw.title}" directly to your Wahoo Cloud calendar.`
+                          );
+                        } catch (err) {
+                          setFitFeedback(
+                            err instanceof Error ? err.message : 'Wahoo sync failed'
+                          );
+                        } finally {
+                          setPushingId(null);
+                        }
+                      }}
+                      className={`h-8 px-2 rounded-lg border text-[11px] font-semibold flex items-center gap-1 disabled:opacity-50 ${
+                        pw.wahooPlanId != null
+                          ? 'bg-[var(--emerald-soft)] border-[var(--emerald)]/40 text-[var(--emerald)]'
+                          : 'bg-[var(--bg-surface)] border-[var(--border-subtle)]'
+                      }`}
+                      title="Push structured workout straight to Wahoo Cloud Plans API"
+                    >
+                      <Watch className="h-3 w-3 text-[var(--blue)]" />
+                      {pushingId === `wahoo:${pw.id}`
+                        ? 'Syncing'
+                        : pw.wahooPlanId != null
+                        ? 'Wahoo ✓'
+                        : 'Wahoo'}
+                    </button>
+                  )}
+                  {isEndurance && intervalsConnected && onPushRunToIntervals && (
+                    <button
+                      type="button"
+                      disabled={pushingId === pw.id}
+                      onClick={async () => {
+                        setPushingId(pw.id);
+                        setFitFeedback(null);
+                        try {
+                          await onPushRunToIntervals(pw);
+                          setFitFeedback(
+                            `Synced "${pw.title}" to Intervals.icu (pushes automatically to linked GPS watches & bike computers).`
+                          );
+                        } catch (err) {
+                          setFitFeedback(
+                            err instanceof Error ? err.message : 'Watch sync failed'
+                          );
+                        } finally {
+                          setPushingId(null);
+                        }
+                      }}
+                      className={`h-8 px-2 rounded-lg border text-[11px] font-semibold flex items-center gap-1 disabled:opacity-50 ${
+                        pw.intervalsEventId != null
+                          ? 'bg-[var(--emerald-soft)] border-[var(--emerald)]/40 text-[var(--emerald)]'
+                          : 'bg-[var(--bg-surface)] border-[var(--border-subtle)]'
+                      }`}
+                      title="Push structured workout to watch or bike computer via Intervals.icu"
+                    >
+                      <Watch className="h-3 w-3" />
+                      {pushingId === pw.id
+                        ? 'Syncing'
+                        : pw.intervalsEventId != null
+                        ? 'Watch ✓'
+                        : 'Watch'}
+                    </button>
+                  )}
+                  {isEndurance && (
+                    <button
+                      type="button"
+                      onClick={() => void handleDownloadRunFit(pw)}
+                      className="h-8 px-2 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[11px] font-semibold flex items-center gap-1"
+                      title="Download Garmin/Wahoo .fit workout"
+                    >
+                      <Download className="h-3 w-3 text-[var(--accent)]" />
+                      .fit
+                    </button>
+                  )}
                 </div>
 
                 {movingId === pw.id && (

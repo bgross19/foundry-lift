@@ -10,6 +10,15 @@ export interface ReleaseNote {
  */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '2.43.2',
+    date: '2026-12-28',
+    title: 'Cleaner Mobile Workout Cards in Plan',
+    highlights: [
+      'Reorganized planned workout cards in Plan into a clean 3-row mobile layout so titles, distance, and duration span the full card width instead of wrapping vertically beside the action buttons.',
+      'Grouped Edit, Move, and Delete icons cleanly in the top-right corner and moved Complete, RPE, Garmin, Apple Watch, Wahoo, Watch, and .fit controls into a wrapping action bar below the title.',
+    ],
+  },
+  {
     version: '2.43.1',
     date: '2026-12-28',
     title: 'Garmin Training API v2 Workout Sync Fix',
