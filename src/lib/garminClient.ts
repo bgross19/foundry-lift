@@ -1,9 +1,10 @@
-import { compilePlannedRunToGarminTrainingJson } from '../engine/garminTraining';
+import { compilePlannedWorkoutToGarminTrainingJson } from '../engine/garminTraining';
 import type {
   GarminStatus,
   PlannedWorkout,
   RunningPaceProfile,
 } from '../types/running';
+import type { ExerciseDef, Units, Workout } from '../types/workout';
 import { GARMIN_BRIDGE_ENABLED } from './featureFlags';
 import {
   computeGarminWorkoutSyncHash,
@@ -148,21 +149,22 @@ export async function disconnectGarmin(): Promise<GarminStatus> {
   return normalizeGarminStatus(raw);
 }
 
-export async function pushPlannedRunToGarmin(
+export async function pushPlannedWorkoutToGarmin(
   workout: PlannedWorkout,
-  paceProfile?: RunningPaceProfile | null,
-  cyclingFtpWatts?: number | null
+  options?: {
+    paceProfile?: RunningPaceProfile | null;
+    cyclingFtpWatts?: number | null;
+    units?: Units;
+    exerciseMap?: Record<string, ExerciseDef>;
+    fallbackStrengthSnapshot?: Workout | null;
+  }
 ): Promise<{
   synced: boolean;
   garminWorkoutId: string | null;
   garminScheduleId: string | null;
   garminSyncedHash: string | null;
 }> {
-  const workoutPayload = compilePlannedRunToGarminTrainingJson(
-    workout,
-    paceProfile,
-    cyclingFtpWatts
-  );
+  const workoutPayload = compilePlannedWorkoutToGarminTrainingJson(workout, options);
   const syncHash = computeGarminWorkoutSyncHash(workout.scheduledDate, workoutPayload);
   return invokeGarminBridge<{
     synced: boolean;
@@ -182,6 +184,19 @@ export async function pushPlannedRunToGarmin(
       ? { existingGarminWorkoutId: workout.garminWorkoutId }
       : {}),
   });
+}
+
+export async function pushPlannedRunToGarmin(
+  workout: PlannedWorkout,
+  paceProfile?: RunningPaceProfile | null,
+  cyclingFtpWatts?: number | null
+): Promise<{
+  synced: boolean;
+  garminWorkoutId: string | null;
+  garminScheduleId: string | null;
+  garminSyncedHash: string | null;
+}> {
+  return pushPlannedWorkoutToGarmin(workout, { paceProfile, cyclingFtpWatts });
 }
 
 export async function unscheduleGarminWorkout(params: {

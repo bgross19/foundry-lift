@@ -10,6 +10,16 @@ export interface ReleaseNote {
  */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '2.45.0',
+    date: '2026-12-28',
+    title: 'Garmin Watch Strength Workouts',
+    highlights: [
+      'Added full STRENGTH_TRAINING workout compilation mapping all 123+ Foundry exercises to Garmin exercise categories, exercise names, set repeat groups, target reps/holds, prescribed weights (kg + POUND/KILOGRAM display unit), and rest timers.',
+      'Enabled 1-tap Garmin sync on planned strength cards in Plan and added a Garmin button directly on TrainView pre-workout previews.',
+      'Extended the 4-day rolling Garmin auto-sync (both in-app and nightly cron) to automatically push upcoming planned strength workouts.',
+    ],
+  },
+  {
     version: '2.44.0',
     date: '2026-12-28',
     title: 'Automatic 4-Day Rolling Garmin Sync',

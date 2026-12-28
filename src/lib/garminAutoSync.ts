@@ -1,8 +1,9 @@
 import {
-  compilePlannedRunToGarminTrainingJson,
+  compilePlannedWorkoutToGarminTrainingJson,
   type GarminTrainingWorkoutPayload,
 } from '../engine/garminTraining';
 import type { PlannedWorkout, RunningPaceProfile } from '../types/running';
+import type { ExerciseDef, Units, Workout } from '../types/workout';
 
 export const GARMIN_AUTO_SYNC_WINDOW_DAYS = 4;
 
@@ -63,8 +64,17 @@ export function computeGarminWorkoutSyncHash(
   return `g1_${fnv1aHash32(canonical)}`;
 }
 
-export function isEligibleForGarminAutoSync(pw: PlannedWorkout): boolean {
-  return pw.status === 'planned' && (pw.sport === 'run' || pw.sport === 'bike');
+export function isEligibleForGarminAutoSync(
+  pw: PlannedWorkout,
+  fallbackStrengthSnapshots?: Record<string, Workout>
+): boolean {
+  if (pw.status !== 'planned') return false;
+  if (pw.sport === 'run' || pw.sport === 'bike') return true;
+  if (pw.sport === 'strength') {
+    const snap = pw.strengthSnapshot ?? fallbackStrengthSnapshots?.[pw.id];
+    return Boolean(snap?.exercises?.length);
+  }
+  return false;
 }
 
 export function planGarminWindowSync(params: {
@@ -73,6 +83,9 @@ export function planGarminWindowSync(params: {
   windowDays?: number;
   paceProfile?: RunningPaceProfile | null;
   cyclingFtpWatts?: number | null;
+  units?: Units;
+  exerciseMap?: Record<string, ExerciseDef>;
+  fallbackStrengthSnapshots?: Record<string, Workout>;
 }): GarminWindowSyncPlan {
   const {
     plannedWorkouts,
@@ -80,6 +93,9 @@ export function planGarminWindowSync(params: {
     windowDays = GARMIN_AUTO_SYNC_WINDOW_DAYS,
     paceProfile = null,
     cyclingFtpWatts = null,
+    units = 'lbs',
+    exerciseMap,
+    fallbackStrengthSnapshots,
   } = params;
 
   const endDateStr = getGarminWindowEndDate(todayStr, windowDays);
@@ -100,18 +116,20 @@ export function planGarminWindowSync(params: {
     }
 
     if (
-      !isEligibleForGarminAutoSync(pw) ||
+      !isEligibleForGarminAutoSync(pw, fallbackStrengthSnapshots) ||
       pw.scheduledDate < todayStr ||
       pw.scheduledDate > endDateStr
     ) {
       continue;
     }
 
-    const workoutPayload = compilePlannedRunToGarminTrainingJson(
-      pw,
+    const workoutPayload = compilePlannedWorkoutToGarminTrainingJson(pw, {
       paceProfile,
-      cyclingFtpWatts
-    );
+      cyclingFtpWatts,
+      units,
+      exerciseMap,
+      fallbackStrengthSnapshot: fallbackStrengthSnapshots?.[pw.id] ?? null,
+    });
     const syncHash = computeGarminWorkoutSyncHash(pw.scheduledDate, workoutPayload);
 
     if (!hasSchedule || pw.garminSyncedHash !== syncHash) {

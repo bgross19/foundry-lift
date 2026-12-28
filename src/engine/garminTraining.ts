@@ -1,3 +1,5 @@
+import { Profile } from '@garmin/fitsdk';
+import { buildExerciseMap } from '../data/exercises';
 import { resolveLeafStepPowerWatts } from '../lib/enduranceSports';
 import type {
   PlannedWorkout,
@@ -5,11 +7,13 @@ import type {
   RunningPaceProfile,
   RunStepIntensity,
 } from '../types/running';
+import type { ExerciseDef, Units, Workout, WorkoutSet } from '../types/workout';
 import {
   PACE_ZONE_META,
   resolveLeafStepPaceBounds,
   stepDistanceToMeters,
 } from './runningZones';
+import { FIT_EXERCISE_CATEGORY, resolveFitExercise } from './stravaFitMapping';
 
 export type GarminIntensity =
   | 'WARMUP'
@@ -18,9 +22,11 @@ export type GarminIntensity =
   | 'REST'
   | 'COOLDOWN';
 
-export type GarminDurationType = 'DISTANCE' | 'TIME' | 'OPEN';
+export type GarminDurationType = 'DISTANCE' | 'TIME' | 'REPS' | 'OPEN';
 
 export type GarminTargetType = 'PACE' | 'POWER' | 'HEART_RATE' | 'OPEN';
+
+export type GarminWeightDisplayUnit = 'POUND' | 'KILOGRAM';
 
 export interface GarminWorkoutStepItem {
   type: 'WorkoutStep';
@@ -33,6 +39,10 @@ export interface GarminWorkoutStepItem {
   targetValue?: number; // HR zone (1..5) or Power zone (1..7)
   targetValueLow?: number; // Speed in m/s (slower pace), watts low, or bpm low
   targetValueHigh?: number; // Speed in m/s (faster pace), watts high, or bpm high
+  exerciseCategory?: string;
+  exerciseName?: string;
+  weightValue?: number; // Always kilograms per Garmin Training API v2 spec
+  weightDisplayUnit?: GarminWeightDisplayUnit;
 }
 
 export interface GarminRepeatStepItem {
@@ -45,7 +55,7 @@ export interface GarminRepeatStepItem {
 
 export type GarminWorkoutStep = GarminWorkoutStepItem | GarminRepeatStepItem;
 
-export type GarminSportType = 'RUNNING' | 'CYCLING';
+export type GarminSportType = 'RUNNING' | 'CYCLING' | 'STRENGTH_TRAINING';
 
 export interface GarminTrainingWorkoutPayload {
   workoutName: string;
@@ -58,6 +68,38 @@ export interface GarminTrainingWorkoutPayload {
     sport: GarminSportType;
     steps: GarminWorkoutStep[];
   }>;
+}
+
+const LBS_TO_KG = 0.45359237;
+
+function toScreamingSnakeCase(camel: string): string {
+  return camel
+    .replace(/([a-z0-9])([A-Z])/g, '$1_$2')
+    .replace(/([A-Z]+)([A-Z][a-z])/g, '$1_$2')
+    .toUpperCase();
+}
+
+export function resolveGarminStrengthExerciseStrings(
+  def?: ExerciseDef,
+  fallbackId?: string
+): { exerciseCategory: string; exerciseName?: string; isTimed: boolean } {
+  const mapping = resolveFitExercise(def, fallbackId);
+  const catTable = (
+    Profile.types as unknown as Record<string, Record<string, string>>
+  ).exerciseCategory;
+  const catCamel = catTable?.[String(mapping.category)];
+  if (!catCamel || mapping.category === FIT_EXERCISE_CATEGORY.unknown) {
+    return { exerciseCategory: 'TOTAL_BODY', isTimed: Boolean(mapping.isTimed) };
+  }
+  const subTable = (
+    Profile.types as unknown as Record<string, Record<string, string>>
+  )[`${catCamel}ExerciseName`];
+  const subCamel = subTable?.[String(mapping.categorySubtype)];
+  return {
+    exerciseCategory: toScreamingSnakeCase(catCamel),
+    ...(subCamel ? { exerciseName: toScreamingSnakeCase(subCamel) } : {}),
+    isTimed: Boolean(mapping.isTimed),
+  };
 }
 
 function mapGarminIntensity(intensity: RunStepIntensity): GarminIntensity {
@@ -205,4 +247,189 @@ export function compilePlannedRunToGarminTrainingJson(
       },
     ],
   };
+}
+
+function buildStrengthSetStep(
+  set: WorkoutSet,
+  stepOrder: number,
+  intensity: 'WARMUP' | 'ACTIVE',
+  label: string,
+  exMeta: { exerciseCategory: string; exerciseName?: string; isTimed: boolean },
+  fallbackReps: number,
+  units: Units
+): GarminWorkoutStepItem {
+  const rawCount = Math.max(1, Math.round(set.reps || fallbackReps || 8));
+  const durationType: GarminDurationType = exMeta.isTimed ? 'TIME' : 'REPS';
+  const durationValue = exMeta.isTimed ? Math.max(5, rawCount) : rawCount;
+  const rawWeight = Number(set.weight ?? 0);
+  const weightKg =
+    rawWeight > 0
+      ? Number((units === 'lbs' ? rawWeight * LBS_TO_KG : rawWeight).toFixed(2))
+      : undefined;
+  const weightLabel = rawWeight > 0 ? ` @ ${rawWeight} ${units}` : '';
+  const repLabel = exMeta.isTimed ? `${durationValue}s` : `${durationValue} reps`;
+
+  return {
+    type: 'WorkoutStep',
+    stepOrder,
+    intensity,
+    description: `${label} · ${repLabel}${weightLabel}`.slice(0, 120),
+    durationType,
+    durationValue,
+    targetType: 'OPEN',
+    exerciseCategory: exMeta.exerciseCategory,
+    ...(exMeta.exerciseName ? { exerciseName: exMeta.exerciseName } : {}),
+    ...(weightKg
+      ? {
+          weightValue: weightKg,
+          weightDisplayUnit: units === 'lbs' ? 'POUND' : 'KILOGRAM',
+        }
+      : {}),
+  };
+}
+
+function buildStrengthRestStep(
+  stepOrder: number,
+  restSec: number,
+  label: string
+): GarminWorkoutStepItem {
+  return {
+    type: 'WorkoutStep',
+    stepOrder,
+    intensity: 'REST',
+    description: `Rest · ${label}`.slice(0, 120),
+    durationType: 'TIME',
+    durationValue: Math.max(15, Math.round(restSec)),
+    targetType: 'OPEN',
+  };
+}
+
+/**
+ * Compiles a Foundry strength workout into Garmin's official Partner Training API v2
+ * `STRENGTH_TRAINING` workout payload with native exercise enums, weights (kg + display unit),
+ * and rest timers.
+ */
+export function compileStrengthWorkoutToGarminTrainingJson(
+  workout: Workout,
+  options?: {
+    units?: Units;
+    exerciseMap?: Record<string, ExerciseDef>;
+    titleOverride?: string;
+    notesOverride?: string;
+  }
+): GarminTrainingWorkoutPayload {
+  const units: Units = options?.units ?? 'lbs';
+  const exerciseMap = options?.exerciseMap ?? buildExerciseMap();
+  const sortedExercises = [...workout.exercises].sort(
+    (a, b) => a.orderIndex - b.orderIndex
+  );
+  const steps: GarminWorkoutStep[] = [];
+  let order = 1;
+
+  for (const ex of sortedExercises) {
+    const def = exerciseMap[ex.exerciseId];
+    const label = (def?.name ?? ex.exerciseId).trim();
+    const exMeta = resolveGarminStrengthExerciseStrings(def, ex.exerciseId);
+    const fallbackReps = ex.targetRepMax || ex.targetRepMin || 8;
+    const workingRestSec = Math.max(30, Math.round(ex.restSec || 90));
+    const sortedSets = [...ex.sets].sort((a, b) => a.setIndex - b.setIndex);
+    const warmupSets = sortedSets.filter((s) => s.isWarmup);
+    const workingSets = sortedSets.filter((s) => !s.isWarmup);
+
+    for (const ws of warmupSets) {
+      steps.push(
+        buildStrengthSetStep(ws, order++, 'WARMUP', `${label} (Warmup)`, exMeta, fallbackReps, units)
+      );
+      steps.push(buildStrengthRestStep(order++, 45, label));
+    }
+
+    if (workingSets.length >= 2) {
+      const first = workingSets[0];
+      const allSame = workingSets.every(
+        (s) =>
+          Math.round(s.reps || fallbackReps || 8) ===
+            Math.round(first.reps || fallbackReps || 8) &&
+          Number(s.weight ?? 0) === Number(first.weight ?? 0)
+      );
+      if (allSame) {
+        steps.push({
+          type: 'WorkoutRepeatStep',
+          stepOrder: order++,
+          repeatType: 'REPEAT_UNTIL_STEPS_CMPLT',
+          repeatValue: workingSets.length,
+          steps: [
+            buildStrengthSetStep(first, 1, 'ACTIVE', label, exMeta, fallbackReps, units),
+            buildStrengthRestStep(2, workingRestSec, label),
+          ],
+        });
+        continue;
+      }
+    }
+
+    for (const s of workingSets) {
+      steps.push(
+        buildStrengthSetStep(s, order++, 'ACTIVE', label, exMeta, fallbackReps, units)
+      );
+      steps.push(buildStrengthRestStep(order++, workingRestSec, label));
+    }
+  }
+
+  const title = (options?.titleOverride || workout.title || 'Foundry Lift').slice(0, 63);
+  if (steps.length === 0) {
+    steps.push({
+      type: 'WorkoutStep',
+      stepOrder: 1,
+      intensity: 'ACTIVE',
+      description: title,
+      durationType: 'OPEN',
+      targetType: 'OPEN',
+      exerciseCategory: 'TOTAL_BODY',
+    });
+  }
+
+  const notes = (options?.notesOverride ?? workout.notes)?.trim();
+  return {
+    workoutName: title,
+    ...(notes ? { description: notes } : {}),
+    sport: 'STRENGTH_TRAINING',
+    workoutProvider: 'Foundry',
+    workoutSourceId: 'Foundry',
+    segments: [
+      {
+        segmentOrder: 1,
+        sport: 'STRENGTH_TRAINING',
+        steps,
+      },
+    ],
+  };
+}
+
+/**
+ * Unified dispatcher compiling either endurance (`run`/`bike`) or `strength` planned workouts
+ * into Garmin Partner Training API v2 JSON.
+ */
+export function compilePlannedWorkoutToGarminTrainingJson(
+  workout: PlannedWorkout,
+  options?: {
+    paceProfile?: RunningPaceProfile | null;
+    cyclingFtpWatts?: number | null;
+    units?: Units;
+    exerciseMap?: Record<string, ExerciseDef>;
+    fallbackStrengthSnapshot?: Workout | null;
+  }
+): GarminTrainingWorkoutPayload {
+  const snapshot = workout.strengthSnapshot ?? options?.fallbackStrengthSnapshot ?? null;
+  if (workout.sport === 'strength' && snapshot) {
+    return compileStrengthWorkoutToGarminTrainingJson(snapshot, {
+      units: options?.units,
+      exerciseMap: options?.exerciseMap,
+      titleOverride: workout.title,
+      notesOverride: workout.notes,
+    });
+  }
+  return compilePlannedRunToGarminTrainingJson(
+    workout,
+    options?.paceProfile,
+    options?.cyclingFtpWatts
+  );
 }

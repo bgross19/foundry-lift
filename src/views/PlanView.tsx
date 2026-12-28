@@ -1568,7 +1568,11 @@ export function PlanView({
                     <MessageSquare className="h-3 w-3 text-[var(--accent)]" />
                     RPE
                   </button>
-                  {isEndurance && garminConnected && onPushRunToGarmin && (
+                  {(isEndurance ||
+                    (pw.sport === 'strength' &&
+                      Boolean(pw.strengthSnapshot?.exercises?.length || pw.strengthDayKey))) &&
+                    garminConnected &&
+                    onPushRunToGarmin && (
                     <button
                       type="button"
                       disabled={pushingId === `garmin:${pw.id}`}
