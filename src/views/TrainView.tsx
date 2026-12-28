@@ -78,6 +78,12 @@ import {
   shouldUseDesktopLineupButtons,
   SWIPE_LOCK_PX,
 } from '../lib/lineupSwipe';
+import {
+  buildLineupConfigSignature,
+  clearTrainPreviewDraft,
+  loadTrainPreviewDraft,
+  saveTrainPreviewDraft,
+} from '../lib/trainPreviewDraft';
 import { computeDesktopStudioMetrics } from '../lib/workoutFocus';
 import {
   computeWearableReadinessNote,
@@ -240,17 +246,47 @@ export function TrainView({
     [enduranceEnabled, plannedWorkouts, todayDateStr]
   );
 
-  const [taperOverrideDate, setTaperOverrideDate] = useState<string | null>(null);
-  const [selectedDayKey, setSelectedDayKey] = useState<string>(recommendedDay.key);
-  const [variationSeed, setVariationSeed] = useState(0);
-  const [editedPreview, setEditedPreview] = useState<Workout | null>(null);
-  const [showScheduleModal, setShowScheduleModal] = useState(false);
-  const [loadedScheduledId, setLoadedScheduledId] = useState<string | null>(null);
-  const [scheduledToast, setScheduledToast] = useState<string | null>(null);
-  const [garminPushing, setGarminPushing] = useState(false);
-
   const ptConfig = settings.physicalTherapy;
   const ptEnabled = Boolean(ptConfig?.enabled);
+  const lineupConfigSignature = useMemo(
+    () => buildLineupConfigSignature(settings),
+    [
+      settings.activeGymProfile,
+      settings.activeSplit,
+      settings.equipment,
+      settings.defaultLineupMode,
+    ]
+  );
+  const initialDraft = useMemo(
+    () => loadTrainPreviewDraft(todayDateStr, lineupConfigSignature),
+    // Read once on mount so cloud sync object churn never resets local preview state
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    []
+  );
+  const initialValidDayKey =
+    initialDraft &&
+    (initialDraft.selectedDayKey === MOBILITY_DAY_KEY ||
+      (ptEnabled && initialDraft.selectedDayKey === PT_DAY_KEY) ||
+      split.days.some((d) => d.key === initialDraft.selectedDayKey))
+      ? initialDraft.selectedDayKey
+      : null;
+
+  const [taperOverrideDate, setTaperOverrideDate] = useState<string | null>(null);
+  const [selectedDayKey, setSelectedDayKey] = useState<string>(
+    () => initialValidDayKey ?? recommendedDay.key
+  );
+  const [variationSeed, setVariationSeed] = useState<number>(
+    () => initialDraft?.variationSeed ?? 0
+  );
+  const [editedPreview, setEditedPreview] = useState<Workout | null>(
+    () => initialDraft?.editedPreview ?? null
+  );
+  const [showScheduleModal, setShowScheduleModal] = useState(false);
+  const [loadedScheduledId, setLoadedScheduledId] = useState<string | null>(
+    () => initialDraft?.loadedScheduledId ?? null
+  );
+  const [scheduledToast, setScheduledToast] = useState<string | null>(null);
+  const [garminPushing, setGarminPushing] = useState(false);
 
   useEffect(() => {
     if (!ptEnabled && selectedDayKey === PT_DAY_KEY) {
@@ -341,17 +377,18 @@ export function TrainView({
     [plannedWorkouts, todayDateStr]
   );
 
+  const prevLineupConfigSigRef = useRef(lineupConfigSignature);
   useEffect(() => {
+    if (prevLineupConfigSigRef.current === lineupConfigSignature) return;
+    prevLineupConfigSigRef.current = lineupConfigSignature;
     setEditedPreview(null);
     setEditingTargetExId(null);
+    setTargetInputDraft(null);
     setRemovedUndo(null);
     setVariationSeed(0);
-  }, [
-    settings.activeGymProfile,
-    settings.activeSplit,
-    settings.equipment,
-    settings.defaultLineupMode,
-  ]);
+    setLoadedScheduledId(null);
+    clearTrainPreviewDraft();
+  }, [lineupConfigSignature]);
   const [readinessView, setReadinessView] = useState<'bars' | 'map'>(
     () => settings.defaultReadinessView ?? 'bars'
   );
@@ -360,6 +397,11 @@ export function TrainView({
   );
   const [detailExRowId, setDetailExRowId] = useState<string | null>(null);
   const [editingTargetExId, setEditingTargetExId] = useState<string | null>(null);
+  const [targetInputDraft, setTargetInputDraft] = useState<{
+    exerciseId: string;
+    weight: string;
+    reps: string;
+  } | null>(null);
   const [showCustomModal, setShowCustomModal] = useState(false);
   const [showGymMenu, setShowGymMenu] = useState(false);
   const [hoveredMuscle, setHoveredMuscle] = useState<MuscleGroup | null>(null);
@@ -558,6 +600,24 @@ export function TrainView({
   const previewWorkout = editedPreview ?? generatedWorkout;
   previewWorkoutRef.current = previewWorkout;
 
+  useEffect(() => {
+    saveTrainPreviewDraft({
+      dateStr: todayDateStr,
+      configSignature: lineupConfigSignature,
+      selectedDayKey: activeDay.key,
+      variationSeed,
+      loadedScheduledId,
+      editedPreview,
+    });
+  }, [
+    todayDateStr,
+    lineupConfigSignature,
+    activeDay.key,
+    variationSeed,
+    loadedScheduledId,
+    editedPreview,
+  ]);
+
   const hasPreviousDayHistory = useMemo(
     () =>
       completedWorkouts.some((w) => {
@@ -599,6 +659,7 @@ export function TrainView({
     setRemovedUndo(null);
     setEditedPreview(null);
     setEditingTargetExId(null);
+    setTargetInputDraft(null);
     setVariationSeed((s) => s + 1);
   };
 
@@ -606,6 +667,7 @@ export function TrainView({
     setRemovedUndo(null);
     setEditedPreview(null);
     setEditingTargetExId(null);
+    setTargetInputDraft(null);
     setVariationSeed(0);
     setSelectedDayKey(dayKey);
   };
@@ -613,6 +675,7 @@ export function TrainView({
   const toggleCustomMuscle = (muscle: MuscleGroup) => {
     setEditedPreview(null);
     setEditingTargetExId(null);
+    setTargetInputDraft(null);
     if (customMuscles.includes(muscle)) {
       if (customMuscles.length <= 1) return;
       onChangeCustomMuscles(customMuscles.filter((m) => m !== muscle));
@@ -1033,6 +1096,7 @@ export function TrainView({
     ) {
       return;
     }
+    clearTrainPreviewDraft();
     onStartWorkout({
       ...previewWorkout,
       id: crypto.randomUUID(),
@@ -1600,7 +1664,10 @@ export function TrainView({
                     <button
                       type="button"
                       onClick={() => {
-                        const target = scheduledStrengthToday.strengthSnapshot ?? previewWorkout;
+                        const target =
+                          loadedScheduledId === scheduledStrengthToday.id && editedPreview
+                            ? editedPreview
+                            : scheduledStrengthToday.strengthSnapshot ?? previewWorkout;
                         if (
                           hasActiveDraft &&
                           !window.confirm(
@@ -1609,6 +1676,7 @@ export function TrainView({
                         ) {
                           return;
                         }
+                        clearTrainPreviewDraft();
                         onStartWorkout({
                           ...target,
                           id: crypto.randomUUID(),
@@ -2175,7 +2243,10 @@ export function TrainView({
               <button
                 type="button"
                 onClick={() => {
-                  const target = scheduledStrengthToday.strengthSnapshot ?? previewWorkout;
+                  const target =
+                    loadedScheduledId === scheduledStrengthToday.id && editedPreview
+                      ? editedPreview
+                      : scheduledStrengthToday.strengthSnapshot ?? previewWorkout;
                   if (
                     hasActiveDraft &&
                     !window.confirm(
@@ -2184,6 +2255,7 @@ export function TrainView({
                   ) {
                     return;
                   }
+                  clearTrainPreviewDraft();
                   onStartWorkout({
                     ...target,
                     id: crypto.randomUUID(),
@@ -2467,7 +2539,9 @@ export function TrainView({
             genWorking &&
               (genWorking.weight !== currentWeight || genWorking.reps !== currentReps)
           );
-          const isEditingTarget = editingTargetExId === exRow.id;
+          const isEditingTarget = editingTargetExId === exRow.exerciseId;
+          const activeTargetDraft =
+            targetInputDraft?.exerciseId === exRow.exerciseId ? targetInputDraft : null;
           const weightStep = getManualWeightStep(def, settings.units);
           const repStep = isTimed ? 5 : 1;
           const repMinFloor = isTimed ? 5 : 1;
@@ -2477,7 +2551,10 @@ export function TrainView({
               : def.loadType === 'dumbbell'
               ? `${settings.units} ${def.dumbbellMode === 'single' ? '(1 DB)' : 'ea'}`
               : settings.units;
-          const applyTargetUpdate = (patch: { weight?: number; reps?: number }) => {
+          const applyTargetUpdate = (
+            patch: { weight?: number; reps?: number },
+            syncDraft = false
+          ) => {
             setEditedPreview((prev) =>
               applyWorkoutExerciseTargetOverride({
                 workout: prev ?? generatedWorkout,
@@ -2488,13 +2565,22 @@ export function TrainView({
                 settings: effectiveSettings,
               })
             );
+            if (syncDraft) {
+              setTargetInputDraft({
+                exerciseId: exRow.exerciseId,
+                weight: String(patch.weight !== undefined ? patch.weight : currentWeight),
+                reps: String(patch.reps !== undefined ? patch.reps : currentReps),
+              });
+            }
           };
           const handleResetTarget = () => {
             if (!genEx) return;
+            const resetWeight = genWorking?.weight ?? 0;
+            const resetReps = genWorking?.reps ?? genEx.targetRepMin;
             setEditedPreview((prev) => {
               const base = prev ?? generatedWorkout;
               const nextExercises = base.exercises.map((e) =>
-                e.id === exRow.id
+                e.id === exRow.id || e.exerciseId === exRow.exerciseId
                   ? {
                       ...e,
                       targetRepMin: genEx.targetRepMin,
@@ -2505,6 +2591,11 @@ export function TrainView({
                   : e
               );
               return { ...base, exercises: nextExercises };
+            });
+            setTargetInputDraft({
+              exerciseId: exRow.exerciseId,
+              weight: String(resetWeight),
+              reps: String(resetReps),
             });
           };
           const isPinned = Boolean(preferences[exRow.exerciseId]?.pinned);
@@ -2712,7 +2803,18 @@ export function TrainView({
                       aria-label={`Adjust target weight and reps for ${def.name}`}
                       onClick={(e) => {
                         e.stopPropagation();
-                        setEditingTargetExId((prev) => (prev === exRow.id ? null : exRow.id));
+                        if (isEditingTarget) {
+                          setEditingTargetExId(null);
+                          setTargetInputDraft(null);
+                        } else {
+                          setEditedPreview((prev) => prev ?? generatedWorkout);
+                          setEditingTargetExId(exRow.exerciseId);
+                          setTargetInputDraft({
+                            exerciseId: exRow.exerciseId,
+                            weight: String(currentWeight),
+                            reps: String(currentReps),
+                          });
+                        }
                       }}
                       className={`inline-flex items-center gap-1.5 rounded-lg px-2 py-0.5 text-xs tabular-nums border transition ${
                         isEditingTarget || isTargetCustomized
@@ -2817,9 +2919,15 @@ export function TrainView({
                           <button
                             type="button"
                             onClick={() =>
-                              applyTargetUpdate({
-                                weight: Math.max(0, Math.round((currentWeight - weightStep) * 100) / 100),
-                              })
+                              applyTargetUpdate(
+                                {
+                                  weight: Math.max(
+                                    0,
+                                    Math.round((currentWeight - weightStep) * 100) / 100
+                                  ),
+                                },
+                                true
+                              )
                             }
                             className="h-8 w-8 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] active:scale-95"
                             aria-label={`Decrease target weight by ${weightStep} ${settings.units}`}
@@ -2832,13 +2940,33 @@ export function TrainView({
                             min={0}
                             step={weightStep}
                             aria-label={`Target weight for ${def.name}`}
-                            value={currentWeight}
+                            value={activeTargetDraft ? activeTargetDraft.weight : String(currentWeight)}
                             onChange={(e) => {
                               const raw = e.target.value;
-                              if (raw.trim() === '') return;
+                              setTargetInputDraft({
+                                exerciseId: exRow.exerciseId,
+                                weight: raw,
+                                reps: activeTargetDraft?.reps ?? String(currentReps),
+                              });
+                              if (raw.trim() !== '' && !raw.endsWith('.')) {
+                                const parsed = Number(raw);
+                                if (Number.isFinite(parsed) && parsed >= 0) {
+                                  applyTargetUpdate({ weight: parsed });
+                                }
+                              }
+                            }}
+                            onBlur={() => {
+                              const raw = activeTargetDraft?.weight ?? String(currentWeight);
                               const parsed = Number(raw);
-                              if (Number.isFinite(parsed) && parsed >= 0) {
-                                applyTargetUpdate({ weight: parsed });
+                              if (raw.trim() === '' || !Number.isFinite(parsed) || parsed < 0) {
+                                setTargetInputDraft({
+                                  exerciseId: exRow.exerciseId,
+                                  weight: String(currentWeight),
+                                  reps: activeTargetDraft?.reps ?? String(currentReps),
+                                });
+                              } else {
+                                const normalized = Math.round(parsed * 100) / 100;
+                                applyTargetUpdate({ weight: normalized }, true);
                               }
                             }}
                             className="w-16 h-8 text-center rounded-lg bg-[var(--bg-input)] border border-[var(--border-subtle)] text-xs font-bold tabular-nums focus:outline-none focus:border-[var(--accent)]"
@@ -2846,9 +2974,12 @@ export function TrainView({
                           <button
                             type="button"
                             onClick={() =>
-                              applyTargetUpdate({
-                                weight: Math.round((currentWeight + weightStep) * 100) / 100,
-                              })
+                              applyTargetUpdate(
+                                {
+                                  weight: Math.round((currentWeight + weightStep) * 100) / 100,
+                                },
+                                true
+                              )
                             }
                             className="h-8 w-8 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] active:scale-95"
                             aria-label={`Increase target weight by ${weightStep} ${settings.units}`}
@@ -2870,9 +3001,10 @@ export function TrainView({
                         <button
                           type="button"
                           onClick={() =>
-                            applyTargetUpdate({
-                              reps: Math.max(repMinFloor, currentReps - repStep),
-                            })
+                            applyTargetUpdate(
+                              { reps: Math.max(repMinFloor, currentReps - repStep) },
+                              true
+                            )
                           }
                           className="h-8 w-8 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] active:scale-95"
                           aria-label={`Decrease target ${isTimed ? 'seconds' : 'reps'} by ${repStep}`}
@@ -2886,13 +3018,39 @@ export function TrainView({
                           max={300}
                           step={repStep}
                           aria-label={`Target ${isTimed ? 'seconds' : 'reps'} for ${def.name}`}
-                          value={currentReps}
+                          value={activeTargetDraft ? activeTargetDraft.reps : String(currentReps)}
                           onChange={(e) => {
                             const raw = e.target.value;
-                            if (raw.trim() === '') return;
+                            setTargetInputDraft({
+                              exerciseId: exRow.exerciseId,
+                              weight: activeTargetDraft?.weight ?? String(currentWeight),
+                              reps: raw,
+                            });
+                            if (raw.trim() !== '') {
+                              const parsed = Number(raw);
+                              if (Number.isFinite(parsed) && parsed >= 1) {
+                                applyTargetUpdate({
+                                  reps: Math.min(300, Math.round(parsed)),
+                                });
+                              }
+                            }
+                          }}
+                          onBlur={() => {
+                            const raw = activeTargetDraft?.reps ?? String(currentReps);
                             const parsed = Number(raw);
-                            if (Number.isFinite(parsed) && parsed >= 1) {
-                              applyTargetUpdate({ reps: parsed });
+                            if (raw.trim() === '' || !Number.isFinite(parsed) || parsed < 1) {
+                              const clamped = Math.max(repMinFloor, currentReps);
+                              setTargetInputDraft({
+                                exerciseId: exRow.exerciseId,
+                                weight: activeTargetDraft?.weight ?? String(currentWeight),
+                                reps: String(clamped),
+                              });
+                            } else {
+                              const clamped = Math.max(
+                                repMinFloor,
+                                Math.min(300, Math.round(parsed))
+                              );
+                              applyTargetUpdate({ reps: clamped }, true);
                             }
                           }}
                           className="w-14 h-8 text-center rounded-lg bg-[var(--bg-input)] border border-[var(--border-subtle)] text-xs font-bold tabular-nums focus:outline-none focus:border-[var(--accent)]"
@@ -2900,9 +3058,10 @@ export function TrainView({
                         <button
                           type="button"
                           onClick={() =>
-                            applyTargetUpdate({
-                              reps: Math.min(300, currentReps + repStep),
-                            })
+                            applyTargetUpdate(
+                              { reps: Math.min(300, currentReps + repStep) },
+                              true
+                            )
                           }
                           className="h-8 w-8 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] active:scale-95"
                           aria-label={`Increase target ${isTimed ? 'seconds' : 'reps'} by ${repStep}`}
@@ -2927,7 +3086,7 @@ export function TrainView({
                           <button
                             key={presetW}
                             type="button"
-                            onClick={() => applyTargetUpdate({ weight: presetW })}
+                            onClick={() => applyTargetUpdate({ weight: presetW }, true)}
                             className={`h-7 px-2 rounded-lg text-[11px] font-semibold tabular-nums border transition ${
                               activePreset
                                 ? 'bg-[var(--emerald-soft)] border-[var(--emerald)]/40 text-[var(--emerald)]'
@@ -2955,7 +3114,10 @@ export function TrainView({
                     )}
                     <button
                       type="button"
-                      onClick={() => setEditingTargetExId(null)}
+                      onClick={() => {
+                        setEditingTargetExId(null);
+                        setTargetInputDraft(null);
+                      }}
                       className="h-7 px-2.5 rounded-lg bg-[var(--accent)] text-white text-[11px] font-semibold"
                     >
                       Done

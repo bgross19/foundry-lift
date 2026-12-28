@@ -996,7 +996,12 @@ export function App() {
             enqueueSyncOp({ type: 'upsert_settings', payload: effectiveSettings });
             await flushSyncQueue(uid);
           }
-          setSettings(effectiveSettings);
+          settingsRef.current = effectiveSettings;
+          setSettings((prev) =>
+            JSON.stringify(prev) === JSON.stringify(effectiveSettings)
+              ? prev
+              : effectiveSettings
+          );
           setWorkouts(merged.workouts);
           setPreferences(merged.preferences);
           setCustomExercises(merged.customExercises);
@@ -1035,6 +1040,7 @@ export function App() {
     const sb = getSupabaseClient();
     if (!sb) return;
 
+    let lastSyncedUid: string | null = null;
     const handleAuthenticatedUser = (uid: string) => {
       if (demoModeRef.current) return;
       if (shouldResetLocalCacheForUser(loadOwnerUserId(), uid)) {
@@ -1045,6 +1051,7 @@ export function App() {
       markOnboarded();
       setShowOnboarding(false);
       setShowTrialAuthModal(false);
+      lastSyncedUid = uid;
       runSync(uid, true);
     };
 
@@ -1054,7 +1061,7 @@ export function App() {
         const u = data.session?.user ?? null;
         setUserId(u?.id ?? null);
         setUserEmail(u?.email ?? null);
-        if (u?.id) {
+        if (u?.id && lastSyncedUid !== u.id) {
           handleAuthenticatedUser(u.id);
         }
       })
@@ -1071,8 +1078,15 @@ export function App() {
         setTab('settings');
       }
       if (u?.id) {
+        if (
+          (event === 'TOKEN_REFRESHED' || event === 'INITIAL_SESSION') &&
+          lastSyncedUid === u.id
+        ) {
+          return;
+        }
         handleAuthenticatedUser(u.id);
       } else {
+        lastSyncedUid = null;
         setSyncStatus(navigator.onLine ? 'signed_out' : 'offline');
       }
     });

@@ -10,6 +10,16 @@ export interface ReleaseNote {
  */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '2.47.1',
+    date: '2026-12-28',
+    title: 'Persistent Train Target Edits Across Cloud Sync',
+    highlights: [
+      'Fixed an issue where background cloud sync returned a new settings.equipment object reference and silently reset edited target weights/reps on Train back to defaults.',
+      'Persisted Today’s Lineup target edits across tab switches via sessionStorage (scoped by date and actual equipment/split signature) and cleared them only on workout start or real lineup/profile changes.',
+      'Smoothed inline weight & rep numeric typing (allowing backspacing and decimals without snapping) and ensured Start Scheduled preserves edited target weights.',
+    ],
+  },
+  {
     version: '2.47.0',
     date: '2026-12-28',
     title: 'Editable Train Targets, Muscle-Grouped Lift PRs & Muscle-Scaled Progression',
