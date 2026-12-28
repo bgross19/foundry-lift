@@ -18,37 +18,32 @@ export type GarminIntensity =
   | 'REST'
   | 'COOLDOWN';
 
-export type GarminEndCondition = 'DISTANCE' | 'TIME' | 'LAP_BUTTON';
+export type GarminDurationType = 'DISTANCE' | 'TIME' | 'OPEN';
 
-export type GarminTargetType =
-  | 'PACE'
-  | 'POWER'
-  | 'POWER_ZONE'
-  | 'HEART_RATE_ZONE'
-  | 'HEART_RATE'
-  | 'NO_TARGET';
+export type GarminTargetType = 'PACE' | 'POWER' | 'HEART_RATE' | 'OPEN';
 
-export interface GarminExecutableStep {
-  type: 'ExecutableStepDTO';
+export interface GarminWorkoutStepItem {
+  type: 'WorkoutStep';
   stepOrder: number;
   intensity: GarminIntensity;
   description?: string;
-  endCondition: GarminEndCondition;
-  endConditionValue?: number;
+  durationType: GarminDurationType;
+  durationValue?: number;
   targetType: GarminTargetType;
-  targetValueOne?: number; // Speed in m/s (low), watts (low), power zone, HR zone, or low bpm
-  targetValueTwo?: number; // Speed in m/s (high), watts (high), or high bpm
+  targetValue?: number; // HR zone (1..5) or Power zone (1..7)
+  targetValueLow?: number; // Speed in m/s (slower pace), watts low, or bpm low
+  targetValueHigh?: number; // Speed in m/s (faster pace), watts high, or bpm high
 }
 
-export interface GarminRepeatGroup {
-  type: 'RepeatGroupDTO';
+export interface GarminRepeatStepItem {
+  type: 'WorkoutRepeatStep';
   stepOrder: number;
-  numberOfIterations: number;
-  smartRepeat: false;
-  steps: GarminExecutableStep[];
+  repeatType: 'REPEAT_UNTIL_STEPS_CMPLT';
+  repeatValue: number;
+  steps: GarminWorkoutStepItem[];
 }
 
-export type GarminWorkoutStep = GarminExecutableStep | GarminRepeatGroup;
+export type GarminWorkoutStep = GarminWorkoutStepItem | GarminRepeatStepItem;
 
 export type GarminSportType = 'RUNNING' | 'CYCLING';
 
@@ -57,6 +52,7 @@ export interface GarminTrainingWorkoutPayload {
   description?: string;
   sport: GarminSportType;
   workoutProvider: 'Foundry';
+  workoutSourceId: 'Foundry';
   segments: Array<{
     segmentOrder: 1;
     sport: GarminSportType;
@@ -72,28 +68,29 @@ function mapGarminIntensity(intensity: RunStepIntensity): GarminIntensity {
   return 'ACTIVE';
 }
 
-function buildGarminExecutableStep(
+function buildGarminWorkoutStep(
   leaf: RunLeafStep,
   stepOrder: number,
   paceProfile?: RunningPaceProfile | null,
   cyclingFtpWatts?: number | null
-): GarminExecutableStep {
-  const step: GarminExecutableStep = {
-    type: 'ExecutableStepDTO',
+): GarminWorkoutStepItem {
+  const step: GarminWorkoutStepItem = {
+    type: 'WorkoutStep',
     stepOrder,
     intensity: mapGarminIntensity(leaf.intensity),
-    endCondition: 'LAP_BUTTON',
-    targetType: 'NO_TARGET',
+    durationType: 'OPEN',
+    targetType: 'OPEN',
   };
 
   if (leaf.durationType === 'distance') {
-    step.endCondition = 'DISTANCE';
-    step.endConditionValue = Math.round(
-      stepDistanceToMeters(leaf.durationValue ?? 1, leaf.durationUnit ?? 'mi')
+    step.durationType = 'DISTANCE';
+    step.durationValue = Math.max(
+      1,
+      Math.round(stepDistanceToMeters(leaf.durationValue ?? 1, leaf.durationUnit ?? 'mi'))
     );
   } else if (leaf.durationType === 'time') {
-    step.endCondition = 'TIME';
-    step.endConditionValue = Math.max(1, Math.round(leaf.durationValue ?? 60));
+    step.durationType = 'TIME';
+    step.durationValue = Math.max(1, Math.round(leaf.durationValue ?? 60));
   }
 
   const descParts: string[] = [];
@@ -103,24 +100,30 @@ function buildGarminExecutableStep(
   const bounds = resolveLeafStepPaceBounds(leaf, paceProfile);
   if (powerWatts) {
     step.targetType = 'POWER';
-    step.targetValueOne = powerWatts.lowWatts;
-    step.targetValueTwo = powerWatts.highWatts;
+    step.targetValueLow = powerWatts.lowWatts;
+    step.targetValueHigh = powerWatts.highWatts;
   } else if (leaf.target.type === 'power_zone' && leaf.target.powerZone) {
-    step.targetType = 'POWER_ZONE';
-    step.targetValueOne = Math.max(1, Math.min(7, Math.round(leaf.target.powerZone)));
-  } else if (bounds && bounds.fastSecPerKm > 0 && bounds.slowSecPerKm > 0) {
+    step.targetType = 'POWER';
+    step.targetValue = Math.max(1, Math.min(7, Math.round(leaf.target.powerZone)));
+  } else if (
+    bounds &&
+    bounds.fastSecPerKm > 0 &&
+    bounds.slowSecPerKm > 0 &&
+    leaf.intensity !== 'recovery' &&
+    leaf.intensity !== 'rest'
+  ) {
     const lowMps = Number((1000 / Math.max(bounds.fastSecPerKm, bounds.slowSecPerKm)).toFixed(3));
     const highMps = Number((1000 / Math.min(bounds.fastSecPerKm, bounds.slowSecPerKm)).toFixed(3));
     step.targetType = 'PACE';
-    step.targetValueOne = lowMps;
-    step.targetValueTwo = highMps;
+    step.targetValueLow = lowMps;
+    step.targetValueHigh = highMps;
   } else if (leaf.target.type === 'hr_zone' && leaf.target.hrZone) {
-    step.targetType = 'HEART_RATE_ZONE';
-    step.targetValueOne = Math.max(1, Math.min(5, Math.round(leaf.target.hrZone)));
+    step.targetType = 'HEART_RATE';
+    step.targetValue = Math.max(1, Math.min(5, Math.round(leaf.target.hrZone)));
   } else if (leaf.target.type === 'hr_range' && leaf.target.hrLowBpm && leaf.target.hrHighBpm) {
     step.targetType = 'HEART_RATE';
-    step.targetValueOne = Math.min(leaf.target.hrLowBpm, leaf.target.hrHighBpm);
-    step.targetValueTwo = Math.max(leaf.target.hrLowBpm, leaf.target.hrHighBpm);
+    step.targetValueLow = Math.min(leaf.target.hrLowBpm, leaf.target.hrHighBpm);
+    step.targetValueHigh = Math.max(leaf.target.hrLowBpm, leaf.target.hrHighBpm);
   } else if (leaf.target.type === 'pace_zone' && leaf.target.paceZone) {
     descParts.push(`${PACE_ZONE_META[leaf.target.paceZone].shortLabel} pace`);
   } else if (leaf.target.type === 'rpe' && (leaf.target.rpeMin || leaf.target.rpeMax)) {
@@ -137,8 +140,8 @@ function buildGarminExecutableStep(
 }
 
 /**
- * Compiles a canonical Foundry running or cycling workout into Garmin Training API v2 JSON payload
- * (ready for `garmin-bridge` once Garmin Developer Starter Access is approved).
+ * Compiles a canonical Foundry running or cycling workout into Garmin's official
+ * Partner Training API v2 JSON payload (`WorkoutStep` / `WorkoutRepeatStep`).
  */
 export function compilePlannedRunToGarminTrainingJson(
   workout: PlannedWorkout,
@@ -153,20 +156,39 @@ export function compilePlannedRunToGarminTrainingJson(
 
   for (const node of nodes) {
     if (node.kind === 'step') {
-      steps.push(buildGarminExecutableStep(node, order++, paceProfile, cyclingFtpWatts));
+      steps.push(buildGarminWorkoutStep(node, order++, paceProfile, cyclingFtpWatts));
       continue;
     }
     if (node.steps.length === 0) continue;
     let innerOrder = 1;
     steps.push({
-      type: 'RepeatGroupDTO',
+      type: 'WorkoutRepeatStep',
       stepOrder: order++,
-      numberOfIterations: Math.max(2, Math.round(node.repeatCount || 2)),
-      smartRepeat: false,
+      repeatType: 'REPEAT_UNTIL_STEPS_CMPLT',
+      repeatValue: Math.max(2, Math.round(node.repeatCount || 2)),
       steps: node.steps.map((child) =>
-        buildGarminExecutableStep(child, innerOrder++, paceProfile, cyclingFtpWatts)
+        buildGarminWorkoutStep(child, innerOrder++, paceProfile, cyclingFtpWatts)
       ),
     });
+  }
+
+  if (steps.length === 0) {
+    const fallback: GarminWorkoutStepItem = {
+      type: 'WorkoutStep',
+      stepOrder: 1,
+      intensity: 'ACTIVE',
+      description: (workout.title || (isBike ? 'Foundry Ride' : 'Foundry Run')).slice(0, 63),
+      durationType: 'OPEN',
+      targetType: 'OPEN',
+    };
+    if (workout.estimatedDistanceMeters && workout.estimatedDistanceMeters > 0) {
+      fallback.durationType = 'DISTANCE';
+      fallback.durationValue = Math.max(1, Math.round(workout.estimatedDistanceMeters));
+    } else if (workout.estimatedDurationSec && workout.estimatedDurationSec > 0) {
+      fallback.durationType = 'TIME';
+      fallback.durationValue = Math.max(1, Math.round(workout.estimatedDurationSec));
+    }
+    steps.push(fallback);
   }
 
   return {
@@ -174,6 +196,7 @@ export function compilePlannedRunToGarminTrainingJson(
     description: workout.notes?.trim() || undefined,
     sport: garminSport,
     workoutProvider: 'Foundry',
+    workoutSourceId: 'Foundry',
     segments: [
       {
         segmentOrder: 1,

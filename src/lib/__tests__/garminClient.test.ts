@@ -3,12 +3,12 @@ import {
   buildGarminRedirectUri,
   DEFAULT_GARMIN_STATUS,
   fetchGarminStatus,
+  FOUNDRY_GARMIN_WEB_REDIRECT_URL,
   GARMIN_OAUTH_STATE_PREFIX,
   isGarminOAuthState,
   normalizeGarminStatus,
 } from '../garminClient';
 import { GARMIN_BRIDGE_ENABLED } from '../featureFlags';
-import { NATIVE_OAUTH_CALLBACK_URL } from '../googleAuth';
 import * as supabaseModule from '../supabase';
 
 describe('garminClient helpers', () => {
@@ -19,12 +19,15 @@ describe('garminClient helpers', () => {
     expect(isGarminOAuthState('')).toBe(false);
   });
 
-  it('builds web and native Capacitor redirect URIs consistently', () => {
+  it('uses HTTPS web callback on web and falls back to hosted HTTPS URL on native/non-HTTP origins', () => {
     expect(buildGarminRedirectUri(false, 'https://app.foundrylift.com', '/')).toBe(
       'https://app.foundrylift.com/'
     );
-    expect(buildGarminRedirectUri(true, 'https://app.foundrylift.com', '/')).toBe(
-      NATIVE_OAUTH_CALLBACK_URL
+    expect(buildGarminRedirectUri(true, 'capacitor://localhost', '/')).toBe(
+      FOUNDRY_GARMIN_WEB_REDIRECT_URL
+    );
+    expect(buildGarminRedirectUri(false, 'com.foundrylift.app://auth-callback', '/')).toBe(
+      FOUNDRY_GARMIN_WEB_REDIRECT_URL
     );
   });
 
@@ -49,7 +52,7 @@ describe('garminClient helpers', () => {
     });
   });
 
-  it('enables GARMIN_BRIDGE_ENABLED, invokes garmin-bridge when enabled, and still gates when disabled', async () => {
+  it('enables GARMIN_BRIDGE_ENABLED, invokes garmin-bridge when enabled, and extracts JSON error bodies', async () => {
     expect(GARMIN_BRIDGE_ENABLED).toBe(true);
 
     const getClientSpy = vi.spyOn(supabaseModule, 'getSupabaseClient');
@@ -57,19 +60,32 @@ describe('garminClient helpers', () => {
     expect(gatedStatus).toEqual(DEFAULT_GARMIN_STATUS);
     expect(getClientSpy).not.toHaveBeenCalled();
 
-    const invokeMock = vi.fn().mockResolvedValueOnce({
-      data: {
-        configured: true,
-        connected: false,
-        garminUserId: null,
-        permissions: [],
-        connectedAt: null,
-      },
-      error: null,
-    });
-    getClientSpy.mockReturnValueOnce({
+    const invokeMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        data: {
+          configured: true,
+          connected: false,
+          garminUserId: null,
+          permissions: [],
+          connectedAt: null,
+        },
+        error: null,
+      })
+      .mockResolvedValueOnce({
+        data: null,
+        error: {
+          message: 'Edge Function returned a non-2xx status code',
+          context: new Response(
+            JSON.stringify({ error: 'Garmin workout upload failed (400): bad step' }),
+            { status: 400, headers: { 'Content-Type': 'application/json' } }
+          ),
+        },
+      });
+
+    getClientSpy.mockReturnValue({
       auth: {
-        getSession: vi.fn().mockResolvedValueOnce({
+        getSession: vi.fn().mockResolvedValue({
           data: { session: { access_token: 'test-token' } },
         }),
       },
@@ -87,6 +103,10 @@ describe('garminClient helpers', () => {
       ...DEFAULT_GARMIN_STATUS,
       configured: true,
     });
+
+    await expect(fetchGarminStatus()).rejects.toThrow(
+      'Garmin workout upload failed (400): bad step'
+    );
     getClientSpy.mockRestore();
   });
 });

@@ -5,10 +5,10 @@ import type {
   RunningPaceProfile,
 } from '../types/running';
 import { GARMIN_BRIDGE_ENABLED } from './featureFlags';
-import { NATIVE_OAUTH_CALLBACK_URL } from './googleAuth';
 import { getSupabaseClient } from './supabase';
 
 export const GARMIN_OAUTH_STATE_PREFIX = 'foundry_garmin:';
+export const FOUNDRY_GARMIN_WEB_REDIRECT_URL = 'https://app.foundrylift.com/';
 
 export const DEFAULT_GARMIN_STATUS: GarminStatus = {
   configured: false,
@@ -27,7 +27,10 @@ export function buildGarminRedirectUri(
   origin: string,
   pathname: string
 ): string {
-  return isNative ? NATIVE_OAUTH_CALLBACK_URL : `${origin}${pathname}`;
+  if (isNative || !/^https?:\/\//i.test(origin)) {
+    return FOUNDRY_GARMIN_WEB_REDIRECT_URL;
+  }
+  return `${origin}${pathname}`;
 }
 
 export function normalizeGarminStatus(raw: unknown): GarminStatus {
@@ -45,6 +48,26 @@ export function normalizeGarminStatus(raw: unknown): GarminStatus {
     permissions,
     connectedAt: obj.connectedAt ? String(obj.connectedAt) : null,
   };
+}
+
+async function extractEdgeFunctionErrorMessage(error: unknown): Promise<string> {
+  if (error && typeof error === 'object') {
+    const context = (error as { context?: { json?: () => Promise<unknown>; text?: () => Promise<string> } }).context;
+    if (context && typeof context.json === 'function') {
+      try {
+        const body = await context.json();
+        if (body && typeof body === 'object' && 'error' in body && body.error) {
+          return String((body as { error: unknown }).error);
+        }
+      } catch {
+        // Fall through to generic message
+      }
+    }
+    if ('message' in error && (error as { message?: unknown }).message) {
+      return String((error as { message: unknown }).message);
+    }
+  }
+  return 'Garmin bridge request failed';
 }
 
 async function invokeGarminBridge<T>(body: Record<string, unknown>): Promise<T> {
@@ -65,7 +88,7 @@ async function invokeGarminBridge<T>(body: Record<string, unknown>): Promise<T> 
   });
 
   if (error) {
-    throw new Error(error.message || 'Garmin bridge request failed');
+    throw new Error(await extractEdgeFunctionErrorMessage(error));
   }
   if (data && typeof data === 'object' && 'error' in data && data.error) {
     throw new Error(String((data as { error: unknown }).error));

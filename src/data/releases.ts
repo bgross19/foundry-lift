@@ -10,6 +10,16 @@ export interface ReleaseNote {
  */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '2.43.1',
+    date: '2026-12-28',
+    title: 'Garmin Training API v2 Workout Sync Fix',
+    highlights: [
+      'Updated Garmin workout upload payloads to match the official Partner Training API v2 schema (WorkoutStep, WorkoutRepeatStep, durationType, targetValueLow/targetValueHigh, and workoutSourceId).',
+      'Added automatic server-side payload normalization and clearer Garmin API error messages instead of generic non-2xx status errors.',
+      'Added HTTPS redirect URI fallback for native mobile builds to satisfy Garmin Developer Portal OAuth requirements.',
+    ],
+  },
+  {
     version: '2.43.0',
     date: '2026-12-27',
     title: 'Direct Garmin Connect Watch Sync',
