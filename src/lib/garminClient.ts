@@ -218,11 +218,15 @@ export async function syncGarminWindowBatch(params: {
   timezone?: string;
 }): Promise<{
   synced: boolean;
+  rateLimited?: boolean;
+  retryAfterSec?: number;
   results: GarminWindowSyncResultItem[];
   unscheduledIds: string[];
 }> {
   return invokeGarminBridge<{
     synced: boolean;
+    rateLimited?: boolean;
+    retryAfterSec?: number;
     results: GarminWindowSyncResultItem[];
     unscheduledIds: string[];
   }>({

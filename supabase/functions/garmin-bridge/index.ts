@@ -740,6 +740,57 @@ async function ensureFreshGarminToken(
   return nextAccessToken;
 }
 
+function isRestPlaceholderEnduranceRow(row: Record<string, unknown>): boolean {
+  const sport = String(row.sport ?? "run");
+  if (sport !== "run" && sport !== "bike") return false;
+  const title = String(row.title ?? "").trim();
+  if (!/^(off|rest|rest\s+day|none)$/i.test(title)) return false;
+  const steps = Array.isArray(row.steps) ? row.steps : [];
+  if (steps.length > 0) return false;
+  if (Number(row.estimated_distance_meters ?? 0) > 0) return false;
+  if (Number(row.estimated_duration_sec ?? 0) > 0) return false;
+  return true;
+}
+
+function isRateLimitError(err: unknown): boolean {
+  if (err && typeof err === "object" && "status" in err && Number((err as { status?: number }).status) === 429) {
+    return true;
+  }
+  const msg = err instanceof Error ? err.message : String(err ?? "");
+  return msg.includes("(429)") || msg.toLowerCase().includes("too many request");
+}
+
+function extractGarminScheduleId(scheduleRes: Response, rawText: string): string | null {
+  const trimmed = rawText.trim();
+  if (trimmed) {
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (typeof parsed === "number" && Number.isFinite(parsed) && parsed > 0) {
+        return String(parsed);
+      }
+      if (typeof parsed === "string" && parsed.trim()) {
+        return parsed.trim();
+      }
+      if (parsed && typeof parsed === "object") {
+        const obj = parsed as Record<string, unknown>;
+        const candidate =
+          obj.scheduleId ?? obj.workoutScheduleId ?? obj.calendarId ?? obj.id;
+        if (candidate != null && String(candidate).trim()) {
+          return String(candidate).trim();
+        }
+      }
+    } catch {
+      if (/^\d+$/.test(trimmed)) return trimmed;
+    }
+  }
+  const loc = scheduleRes.headers.get("location");
+  if (loc) {
+    const match = loc.match(/\/([^/?#]+)\/?$/);
+    if (match?.[1]) return match[1].trim();
+  }
+  return null;
+}
+
 async function unscheduleOnGarmin(
   freshToken: string,
   trainingApiBase: string,
@@ -836,14 +887,16 @@ async function uploadAndScheduleOnGarmin(
   if (!createRes.ok) {
     const text = lastErrorText || (await createRes.text());
     console.error("[garmin-bridge] workout upload failed", createRes.status, text);
-    const hint =
-      createRes.status === 403
+    const is429 = createRes.status === 429;
+    const hint = is429
+      ? " Garmin rate limit reached (200 requests/hour). Auto-sync will pause briefly until Garmin's hourly window resets."
+      : createRes.status === 403
         ? " Confirm Workouts/Training permission is enabled in Garmin Connect (try Disconnect -> Connect with Garmin in Settings)."
         : "";
     const err = new Error(
       `Garmin workout upload failed (${createRes.status}): ${text}${hint}`
     ) as Error & { status?: number };
-    err.status = createRes.status >= 400 && createRes.status < 500 ? 400 : 502;
+    err.status = is429 ? 429 : createRes.status >= 400 && createRes.status < 500 ? 400 : 502;
     throw err;
   }
 
@@ -894,21 +947,21 @@ async function uploadAndScheduleOnGarmin(
   if (!scheduleRes.ok) {
     const text = await scheduleRes.text();
     console.error("[garmin-bridge] schedule failed", scheduleRes.status, text);
-    const hint =
-      scheduleRes.status === 403
+    const is429 = scheduleRes.status === 429;
+    const hint = is429
+      ? " Garmin rate limit reached (200 requests/hour). Auto-sync will pause briefly until Garmin's hourly window resets."
+      : scheduleRes.status === 403
         ? " Confirm Workouts/Training permission is enabled in Garmin Connect (try Disconnect -> Connect with Garmin in Settings)."
         : "";
     const err = new Error(
       `Garmin calendar schedule failed (${scheduleRes.status}): ${text}${hint}`
     ) as Error & { status?: number };
-    err.status = scheduleRes.status >= 400 && scheduleRes.status < 500 ? 400 : 502;
+    err.status = is429 ? 429 : scheduleRes.status >= 400 && scheduleRes.status < 500 ? 400 : 502;
     throw err;
   }
 
-  const scheduleJson = await scheduleRes.json();
-  const garminScheduleId = scheduleJson?.scheduleId
-    ? String(scheduleJson.scheduleId)
-    : null;
+  const scheduleText = await scheduleRes.text();
+  const garminScheduleId = extractGarminScheduleId(scheduleRes, scheduleText);
   const garminSyncedHash =
     providedSyncHash?.trim() || computeGarminSyncHash(scheduledDate, normalizedPayload);
 
@@ -1055,13 +1108,15 @@ Deno.serve(async (req: Request) => {
             const schedDate = String(row.scheduled_date ?? "").slice(0, 10);
             const status = String(row.status ?? "planned");
             const sport = String(row.sport ?? "run");
-            const hasSchedule = Boolean(row.garmin_schedule_id);
+            const isSynced = Boolean(row.garmin_workout_id || row.garmin_schedule_id);
+            const isRestPlaceholder = isRestPlaceholderEnduranceRow(row);
 
-            if (hasSchedule && (status === "skipped" || schedDate > endDateStr)) {
+            if (isSynced && (status === "skipped" || schedDate > endDateStr || isRestPlaceholder)) {
               toUnschedule.push(row);
               continue;
             }
             if (
+              !isRestPlaceholder &&
               status === "planned" &&
               (sport === "run" || sport === "bike" || sport === "strength") &&
               schedDate >= todayStr &&
@@ -1073,7 +1128,7 @@ Deno.serve(async (req: Request) => {
                   : buildServerGarminPayloadFromRow(row, prefsJson);
               if (!built) continue;
               const hash = computeGarminSyncHash(schedDate, built);
-              if (!hasSchedule || String(row.garmin_synced_hash ?? "") !== hash) {
+              if (!isSynced || String(row.garmin_synced_hash ?? "") !== hash) {
                 toPush.push({ row, payload: built, hash });
               }
             }
@@ -1107,21 +1162,29 @@ Deno.serve(async (req: Request) => {
 
           for (const item of toPush) {
             const schedDate = String(item.row.scheduled_date ?? "").slice(0, 10);
-            const res = await uploadAndScheduleOnGarmin(
-              freshToken,
-              trainingApiBase,
-              schedDate,
-              item.payload,
-              item.row.garmin_schedule_id ? String(item.row.garmin_schedule_id) : null,
-              item.row.garmin_workout_id ? String(item.row.garmin_workout_id) : null,
-              item.hash
-            );
-            await persistPlannedWorkoutGarminState(admin, conn.user_id, String(item.row.id), {
-              garmin_workout_id: res.garminWorkoutId,
-              garmin_schedule_id: res.garminScheduleId,
-              garmin_synced_hash: res.garminSyncedHash,
-            });
-            pushedCount += 1;
+            try {
+              const res = await uploadAndScheduleOnGarmin(
+                freshToken,
+                trainingApiBase,
+                schedDate,
+                item.payload,
+                item.row.garmin_schedule_id ? String(item.row.garmin_schedule_id) : null,
+                item.row.garmin_workout_id ? String(item.row.garmin_workout_id) : null,
+                item.hash
+              );
+              await persistPlannedWorkoutGarminState(admin, conn.user_id, String(item.row.id), {
+                garmin_workout_id: res.garminWorkoutId,
+                garmin_schedule_id: res.garminScheduleId,
+                garmin_synced_hash: res.garminSyncedHash,
+              });
+              pushedCount += 1;
+            } catch (pushErr) {
+              if (isRateLimitError(pushErr)) {
+                errors.push(`${conn.user_id}: rate limited (429), stopped batch`);
+                break;
+              }
+              throw pushErr;
+            }
           }
         } catch (userErr) {
           const msg = userErr instanceof Error ? userErr.message : String(userErr);
@@ -1474,22 +1537,30 @@ Deno.serve(async (req: Request) => {
       );
 
       const unscheduledIds: string[] = [];
+      let rateLimited = false;
       for (const rawU of rawUnschedules.slice(0, MAX_SYNC_WINDOW_ITEMS)) {
         const u = (rawU && typeof rawU === "object" ? rawU : {}) as Record<string, unknown>;
         const pwId = u.plannedWorkoutId ? String(u.plannedWorkoutId).trim() : "";
-        await unscheduleOnGarmin(
-          freshToken,
-          trainingApiBase,
-          u.garminScheduleId ? String(u.garminScheduleId) : null,
-          u.garminWorkoutId ? String(u.garminWorkoutId) : null
-        );
-        if (pwId) {
-          await persistPlannedWorkoutGarminState(supabase, user.id, pwId, {
-            garmin_workout_id: null,
-            garmin_schedule_id: null,
-            garmin_synced_hash: null,
-          });
-          unscheduledIds.push(pwId);
+        try {
+          await unscheduleOnGarmin(
+            freshToken,
+            trainingApiBase,
+            u.garminScheduleId ? String(u.garminScheduleId) : null,
+            u.garminWorkoutId ? String(u.garminWorkoutId) : null
+          );
+          if (pwId) {
+            await persistPlannedWorkoutGarminState(supabase, user.id, pwId, {
+              garmin_workout_id: null,
+              garmin_schedule_id: null,
+              garmin_synced_hash: null,
+            });
+            unscheduledIds.push(pwId);
+          }
+        } catch (uErr) {
+          if (isRateLimitError(uErr)) {
+            rateLimited = true;
+            break;
+          }
         }
       }
 
@@ -1501,45 +1572,57 @@ Deno.serve(async (req: Request) => {
         error?: string;
       }> = [];
 
-      for (const rawItem of rawItems.slice(0, MAX_SYNC_WINDOW_ITEMS)) {
-        const item = (rawItem && typeof rawItem === "object" ? rawItem : {}) as Record<string, unknown>;
-        const pwId = String(item.plannedWorkoutId ?? "").trim();
-        const scheduledDate = String(item.scheduledDate ?? "").trim();
-        if (!pwId || !scheduledDate || !item.workoutPayload) continue;
-        try {
-          const uploaded = await uploadAndScheduleOnGarmin(
-            freshToken,
-            trainingApiBase,
-            scheduledDate,
-            item.workoutPayload,
-            item.existingGarminScheduleId ? String(item.existingGarminScheduleId) : null,
-            item.existingGarminWorkoutId ? String(item.existingGarminWorkoutId) : null,
-            item.syncHash ? String(item.syncHash) : null
-          );
-          await persistPlannedWorkoutGarminState(supabase, user.id, pwId, {
-            garmin_workout_id: uploaded.garminWorkoutId,
-            garmin_schedule_id: uploaded.garminScheduleId,
-            garmin_synced_hash: uploaded.garminSyncedHash,
-          });
-          results.push({
-            plannedWorkoutId: pwId,
-            garminWorkoutId: uploaded.garminWorkoutId,
-            garminScheduleId: uploaded.garminScheduleId,
-            garminSyncedHash: uploaded.garminSyncedHash,
-          });
-        } catch (itemErr) {
-          const msg = itemErr instanceof Error ? itemErr.message : String(itemErr);
-          results.push({
-            plannedWorkoutId: pwId,
-            garminWorkoutId: null,
-            garminScheduleId: null,
-            garminSyncedHash: null,
-            error: msg,
-          });
+      if (!rateLimited) {
+        for (const rawItem of rawItems.slice(0, MAX_SYNC_WINDOW_ITEMS)) {
+          const item = (rawItem && typeof rawItem === "object" ? rawItem : {}) as Record<string, unknown>;
+          const pwId = String(item.plannedWorkoutId ?? "").trim();
+          const scheduledDate = String(item.scheduledDate ?? "").trim();
+          if (!pwId || !scheduledDate || !item.workoutPayload) continue;
+          try {
+            const uploaded = await uploadAndScheduleOnGarmin(
+              freshToken,
+              trainingApiBase,
+              scheduledDate,
+              item.workoutPayload,
+              item.existingGarminScheduleId ? String(item.existingGarminScheduleId) : null,
+              item.existingGarminWorkoutId ? String(item.existingGarminWorkoutId) : null,
+              item.syncHash ? String(item.syncHash) : null
+            );
+            await persistPlannedWorkoutGarminState(supabase, user.id, pwId, {
+              garmin_workout_id: uploaded.garminWorkoutId,
+              garmin_schedule_id: uploaded.garminScheduleId,
+              garmin_synced_hash: uploaded.garminSyncedHash,
+            });
+            results.push({
+              plannedWorkoutId: pwId,
+              garminWorkoutId: uploaded.garminWorkoutId,
+              garminScheduleId: uploaded.garminScheduleId,
+              garminSyncedHash: uploaded.garminSyncedHash,
+            });
+          } catch (itemErr) {
+            const msg = itemErr instanceof Error ? itemErr.message : String(itemErr);
+            results.push({
+              plannedWorkoutId: pwId,
+              garminWorkoutId: null,
+              garminScheduleId: null,
+              garminSyncedHash: null,
+              error: msg,
+            });
+            if (isRateLimitError(itemErr)) {
+              rateLimited = true;
+              break;
+            }
+          }
         }
       }
 
-      return jsonResponse({ synced: true, results, unscheduledIds });
+      return jsonResponse({
+        synced: !rateLimited,
+        rateLimited,
+        ...(rateLimited ? { retryAfterSec: 1800 } : {}),
+        results,
+        unscheduledIds,
+      });
     }
 
     if (action === "push_workout") {
