@@ -23,6 +23,7 @@ const KEYS = {
   preferences: 'foundry_exercise_prefs_v1',
   customExercises: 'foundry_custom_exercises_v1',
   stravaRuns: 'foundry_strava_runs_v1',
+  garminRuns: 'foundry_garmin_runs_v1',
   stravaStatus: 'foundry_strava_status_v1',
   intervalsStatus: 'foundry_intervals_status_v1',
   garminStatus: 'foundry_garmin_status_v1',
@@ -215,6 +216,14 @@ export function saveStravaRuns(runs: StravaRunSummary[]): void {
   writeJson(KEYS.stravaRuns, runs);
 }
 
+export function loadGarminRuns(): StravaRunSummary[] {
+  return readJson<StravaRunSummary[]>(KEYS.garminRuns, []);
+}
+
+export function saveGarminRuns(runs: StravaRunSummary[]): void {
+  writeJson(KEYS.garminRuns, runs);
+}
+
 export function loadStravaStatus(): StravaStatus {
   return readJson<StravaStatus>(KEYS.stravaStatus, {
     configured: false,
@@ -355,6 +364,7 @@ export function clearLocalUserData(): void {
     KEYS.preferences,
     KEYS.customExercises,
     KEYS.stravaRuns,
+    KEYS.garminRuns,
     KEYS.stravaStatus,
     KEYS.intervalsStatus,
     KEYS.garminStatus,

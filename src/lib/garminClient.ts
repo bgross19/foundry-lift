@@ -4,7 +4,7 @@ import type {
   PlannedWorkout,
   RunningPaceProfile,
 } from '../types/running';
-import type { ExerciseDef, Units, Workout } from '../types/workout';
+import type { ExerciseDef, StravaRunSummary, Units, Workout } from '../types/workout';
 import { GARMIN_BRIDGE_ENABLED } from './featureFlags';
 import {
   computeGarminWorkoutSyncHash,
@@ -231,4 +231,145 @@ export async function syncGarminWindowBatch(params: {
     unschedules: params.unschedules,
     ...(params.timezone ? { timezone: params.timezone } : {}),
   });
+}
+
+export interface GarminActivitySummaryRow {
+  garmin_activity_id: string;
+  activity_type: string;
+  name: string;
+  start_time_sec: number;
+  duration_sec: number;
+  distance_meters: number;
+  average_hr: number | null;
+  max_hr: number | null;
+  elevation_gain_meters: number | null;
+  raw_summary?: Record<string, unknown> | null;
+}
+
+function hashString32(input: string): number {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < input.length; i++) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h & 0x7fffffff;
+}
+
+export function toGarminSyntheticActivityId(garminActivityId: string): number {
+  const trimmed = String(garminActivityId ?? '').trim();
+  if (/^\d+$/.test(trimmed)) {
+    const n = Number(trimmed);
+    if (Number.isFinite(n) && n > 0 && n <= Number.MAX_SAFE_INTEGER) {
+      return -n;
+    }
+  }
+  const hashed = hashString32(trimmed || 'garmin');
+  return -(hashed || 1);
+}
+
+function mapGarminActivityTypeToSportType(activityType: string): string | null {
+  const upper = String(activityType ?? '').toUpperCase();
+  if (upper.includes('TRAIL_RUN')) return 'TrailRun';
+  if (upper.includes('TREADMILL') || upper.includes('VIRTUAL_RUN')) return 'VirtualRun';
+  if (upper.includes('RUN') || upper.includes('TRACK')) return 'Run';
+  if (upper.includes('GRAVEL')) return 'GravelRide';
+  if (upper.includes('MTB') || upper.includes('MOUNTAIN_BIK')) return 'MountainBikeRide';
+  if (upper.includes('VIRTUAL_RIDE') || upper.includes('INDOOR_CYCLING')) return 'VirtualRide';
+  if (upper.includes('CYCL') || upper.includes('BIK')) return 'Ride';
+  return null;
+}
+
+export async function fetchRecentGarminActivities(
+  days = 30
+): Promise<GarminActivitySummaryRow[]> {
+  const res = await invokeGarminBridge<{ runs?: GarminActivitySummaryRow[] }>({
+    action: 'get_recent_runs',
+    days,
+  });
+  return Array.isArray(res?.runs) ? res.runs : [];
+}
+
+export function mapGarminActivitiesToRunSummaries(
+  rows: GarminActivitySummaryRow[]
+): StravaRunSummary[] {
+  const out: StravaRunSummary[] = [];
+  for (const row of rows) {
+    const sportType = mapGarminActivityTypeToSportType(row.activity_type);
+    if (!sportType) continue;
+    const gActId = String(row.garmin_activity_id ?? '').trim();
+    const startSec = Number(row.start_time_sec ?? 0);
+    if (!gActId || !Number.isFinite(startSec) || startSec <= 0) continue;
+
+    const raw =
+      row.raw_summary && typeof row.raw_summary === 'object' ? row.raw_summary : null;
+    const rawWatts = raw?.averagePowerInWatts ?? raw?.avgPower ?? null;
+    const averageWatts =
+      rawWatts != null && Number.isFinite(Number(rawWatts)) && Number(rawWatts) > 0
+        ? Math.round(Number(rawWatts))
+        : null;
+
+    out.push({
+      id: toGarminSyntheticActivityId(gActId),
+      name: row.name?.trim() || (sportType.includes('Ride') ? 'Garmin Ride' : 'Garmin Run'),
+      sportType,
+      startDate: new Date(startSec * 1000).toISOString(),
+      distanceMeters: Number(row.distance_meters ?? 0),
+      movingTimeSec: Math.round(Number(row.duration_sec ?? 0)),
+      elapsedTimeSec: Math.round(Number(row.duration_sec ?? 0)),
+      elevationGainMeters: Number(row.elevation_gain_meters ?? 0),
+      sufferScore: null,
+      averageHeartrate:
+        row.average_hr != null && Number(row.average_hr) > 0
+          ? Math.round(Number(row.average_hr))
+          : null,
+      averageWatts,
+      workoutType: null,
+      source: 'garmin',
+      garminActivityId: gActId,
+    });
+  }
+  return out.sort(
+    (a, b) => new Date(b.startDate).getTime() - new Date(a.startDate).getTime()
+  );
+}
+
+/**
+ * Merges Strava and Garmin run/ride summaries while deduplicating activities
+ * recorded by both platforms (within ±10 min start and ±10% or ±250m distance).
+ * Strava entries take precedence when duplicated because they may carry segments/links.
+ */
+export function mergeStravaAndGarminRuns(
+  stravaRuns: StravaRunSummary[],
+  garminRuns: StravaRunSummary[]
+): StravaRunSummary[] {
+  if (garminRuns.length === 0) return stravaRuns;
+  if (stravaRuns.length === 0) {
+    return [...garminRuns].sort(
+      (a, b) => new Date(b.startDate).getTime() - new Date(a.startDate).getTime()
+    );
+  }
+
+  const isRideType = (st: string) => st.toLowerCase().includes('ride');
+  const MAX_TIME_DIFF_MS = 10 * 60 * 1000;
+
+  const uniqueGarmin = garminRuns.filter((g) => {
+    const gStart = Date.parse(g.startDate);
+    const gIsRide = isRideType(g.sportType);
+    if (!Number.isFinite(gStart)) return false;
+
+    const dup = stravaRuns.some((s) => {
+      if (isRideType(s.sportType) !== gIsRide) return false;
+      const sStart = Date.parse(s.startDate);
+      if (!Number.isFinite(sStart)) return false;
+      if (Math.abs(sStart - gStart) > MAX_TIME_DIFF_MS) return false;
+      const distDiff = Math.abs((s.distanceMeters || 0) - (g.distanceMeters || 0));
+      const distTol = Math.max(250, Math.max(s.distanceMeters || 0, g.distanceMeters || 0) * 0.1);
+      return distDiff <= distTol;
+    });
+    return !dup;
+  });
+
+  return [...stravaRuns, ...uniqueGarmin].sort(
+    (a, b) => new Date(b.startDate).getTime() - new Date(a.startDate).getTime()
+  );
 }

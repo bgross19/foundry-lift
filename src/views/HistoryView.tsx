@@ -51,6 +51,10 @@ import {
   type HistoryActivityKind,
   type HistoryFeedItem,
 } from '../lib/historyFilter';
+import {
+  getEnduranceActivityExternalUrl,
+  isGarminActivityId,
+} from '../lib/stravaPlanMatch';
 import type { PlannedWorkout, RunDistanceUnit } from '../types/running';
 import type { ExerciseDef, StravaRunSummary, Units, Workout } from '../types/workout';
 import { GymProfileIcon } from '../components/GymProfileIcon';
@@ -630,11 +634,20 @@ export function HistoryView({
                                 Selected
                               </span>
                             )}
-                            {item.stravaActivityId && (
-                              <span className="px-2 py-0.5 rounded-full bg-[#FC4C02]/15 text-[#FC4C02] text-[10px] font-bold">
-                                Strava
-                              </span>
-                            )}
+                            {item.stravaActivityId && (() => {
+                              const isGarmin = isGarminActivityId(item.stravaActivityId);
+                              return (
+                                <span
+                                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                    isGarmin
+                                      ? 'bg-sky-500/15 text-sky-400'
+                                      : 'bg-[#FC4C02]/15 text-[#FC4C02]'
+                                  }`}
+                                >
+                                  {isGarmin ? 'Garmin' : 'Strava'}
+                                </span>
+                              );
+                            })()}
                           </div>
                         </div>
 
@@ -757,6 +770,11 @@ export function HistoryView({
                           {isSelectedOnDesktop && (
                             <span className="hidden lg:inline-flex items-center px-2 py-0.5 rounded-full bg-[var(--accent)] text-white text-[10px] font-bold uppercase tracking-wide">
                               Selected
+                            </span>
+                          )}
+                          {w.notes?.includes('Synced from Garmin Watch') && (
+                            <span className="px-2 py-0.5 rounded-full bg-sky-500/15 text-sky-400 text-[10px] font-bold">
+                              Garmin
                             </span>
                           )}
                           {w.stravaActivityId && (
@@ -902,17 +920,27 @@ export function HistoryView({
                       </div>
                       <h3 className="text-lg font-extrabold mt-0.5">{previewItem.title}</h3>
                     </div>
-                    {previewItem.stravaActivityId && (
-                      <a
-                        href={`https://www.strava.com/activities/${previewItem.stravaActivityId}`}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="h-9 px-3 rounded-xl bg-[#FC4C02]/15 border border-[#FC4C02]/30 text-[#FC4C02] text-xs font-bold flex items-center gap-1.5 shrink-0"
-                      >
-                        View on Strava
-                        <ExternalLink className="h-3.5 w-3.5" />
-                      </a>
-                    )}
+                    {previewItem.stravaActivityId && (() => {
+                      const ext = getEnduranceActivityExternalUrl(
+                        previewItem.stravaRun ?? previewItem.stravaActivityId
+                      );
+                      const isGarmin = ext.provider === 'Garmin';
+                      return (
+                        <a
+                          href={ext.url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className={`h-9 px-3 rounded-xl border text-xs font-bold flex items-center gap-1.5 shrink-0 ${
+                            isGarmin
+                              ? 'bg-sky-500/15 border-sky-500/30 text-sky-400'
+                              : 'bg-[#FC4C02]/15 border-[#FC4C02]/30 text-[#FC4C02]'
+                          }`}
+                        >
+                          View on {ext.provider}
+                          <ExternalLink className="h-3.5 w-3.5" />
+                        </a>
+                      );
+                    })()}
                   </div>
 
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 tabular-nums">
@@ -1058,7 +1086,7 @@ export function HistoryView({
                       className="h-9 px-3 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-xs font-semibold flex items-center gap-1.5"
                     >
                       <Download className="h-3.5 w-3.5 text-[var(--emerald)]" />
-                      .FIT
+                      Garmin .FIT
                     </button>
                     <button
                       type="button"
@@ -1282,7 +1310,7 @@ export function HistoryView({
                     className="h-10 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)] text-xs font-semibold flex items-center justify-center gap-1.5 active:scale-95"
                   >
                     <Download className="h-3.5 w-3.5 text-[var(--emerald)]" />
-                    Download .fit
+                    Download Garmin .fit
                   </button>
                 </div>
 

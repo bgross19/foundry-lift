@@ -141,8 +141,11 @@ import {
   disconnectGarmin,
   exchangeGarminCode,
   fetchGarminStatus,
+  fetchRecentGarminActivities,
   getGarminAuthorizeUrl,
   isGarminOAuthState,
+  mapGarminActivitiesToRunSummaries,
+  mergeStravaAndGarminRuns,
   pushPlannedWorkoutToGarmin,
   syncGarminWindowBatch,
   unscheduleGarminWorkout,
@@ -204,6 +207,7 @@ import {
   loadCustomExercises,
   loadCustomMuscles,
   loadGarminStatus,
+  loadGarminRuns,
   loadIntervalsStatus,
   loadLastSeenRelease,
   loadLastSyncedAt,
@@ -221,6 +225,7 @@ import {
   saveCustomExercises,
   saveCustomMuscles,
   saveGarminStatus,
+  saveGarminRuns,
   saveIntervalsStatus,
   saveLastSeenRelease,
   saveOwnerUserId,
@@ -345,6 +350,9 @@ export function App() {
   );
   const [garminStatus, setGarminStatus] = useState<GarminStatus>(() =>
     loadGarminStatus()
+  );
+  const [garminRuns, setGarminRuns] = useState<StravaRunSummary[]>(() =>
+    loadGarminRuns()
   );
   const garminAutoSyncGuardRef = useRef<{
     sig: string;
@@ -480,6 +488,7 @@ export function App() {
       connectedAt: null,
     });
     setGarminStatus({ ...DEFAULT_GARMIN_STATUS });
+    setGarminRuns([]);
     setEntitlements({ ...DEFAULT_ENTITLEMENTS });
     setBillingConfig({ ...DEFAULT_STRIPE_BILLING_CONFIG });
     setPendingSyncCount(0);
@@ -812,6 +821,15 @@ export function App() {
       const st = await fetchGarminStatus();
       setGarminStatus(st);
       saveGarminStatus(st);
+      if (st.connected) {
+        const rawActs = await fetchRecentGarminActivities(30);
+        const mapped = mapGarminActivitiesToRunSummaries(rawActs);
+        setGarminRuns(mapped);
+        saveGarminRuns(mapped);
+      } else {
+        setGarminRuns([]);
+        saveGarminRuns([]);
+      }
     } catch {
       // Non-fatal: garmin-bridge may not be deployed or configured yet
     }
@@ -971,9 +989,9 @@ export function App() {
           refreshStravaData(uid, enduranceEnabled);
           void loadAthleteCoachLinks(uid);
           void refreshWearablesData(uid);
+          void refreshGarminData(uid);
           if (enduranceEnabled) {
             void refreshIntervalsData(uid);
-            void refreshGarminData(uid);
           }
         } else {
           const res = await flushSyncQueue(uid);
@@ -1519,6 +1537,8 @@ export function App() {
     const status = await disconnectGarmin();
     setGarminStatus(status);
     saveGarminStatus(status);
+    setGarminRuns([]);
+    saveGarminRuns([]);
     setStravaMessage('Disconnected Garmin Connect.');
   };
 
@@ -2487,12 +2507,19 @@ export function App() {
   }, [userId, loadAthleteCoachLinks]);
 
   const enduranceEnabled = hasEnduranceFeatures(settings);
+  const mergedActivityRuns = useMemo(
+    () =>
+      demoMode
+        ? stravaRuns
+        : mergeStravaAndGarminRuns(stravaRuns, garminRuns),
+    [demoMode, stravaRuns, garminRuns]
+  );
   const effectiveStravaRuns = useMemo(
     () =>
       enduranceEnabled
-        ? filterStravaActivitiesBySettings(stravaRuns, settings)
+        ? filterStravaActivitiesBySettings(mergedActivityRuns, settings)
         : EMPTY_STRAVA_RUNS,
-    [enduranceEnabled, stravaRuns, settings]
+    [enduranceEnabled, mergedActivityRuns, settings]
   );
 
   useEffect(() => {
