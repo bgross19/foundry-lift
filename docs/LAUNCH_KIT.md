@@ -10,10 +10,11 @@
 - **Headline Hook:** *Why does a workout logbook cost $80–$180/year forever?*
 - **Buy Once, Optional Sync Pass:** Start with a **7-day free trial** (no card). Own the offline app + every strength split + Physical Therapy mode + running workouts forever for **$19.99 Founding Members** ($24.99 regular). Only pay **$14.99/yr (or $1.99/mo)** if you want optional Cloud Backup & Strava/Watch Sync.
 - **Unfair Technical Wedges:**
-  1. **Hybrid Intelligence:** Strava long-run leg fatigue automatically feeds into your muscle readiness map and surfaces a 1-tap *Pre-Long-Run (-7.5%)* taper before race/long run days.
-  2. **Programmed Physical Therapy (PT):** Toggle on PT next to Mobility with 14 illustrated rehab drills, weekly cadence/duration tracking, and recurring reminders.
-  3. **Desktop Studio + Mobile PWA:** Plan running blocks & inspect trends on desktop, scan QR to install on iPhone/Android, or share 1080×1350 *Lifetime Volume Equivalency* milestone PNGs.
-  4. **Built-In Word of Mouth:** Refer-a-Friend gives friends **3 months of Sync Pass free** and stacks **$7.50 credits (50% off annual Sync Pass)** up to 5 years free, plus 1-click **Gift Accounts**.
+  1. **Hybrid Intelligence:** Strava and Garmin long-run leg fatigue automatically feeds into your muscle readiness map and surfaces a 1-tap *Pre-Long-Run (-7.5%)* taper before race/long run days.
+  2. **2-Way Garmin Watch Sync:** Automatic 4-day rolling calendar push for structured runs, rides, and guided strength workouts—with completed watch `.FIT` sets, reps, weights, and runs syncing straight back into History & progressive overload.
+  3. **Programmed Physical Therapy (PT):** Toggle on PT next to Mobility with 14 illustrated rehab drills, weekly cadence/duration tracking, and recurring reminders.
+  4. **Desktop Studio + Mobile PWA:** Plan running blocks & inspect trends on desktop, scan QR to install on iPhone/Android, or share 1080×1350 *Lifetime Volume Equivalency* milestone PNGs.
+  5. **Built-In Word of Mouth:** Refer-a-Friend gives friends **3 months of Sync Pass free** and stacks **$7.50 credits (50% off annual Sync Pass)** up to 5 years free, plus 1-click **Gift Accounts**.
 
 ---
 
@@ -47,7 +48,7 @@
 > 1. Your recent Strava runs feed directly into lower-body muscle readiness so your *Mobility* tab targets your most fatigued muscles first.
 > 2. Within 48 hours of a scheduled long run or key session, a **Pre-Long-Run** toggle swaps high-DOMS exercises for concentric/single-leg strength (capped at 2 sets, -7.5% load).
 > 3. Built-in **Programmed PT Mode** lets runners dealing with Achilles, knee, or hip flare-ups track rehab drills alongside lifts.
-> 4. Desktop planning view lets you lay out a full 5K/10K/Half/Marathon schedule and export workouts directly as `.fit` files or push via Intervals.icu (Garmin Partner Connect API is currently in review).
+> 4. Desktop planning view lets you lay out a full 5K/10K/Half/Marathon schedule with automatic 4-day Garmin Connect calendar push for structured runs & guided lifts, with completed watch sets, reps & weights syncing back automatically (plus `.fit` exports and Intervals.icu).
 >
 > Interactive sample data works with zero login (`https://app.foundrylift.com/?demo=1`). Happy to hand out a few free Founding Gift Unlocks to anyone prepping for a spring marathon who wants to put it through a real training block!
 
