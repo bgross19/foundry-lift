@@ -218,6 +218,7 @@ interface Props {
   onDisconnectIntervals: () => Promise<void>;
   onConnectGarmin: () => Promise<void>;
   onDisconnectGarmin: () => Promise<void>;
+  onSyncGarminWindow?: () => Promise<void>;
   onConnectWearable?: (provider: CloudWearableProvider) => Promise<void>;
   onSyncWearable?: (provider: CloudWearableProvider) => Promise<void>;
   onDisconnectWearable?: (provider: CloudWearableProvider) => Promise<void>;
@@ -383,6 +384,7 @@ export function SettingsView({
   onDisconnectIntervals,
   onConnectGarmin,
   onDisconnectGarmin,
+  onSyncGarminWindow,
   onConnectWearable,
   onSyncWearable,
   onDisconnectWearable,
@@ -3064,37 +3066,78 @@ export function SettingsView({
                 </div>
 
                 {garminStatus.connected ? (
-                  <div className="rounded-xl bg-[var(--bg-surface)] p-2.5 flex items-center justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="font-semibold truncate">Garmin Connect Linked</div>
-                      <div className="text-[11px] text-[var(--text-muted)] truncate">
-                        {garminStatus.garminUserId
-                          ? `User ${garminStatus.garminUserId} · `
-                          : ''}
-                        Direct workout push active in Plan
+                  <div className="space-y-2">
+                    <div className="rounded-xl bg-[var(--bg-surface)] p-2.5 flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="font-semibold truncate">Garmin Connect Linked</div>
+                        <div className="text-[11px] text-[var(--text-muted)] truncate">
+                          {garminStatus.garminUserId
+                            ? `User ${garminStatus.garminUserId} · `
+                            : ''}
+                          Direct workout push active in Plan
+                        </div>
                       </div>
+                      <button
+                        type="button"
+                        disabled={garminBusy}
+                        onClick={async () => {
+                          setGarminBusy(true);
+                          setGarminFeedback(null);
+                          try {
+                            await onDisconnectGarmin();
+                            setGarminFeedback('Disconnected Garmin Connect.');
+                          } catch (err) {
+                            setGarminFeedback(
+                              err instanceof Error ? err.message : 'Disconnect failed'
+                            );
+                          } finally {
+                            setGarminBusy(false);
+                          }
+                        }}
+                        className="h-8 px-2.5 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[11px] text-[var(--text-secondary)] shrink-0"
+                      >
+                        Disconnect
+                      </button>
                     </div>
-                    <button
-                      type="button"
-                      disabled={garminBusy}
-                      onClick={async () => {
-                        setGarminBusy(true);
-                        setGarminFeedback(null);
-                        try {
-                          await onDisconnectGarmin();
-                          setGarminFeedback('Disconnected Garmin Connect.');
-                        } catch (err) {
-                          setGarminFeedback(
-                            err instanceof Error ? err.message : 'Disconnect failed'
-                          );
-                        } finally {
-                          setGarminBusy(false);
+                    <label className="rounded-xl bg-[var(--bg-surface)] p-2.5 flex items-start justify-between gap-3 cursor-pointer">
+                      <div className="min-w-0">
+                        <div className="font-semibold text-xs">Auto-push next 4 days</div>
+                        <div className="text-[11px] text-[var(--text-muted)]">
+                          Automatically keeps your next 4 days of workouts scheduled and updated on your Garmin calendar, with nightly roll-forward.
+                        </div>
+                      </div>
+                      <input
+                        type="checkbox"
+                        checked={settings.garminAutoSync !== false}
+                        onChange={(e) =>
+                          onUpdateSettings({ garminAutoSync: e.target.checked })
                         }
-                      }}
-                      className="h-8 px-2.5 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] text-[11px] text-[var(--text-secondary)]"
-                    >
-                      Disconnect
-                    </button>
+                        className="mt-0.5 h-4 w-4 accent-[var(--accent)] shrink-0"
+                      />
+                    </label>
+                    {onSyncGarminWindow && (
+                      <button
+                        type="button"
+                        disabled={garminBusy}
+                        onClick={async () => {
+                          setGarminBusy(true);
+                          setGarminFeedback(null);
+                          try {
+                            await onSyncGarminWindow();
+                            setGarminFeedback('Synced upcoming 4-day window to Garmin Connect.');
+                          } catch (err) {
+                            setGarminFeedback(
+                              err instanceof Error ? err.message : '4-day Garmin sync failed'
+                            );
+                          } finally {
+                            setGarminBusy(false);
+                          }
+                        }}
+                        className="w-full h-8 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[11px] font-semibold hover:border-[var(--blue)] disabled:opacity-50"
+                      >
+                        {garminBusy ? 'Syncing 4 Days...' : 'Sync 4 Days Now'}
+                      </button>
+                    )}
                   </div>
                 ) : garminStatus.configured ? (
                   <div className="space-y-2">

@@ -390,6 +390,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   keepScreenAwake: true,
   trainingModifier: 'normal',
   stravaAutoPost: false,
+  garminAutoSync: true,
   stravaRichSummary: true,
   nativeHealthSyncEnabled: false,
   units: 'lbs',

@@ -1,0 +1,140 @@
+import {
+  compilePlannedRunToGarminTrainingJson,
+  type GarminTrainingWorkoutPayload,
+} from '../engine/garminTraining';
+import type { PlannedWorkout, RunningPaceProfile } from '../types/running';
+
+export const GARMIN_AUTO_SYNC_WINDOW_DAYS = 4;
+
+export interface GarminWindowPushItem {
+  plannedWorkoutId: string;
+  scheduledDate: string;
+  workoutPayload: GarminTrainingWorkoutPayload;
+  syncHash: string;
+  existingGarminScheduleId: string | null;
+  existingGarminWorkoutId: string | null;
+}
+
+export interface GarminWindowUnscheduleItem {
+  plannedWorkoutId: string;
+  garminScheduleId: string | null;
+  garminWorkoutId: string | null;
+}
+
+export interface GarminWindowSyncPlan {
+  endDateStr: string;
+  toPush: GarminWindowPushItem[];
+  toUnschedule: GarminWindowUnscheduleItem[];
+  batchSignature: string;
+}
+
+function fnv1aHash32(input: string): string {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < input.length; i++) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0).toString(16).padStart(8, '0');
+}
+
+export function getGarminWindowEndDate(
+  todayStr: string,
+  windowDays: number = GARMIN_AUTO_SYNC_WINDOW_DAYS
+): string {
+  const [y, m, d] = todayStr.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, (m || 1) - 1, (d || 1) + Math.max(1, windowDays) - 1));
+  const yy = dt.getUTCFullYear();
+  const mm = String(dt.getUTCMonth() + 1).padStart(2, '0');
+  const dd = String(dt.getUTCDate()).padStart(2, '0');
+  return `${yy}-${mm}-${dd}`;
+}
+
+export function computeGarminWorkoutSyncHash(
+  scheduledDate: string,
+  payload: GarminTrainingWorkoutPayload
+): string {
+  const canonical = JSON.stringify({
+    scheduledDate,
+    workoutName: payload.workoutName,
+    description: payload.description ?? '',
+    sport: payload.sport,
+    segments: payload.segments,
+  });
+  return `g1_${fnv1aHash32(canonical)}`;
+}
+
+export function isEligibleForGarminAutoSync(pw: PlannedWorkout): boolean {
+  return pw.status === 'planned' && (pw.sport === 'run' || pw.sport === 'bike');
+}
+
+export function planGarminWindowSync(params: {
+  plannedWorkouts: PlannedWorkout[];
+  todayStr: string;
+  windowDays?: number;
+  paceProfile?: RunningPaceProfile | null;
+  cyclingFtpWatts?: number | null;
+}): GarminWindowSyncPlan {
+  const {
+    plannedWorkouts,
+    todayStr,
+    windowDays = GARMIN_AUTO_SYNC_WINDOW_DAYS,
+    paceProfile = null,
+    cyclingFtpWatts = null,
+  } = params;
+
+  const endDateStr = getGarminWindowEndDate(todayStr, windowDays);
+  const toPush: GarminWindowPushItem[] = [];
+  const toUnschedule: GarminWindowUnscheduleItem[] = [];
+
+  for (const pw of plannedWorkouts) {
+    const hasSchedule = Boolean(pw.garminScheduleId);
+
+    // Keep past (< todayStr) and completed workouts untouched on Garmin history/calendar.
+    if (hasSchedule && (pw.status === 'skipped' || pw.scheduledDate > endDateStr)) {
+      toUnschedule.push({
+        plannedWorkoutId: pw.id,
+        garminScheduleId: pw.garminScheduleId ?? null,
+        garminWorkoutId: pw.garminWorkoutId ?? null,
+      });
+      continue;
+    }
+
+    if (
+      !isEligibleForGarminAutoSync(pw) ||
+      pw.scheduledDate < todayStr ||
+      pw.scheduledDate > endDateStr
+    ) {
+      continue;
+    }
+
+    const workoutPayload = compilePlannedRunToGarminTrainingJson(
+      pw,
+      paceProfile,
+      cyclingFtpWatts
+    );
+    const syncHash = computeGarminWorkoutSyncHash(pw.scheduledDate, workoutPayload);
+
+    if (!hasSchedule || pw.garminSyncedHash !== syncHash) {
+      toPush.push({
+        plannedWorkoutId: pw.id,
+        scheduledDate: pw.scheduledDate,
+        workoutPayload,
+        syncHash,
+        existingGarminScheduleId: pw.garminScheduleId ?? null,
+        existingGarminWorkoutId: pw.garminWorkoutId ?? null,
+      });
+    }
+  }
+
+  const batchSignature =
+    toPush.length === 0 && toUnschedule.length === 0
+      ? ''
+      : [
+          ...toPush.map((p) => `P:${p.plannedWorkoutId}:${p.syncHash}`),
+          ...toUnschedule.map((u) => `U:${u.plannedWorkoutId}:${u.garminScheduleId ?? ''}`),
+        ]
+          .sort()
+          .join('|');
+
+  return { endDateStr, toPush, toUnschedule, batchSignature };
+}

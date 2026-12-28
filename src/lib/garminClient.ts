@@ -5,6 +5,11 @@ import type {
   RunningPaceProfile,
 } from '../types/running';
 import { GARMIN_BRIDGE_ENABLED } from './featureFlags';
+import {
+  computeGarminWorkoutSyncHash,
+  type GarminWindowPushItem,
+  type GarminWindowUnscheduleItem,
+} from './garminAutoSync';
 import { getSupabaseClient } from './supabase';
 
 export const GARMIN_OAUTH_STATE_PREFIX = 'foundry_garmin:';
@@ -17,6 +22,14 @@ export const DEFAULT_GARMIN_STATUS: GarminStatus = {
   permissions: [],
   connectedAt: null,
 };
+
+export interface GarminWindowSyncResultItem {
+  plannedWorkoutId: string;
+  garminWorkoutId: string | null;
+  garminScheduleId: string | null;
+  garminSyncedHash: string | null;
+  error?: string;
+}
 
 export function isGarminOAuthState(state: string | null): boolean {
   return Boolean(state && state.startsWith(GARMIN_OAUTH_STATE_PREFIX));
@@ -52,7 +65,11 @@ export function normalizeGarminStatus(raw: unknown): GarminStatus {
 
 async function extractEdgeFunctionErrorMessage(error: unknown): Promise<string> {
   if (error && typeof error === 'object') {
-    const context = (error as { context?: { json?: () => Promise<unknown>; text?: () => Promise<string> } }).context;
+    const context = (
+      error as {
+        context?: { json?: () => Promise<unknown>; text?: () => Promise<string> };
+      }
+    ).context;
     if (context && typeof context.json === 'function') {
       try {
         const body = await context.json();
@@ -139,23 +156,64 @@ export async function pushPlannedRunToGarmin(
   synced: boolean;
   garminWorkoutId: string | null;
   garminScheduleId: string | null;
+  garminSyncedHash: string | null;
 }> {
   const workoutPayload = compilePlannedRunToGarminTrainingJson(
     workout,
     paceProfile,
     cyclingFtpWatts
   );
+  const syncHash = computeGarminWorkoutSyncHash(workout.scheduledDate, workoutPayload);
   return invokeGarminBridge<{
     synced: boolean;
     garminWorkoutId: string | null;
     garminScheduleId: string | null;
+    garminSyncedHash: string | null;
   }>({
     action: 'push_workout',
     plannedWorkoutId: workout.id,
     scheduledDate: workout.scheduledDate,
     workoutPayload,
+    syncHash,
     ...(workout.garminScheduleId
       ? { existingGarminScheduleId: workout.garminScheduleId }
       : {}),
+    ...(workout.garminWorkoutId
+      ? { existingGarminWorkoutId: workout.garminWorkoutId }
+      : {}),
+  });
+}
+
+export async function unscheduleGarminWorkout(params: {
+  plannedWorkoutId?: string;
+  garminScheduleId?: string | null;
+  garminWorkoutId?: string | null;
+}): Promise<{ unscheduled: boolean }> {
+  return invokeGarminBridge<{ unscheduled: boolean }>({
+    action: 'unschedule_workout',
+    ...(params.plannedWorkoutId ? { plannedWorkoutId: params.plannedWorkoutId } : {}),
+    ...(params.garminScheduleId ? { garminScheduleId: params.garminScheduleId } : {}),
+    ...(params.garminWorkoutId ? { garminWorkoutId: params.garminWorkoutId } : {}),
+  });
+}
+
+export async function syncGarminWindowBatch(params: {
+  items: GarminWindowPushItem[];
+  unschedules: GarminWindowUnscheduleItem[];
+  timezone?: string;
+}): Promise<{
+  synced: boolean;
+  results: GarminWindowSyncResultItem[];
+  unscheduledIds: string[];
+}> {
+  return invokeGarminBridge<{
+    synced: boolean;
+    results: GarminWindowSyncResultItem[];
+    unscheduledIds: string[];
+  }>({
+    action: 'sync_window',
+    items: params.items,
+    unschedules: params.unschedules,
+    ...(params.timezone ? { timezone: params.timezone } : {}),
   });
 }

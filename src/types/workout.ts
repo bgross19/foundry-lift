@@ -195,6 +195,7 @@ export interface UserSettings {
   keepScreenAwake: boolean;
   trainingModifier: TrainingModifier;
   stravaAutoPost: boolean;
+  garminAutoSync?: boolean;
   stravaRichSummary?: boolean;
   nativeHealthSyncEnabled?: boolean;
   units: Units;
