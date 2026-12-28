@@ -10,6 +10,16 @@ export interface ReleaseNote {
  */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '2.44.0',
+    date: '2026-12-28',
+    title: 'Automatic 4-Day Rolling Garmin Sync',
+    highlights: [
+      'Added hands-free rolling 4-day Garmin Connect calendar auto-sync (today through today + 3 days) with smart content-hash diffing so edits automatically replace outdated watch workouts without duplicates.',
+      'Automatically unschedules skipped, deleted, or pushed-out workouts from your Garmin Connect calendar.',
+      'Added an Auto-push next 4 days toggle and Sync 4 Days Now button inside Settings -> Garmin Connect, plus a nightly pg_cron roll-forward migration (022_garmin_auto_sync.sql).',
+    ],
+  },
+  {
     version: '2.43.2',
     date: '2026-12-28',
     title: 'Cleaner Mobile Workout Cards in Plan',

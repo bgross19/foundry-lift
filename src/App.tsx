@@ -144,7 +144,10 @@ import {
   getGarminAuthorizeUrl,
   isGarminOAuthState,
   pushPlannedRunToGarmin,
+  syncGarminWindowBatch,
+  unscheduleGarminWorkout,
 } from './lib/garminClient';
+import { planGarminWindowSync } from './lib/garminAutoSync';
 import { downloadFile } from './lib/format';
 import {
   applyPendingOnboardingToSettings,
@@ -342,6 +345,13 @@ export function App() {
   const [garminStatus, setGarminStatus] = useState<GarminStatus>(() =>
     loadGarminStatus()
   );
+  const garminAutoSyncGuardRef = useRef<{
+    sig: string;
+    ts: number;
+    inFlight: boolean;
+  }>({ sig: '', ts: 0, inFlight: false });
+  const plannedWorkoutsRef = useRef<PlannedWorkout[]>(plannedWorkouts);
+  plannedWorkoutsRef.current = plannedWorkouts;
   const [wearableStatuses, setWearableStatuses] = useState<AllWearableStatuses>(() =>
     loadWearableStatuses()
   );
@@ -1522,11 +1532,135 @@ export function App() {
         ...workout,
         garminWorkoutId: res.garminWorkoutId,
         garminScheduleId: res.garminScheduleId,
+        garminSyncedHash: res.garminSyncedHash ?? null,
         updatedAt: new Date().toISOString(),
       };
       handleSavePlannedWorkout(updated);
     }
   };
+
+  const runGarminWindowSync = useCallback(
+    async (force = false) => {
+      if (
+        !GARMIN_BRIDGE_ENABLED ||
+        demoModeRef.current ||
+        !userId ||
+        !garminStatus.connected ||
+        (typeof navigator !== 'undefined' && !navigator.onLine)
+      ) {
+        return;
+      }
+      const todayStr = toLocalDateString(new Date());
+      const plan = planGarminWindowSync({
+        plannedWorkouts: plannedWorkoutsRef.current,
+        todayStr,
+        paceProfile: settingsRef.current.runningPaceProfile ?? null,
+        cyclingFtpWatts: settingsRef.current.cyclingFtpWatts ?? null,
+      });
+      if (!plan.batchSignature) return;
+
+      const guard = garminAutoSyncGuardRef.current;
+      if (guard.inFlight) return;
+      if (
+        !force &&
+        guard.sig === plan.batchSignature &&
+        Date.now() - guard.ts < 60_000
+      ) {
+        return;
+      }
+
+      guard.inFlight = true;
+      guard.sig = plan.batchSignature;
+      guard.ts = Date.now();
+      try {
+        const timezone =
+          typeof Intl !== 'undefined'
+            ? Intl.DateTimeFormat().resolvedOptions().timeZone ||
+              'America/Indiana/Indianapolis'
+            : 'America/Indiana/Indianapolis';
+        const res = await syncGarminWindowBatch({
+          items: plan.toPush,
+          unschedules: plan.toUnschedule,
+          timezone,
+        });
+
+        const unschedSet = new Set(res.unscheduledIds ?? []);
+        const resultMap = new Map(
+          (res.results ?? [])
+            .filter((r) => !r.error && r.garminWorkoutId)
+            .map((r) => [r.plannedWorkoutId, r])
+        );
+        if (unschedSet.size === 0 && resultMap.size === 0) return;
+
+        const nowIso = new Date().toISOString();
+        const updatedList: PlannedWorkout[] = [];
+        const nextPlanned = plannedWorkoutsRef.current.map((pw) => {
+          if (unschedSet.has(pw.id)) {
+            const cleared: PlannedWorkout = {
+              ...pw,
+              garminWorkoutId: null,
+              garminScheduleId: null,
+              garminSyncedHash: null,
+              updatedAt: nowIso,
+            };
+            updatedList.push(cleared);
+            return cleared;
+          }
+          const matched = resultMap.get(pw.id);
+          if (matched) {
+            const synced: PlannedWorkout = {
+              ...pw,
+              garminWorkoutId: matched.garminWorkoutId,
+              garminScheduleId: matched.garminScheduleId,
+              garminSyncedHash: matched.garminSyncedHash,
+              updatedAt: nowIso,
+            };
+            updatedList.push(synced);
+            return synced;
+          }
+          return pw;
+        });
+
+        setPlannedWorkouts(nextPlanned);
+        savePlannedWorkouts(nextPlanned);
+        let q = loadSyncQueue();
+        for (const item of updatedList) {
+          q = enqueueSyncOp({ type: 'upsert_planned_workout', payload: item });
+        }
+        setPendingSyncCount(q.length);
+      } catch {
+        // Non-fatal: guard prevents retry loops on transient errors
+      } finally {
+        guard.inFlight = false;
+      }
+    },
+    [userId, garminStatus.connected]
+  );
+
+  useEffect(() => {
+    if (
+      !GARMIN_BRIDGE_ENABLED ||
+      demoMode ||
+      !userId ||
+      !garminStatus.connected ||
+      settings.garminAutoSync === false
+    ) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      void runGarminWindowSync(false);
+    }, 800);
+    return () => window.clearTimeout(timer);
+  }, [
+    demoMode,
+    userId,
+    garminStatus.connected,
+    settings.garminAutoSync,
+    settings.runningPaceProfile,
+    settings.cyclingFtpWatts,
+    plannedWorkouts,
+    runGarminWindowSync,
+  ]);
 
   const handleConnectWearable = async (provider: CloudWearableProvider) => {
     if (demoModeRef.current) {
@@ -2188,11 +2322,18 @@ export function App() {
   };
 
   const handleDeletePlannedWorkout = (plannedId: string) => {
+    const removed = plannedWorkouts.find((p) => p.id === plannedId);
     dismissedStravaMatchIdsRef.current.delete(plannedId);
     cancelWorkoutReminderNotification(plannedId).catch(() => {});
     const next = plannedWorkouts.filter((p) => p.id !== plannedId);
     setPlannedWorkouts(next);
     if (demoModeRef.current) return;
+    if (removed?.garminScheduleId && garminStatus.connected && userId) {
+      void unscheduleGarminWorkout({
+        garminScheduleId: removed.garminScheduleId,
+        garminWorkoutId: removed.garminWorkoutId,
+      }).catch(() => {});
+    }
     savePlannedWorkouts(next);
     const q = enqueueSyncOp({ type: 'delete_planned_workout', payload: { plannedId } });
     setPendingSyncCount(q.length);
@@ -2205,6 +2346,9 @@ export function App() {
   ) => {
     const applyNow = () => {
       const deleteSet = new Set(deleteIds);
+      const removedWithGarmin = plannedWorkouts.filter(
+        (pw) => deleteSet.has(pw.id) && pw.garminScheduleId
+      );
       for (const delId of deleteIds) {
         dismissedStravaMatchIdsRef.current.delete(delId);
       }
@@ -2222,6 +2366,14 @@ export function App() {
       );
       setPlannedWorkouts(next);
       if (demoModeRef.current) return;
+      if (garminStatus.connected && userId) {
+        for (const rem of removedWithGarmin) {
+          void unscheduleGarminWorkout({
+            garminScheduleId: rem.garminScheduleId,
+            garminWorkoutId: rem.garminWorkoutId,
+          }).catch(() => {});
+        }
+      }
       savePlannedWorkouts(next);
       let q = loadSyncQueue();
       for (const delId of deleteIds) {
@@ -2994,6 +3146,7 @@ export function App() {
                 onDisconnectIntervals={handleDisconnectIntervals}
                 onConnectGarmin={handleConnectGarmin}
                 onDisconnectGarmin={handleDisconnectGarmin}
+                onSyncGarminWindow={() => runGarminWindowSync(true)}
                 onSyncTempoHq={handleSyncTempoHq}
                 onDisconnectTempoHq={handleDisconnectTempoHq}
                 onToggleLockScreenNotifications={handleToggleLockScreenNotifications}

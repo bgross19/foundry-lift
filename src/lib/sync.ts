@@ -71,6 +71,7 @@ export function extractExtendedSettings(s: UserSettings): Record<string, unknown
     coachModeEnabled: Boolean(s.coachModeEnabled),
     ptModeEnabled: Boolean(s.ptModeEnabled),
     stravaRichSummary: s.stravaRichSummary !== false,
+    garminAutoSync: s.garminAutoSync !== false,
     nativeHealthSyncEnabled: Boolean(s.nativeHealthSyncEnabled),
     runDistanceUnit: s.runDistanceUnit ?? null,
     runningPaceProfile: s.runningPaceProfile ?? null,
@@ -120,6 +121,7 @@ export function mergeExtendedSettings(
   | 'coachModeEnabled'
   | 'ptModeEnabled'
   | 'stravaRichSummary'
+  | 'garminAutoSync'
   | 'nativeHealthSyncEnabled'
   | 'runDistanceUnit'
   | 'runningPaceProfile'
@@ -197,6 +199,8 @@ export function mergeExtendedSettings(
       hasBool('ptModeEnabled') ?? localSettings.ptModeEnabled ?? false,
     stravaRichSummary:
       hasBool('stravaRichSummary') ?? localSettings.stravaRichSummary ?? true,
+    garminAutoSync:
+      hasBool('garminAutoSync') ?? localSettings.garminAutoSync ?? true,
     nativeHealthSyncEnabled:
       hasBool('nativeHealthSyncEnabled') ?? localSettings.nativeHealthSyncEnabled ?? false,
     runDistanceUnit,
@@ -476,8 +480,8 @@ async function applyOpToCloud(userId: string, op: SyncOp): Promise<void> {
       completed_workout_id: pw.completedWorkoutId ?? null,
       completed_strava_activity_id: pw.completedStravaActivityId ?? null,
       intervals_event_id: pw.intervalsEventId ?? null,
-      ...(pw.garminWorkoutId != null ? { garmin_workout_id: pw.garminWorkoutId } : {}),
-      ...(pw.garminScheduleId != null ? { garmin_schedule_id: pw.garminScheduleId } : {}),
+      garmin_workout_id: pw.garminWorkoutId ?? null,
+      garmin_schedule_id: pw.garminScheduleId ?? null,
       coach_id: pw.coachId ?? null,
       group_id: pw.groupId ?? null,
       coach_comment: pw.coachComment ?? '',
@@ -493,6 +497,7 @@ async function applyOpToCloud(userId: string, op: SyncOp): Promise<void> {
       reminder_time: pw.reminderTime ?? null,
       reminder_timezone: pw.reminderTimezone ?? null,
       reminder_sent_at: pw.reminderSentAt ?? null,
+      garmin_synced_hash: pw.garminSyncedHash ?? null,
       ...(pw.wahooPlanId != null ? { wahoo_plan_id: pw.wahooPlanId } : {}),
       ...(pw.wahooWorkoutId != null ? { wahoo_workout_id: pw.wahooWorkoutId } : {}),
       ...(pw.source ? { source: pw.source } : {}),
@@ -508,6 +513,7 @@ async function applyOpToCloud(userId: string, op: SyncOp): Promise<void> {
         code === 'PGRST204' ||
         msg.includes('workout_snapshot') ||
         msg.includes('reminder_enabled') ||
+        msg.includes('garmin_synced_hash') ||
         msg.includes('wahoo_') ||
         msg.includes('external_source_id') ||
         msg.includes('source')
@@ -981,6 +987,10 @@ export async function pullAndMergeCloud(userId: string): Promise<{
         row.garmin_workout_id != null ? String(row.garmin_workout_id) : null,
       garminScheduleId:
         row.garmin_schedule_id != null ? String(row.garmin_schedule_id) : null,
+      garminSyncedHash:
+        row.garmin_synced_hash != null
+          ? String(row.garmin_synced_hash)
+          : localMatch?.garminSyncedHash ?? null,
       wahooPlanId:
         row.wahoo_plan_id != null ? String(row.wahoo_plan_id) : null,
       wahooWorkoutId:
