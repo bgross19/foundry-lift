@@ -299,6 +299,8 @@ export interface StravaRunSummary {
   averageHeartrate: number | null;
   averageWatts?: number | null;
   workoutType: number | null;
+  source?: 'strava' | 'garmin';
+  garminActivityId?: string;
 }
 
 export interface ExercisePreference {

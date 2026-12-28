@@ -10,6 +10,16 @@ export interface ReleaseNote {
  */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '2.46.0',
+    date: '2026-12-28',
+    title: 'Garmin Watch Completed Lift & Run Result Sync',
+    highlights: [
+      'Added full inbound Garmin .FIT strength activity decoding in garmin-webhook so completed watch-recorded sets, reps, and weights import straight into History, mark planned lifts Completed, and feed progressive overload.',
+      'Synced recent Garmin runs and rides directly into Plan, History, and running leg-fatigue calculations with automatic Strava deduplication so dual-linked athletes never see duplicate sessions.',
+      'Added clean Garmin badges and Connect links across Plan and History, plus clarified 1-tap Garmin .FIT export buttons on completed phone-logged lifts.',
+    ],
+  },
+  {
     version: '2.45.0',
     date: '2026-12-28',
     title: 'Garmin Watch Strength Workouts',

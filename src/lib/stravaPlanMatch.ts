@@ -20,7 +20,7 @@ export function matchStravaRunsToPlannedWorkouts(
   const usedActivityIds = new Set<number>(
     plannedWorkouts
       .map((pw) => pw.completedStravaActivityId)
-      .filter((id): id is number => typeof id === 'number' && id > 0)
+      .filter((id): id is number => typeof id === 'number' && Number.isFinite(id) && id !== 0)
   );
 
   const updates: PlannedWorkout[] = [];
@@ -174,7 +174,7 @@ export function getUnlinkedStravaRunsForWeek(
   const linkedIds = new Set<number>(
     plannedWorkouts
       .map((pw) => pw.completedStravaActivityId)
-      .filter((id): id is number => typeof id === 'number' && id > 0)
+      .filter((id): id is number => typeof id === 'number' && Number.isFinite(id) && id !== 0)
   );
 
   return stravaRuns
@@ -189,4 +189,42 @@ export function getUnlinkedStravaRunsForWeek(
         a.localDate.localeCompare(b.localDate) ||
         a.run.startDate.localeCompare(b.run.startDate)
     );
+}
+
+export function isGarminActivityId(id: number | null | undefined): boolean {
+  return typeof id === 'number' && Number.isFinite(id) && id < 0;
+}
+
+export function isGarminRunSummary(
+  run: Pick<StravaRunSummary, 'id' | 'source'>
+): boolean {
+  return run.source === 'garmin' || isGarminActivityId(run.id);
+}
+
+export function getEnduranceActivityExternalUrl(
+  runOrId: Pick<StravaRunSummary, 'id' | 'source' | 'garminActivityId'> | number
+): { provider: 'Garmin' | 'Strava'; url: string } {
+  if (typeof runOrId === 'number') {
+    if (isGarminActivityId(runOrId)) {
+      return {
+        provider: 'Garmin',
+        url: `https://connect.garmin.com/modern/activity/${Math.abs(runOrId)}`,
+      };
+    }
+    return {
+      provider: 'Strava',
+      url: `https://www.strava.com/activities/${runOrId}`,
+    };
+  }
+  if (isGarminRunSummary(runOrId)) {
+    const gId = runOrId.garminActivityId || String(Math.abs(runOrId.id));
+    return {
+      provider: 'Garmin',
+      url: `https://connect.garmin.com/modern/activity/${gId}`,
+    };
+  }
+  return {
+    provider: 'Strava',
+    url: `https://www.strava.com/activities/${runOrId.id}`,
+  };
 }

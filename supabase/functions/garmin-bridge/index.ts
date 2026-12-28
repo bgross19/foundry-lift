@@ -1185,13 +1185,13 @@ Deno.serve(async (req: Request) => {
       });
     }
 
-    if (action === "get_recent_runs") {
+    if (action === "get_recent_runs" || action === "get_recent_activities") {
       const days = Math.max(1, Math.min(90, Number(payload?.days ?? 30)));
       const cutoffSec = Math.floor(Date.now() / 1000) - days * 86400;
       const { data, error } = await supabase
         .from("garmin_activities")
         .select(
-          "garmin_activity_id, activity_type, name, start_time_sec, duration_sec, distance_meters, average_hr, max_hr, elevation_gain_meters"
+          "garmin_activity_id, activity_type, name, start_time_sec, duration_sec, distance_meters, average_hr, max_hr, elevation_gain_meters, raw_summary"
         )
         .eq("user_id", user.id)
         .gte("start_time_sec", cutoffSec)

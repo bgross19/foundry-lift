@@ -59,9 +59,12 @@ import {
 import { downloadBinaryFile, formatDuration } from '../lib/format';
 import {
   formatStravaActualSummary,
+  getEnduranceActivityExternalUrl,
   getStravaRunsByDate,
   getUnlinkedStravaRunsForWeek,
   getWeeklyStravaMeters,
+  isGarminActivityId,
+  isGarminRunSummary,
 } from '../lib/stravaPlanMatch';
 import type { CoachAthleteLink } from '../types/coach';
 import type {
@@ -1296,6 +1299,8 @@ export function PlanView({
               const isSelectedDay = item.date === selectedDate;
               const isStravaBike = getStravaActivitySport(item.run) === 'bike';
               const actualSummary = formatStravaActualSummary(item.run, unit);
+              const isGarmin = isGarminRunSummary(item.run);
+              const extLink = getEnduranceActivityExternalUrl(item.run);
               return (
                 <div
                   key={`strava-${item.run.id}`}
@@ -1311,8 +1316,14 @@ export function PlanView({
                         <span className="font-semibold text-[var(--text-secondary)]">
                           {formatShortCalendarDate(item.date)}
                         </span>
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#FC4C02]/15 text-[#FC4C02]">
-                          Strava {isStravaBike ? 'Ride' : 'Run'}
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                            isGarmin
+                              ? 'bg-sky-500/15 text-sky-400'
+                              : 'bg-[#FC4C02]/15 text-[#FC4C02]'
+                          }`}
+                        >
+                          {extLink.provider} {isStravaBike ? 'Ride' : 'Run'}
                         </span>
                         <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[var(--emerald-soft)] text-[var(--emerald)]">
                           Completed
@@ -1321,12 +1332,14 @@ export function PlanView({
                       <h3 className="text-sm font-bold mt-1">{item.run.name}</h3>
                     </div>
                     <a
-                      href={`https://www.strava.com/activities/${item.run.id}`}
+                      href={extLink.url}
                       target="_blank"
                       rel="noreferrer"
-                      className="text-[11px] font-semibold text-[#FC4C02] flex items-center gap-1 shrink-0 hover:underline"
+                      className={`text-[11px] font-semibold flex items-center gap-1 shrink-0 hover:underline ${
+                        isGarmin ? 'text-sky-400' : 'text-[#FC4C02]'
+                      }`}
                     >
-                      <span>View on Strava</span>
+                      <span>View on {extLink.provider}</span>
                       <ExternalLink className="h-3 w-3" />
                     </a>
                   </div>
@@ -1784,18 +1797,33 @@ export function PlanView({
                   </div>
                 )}
 
-                {isEndurance && linkedStravaRun && actualSummary && (
-                  <div className="rounded-xl bg-[#FC4C02]/10 border border-[#FC4C02]/25 px-3 py-2 space-y-1 text-[11px]">
+                {isEndurance && linkedStravaRun && actualSummary && (() => {
+                  const isLinkedGarmin = isGarminRunSummary(linkedStravaRun);
+                  const linkedExt = getEnduranceActivityExternalUrl(linkedStravaRun);
+                  return (
+                  <div
+                    className={`rounded-xl px-3 py-2 space-y-1 text-[11px] border ${
+                      isLinkedGarmin
+                        ? 'bg-sky-500/10 border-sky-500/25'
+                        : 'bg-[#FC4C02]/10 border-[#FC4C02]/25'
+                    }`}
+                  >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-bold text-[#FC4C02] truncate">
-                        Strava · {linkedStravaRun.name}
+                      <span
+                        className={`font-bold truncate ${
+                          isLinkedGarmin ? 'text-sky-400' : 'text-[#FC4C02]'
+                        }`}
+                      >
+                        {linkedExt.provider} · {linkedStravaRun.name}
                       </span>
                       <div className="flex items-center gap-2 shrink-0">
                         <a
-                          href={`https://www.strava.com/activities/${linkedStravaRun.id}`}
+                          href={linkedExt.url}
                           target="_blank"
                           rel="noreferrer"
-                          className="font-semibold text-[#FC4C02] flex items-center gap-0.5 hover:underline"
+                          className={`font-semibold flex items-center gap-0.5 hover:underline ${
+                            isLinkedGarmin ? 'text-sky-400' : 'text-[#FC4C02]'
+                          }`}
                         >
                           View
                           <ExternalLink className="h-3 w-3" />
@@ -1811,7 +1839,7 @@ export function PlanView({
                             })
                           }
                           className="text-[var(--text-muted)] hover:text-red-400 flex items-center gap-0.5 font-medium"
-                          title="Unlink Strava run"
+                          title={`Unlink ${linkedExt.provider} activity`}
                         >
                           <Unlink className="h-3 w-3" />
                           Unlink
@@ -1860,7 +1888,11 @@ export function PlanView({
                           );
                           const sign = deltaUnits >= 0.05 ? '+' : deltaUnits <= -0.05 ? '-' : '±';
                           return (
-                            <span className="px-1.5 py-0.5 rounded bg-[var(--bg-card)]/70 border border-[#FC4C02]/25 text-[10px] font-semibold text-[var(--text-primary)]">
+                            <span
+                              className={`px-1.5 py-0.5 rounded bg-[var(--bg-card)]/70 border text-[10px] font-semibold text-[var(--text-primary)] ${
+                                isLinkedGarmin ? 'border-sky-500/25' : 'border-[#FC4C02]/25'
+                              }`}
+                            >
                               {sign}
                               {Math.abs(deltaUnits).toFixed(1)} {unit} vs plan ({pct}%)
                             </span>
@@ -1868,17 +1900,29 @@ export function PlanView({
                         })()}
                     </div>
                   </div>
-                )}
+                  );
+                })()}
 
-                {isEndurance && !linkedStravaRun && pw.completedStravaActivityId != null && (
-                  <div className="rounded-xl bg-[#FC4C02]/10 border border-[#FC4C02]/25 px-3 py-1.5 flex items-center justify-between gap-2 text-[11px]">
+                {isEndurance && !linkedStravaRun && pw.completedStravaActivityId != null && (() => {
+                  const isLinkedGarminId = isGarminActivityId(pw.completedStravaActivityId);
+                  const linkedExt = getEnduranceActivityExternalUrl(pw.completedStravaActivityId);
+                  return (
+                  <div
+                    className={`rounded-xl px-3 py-1.5 flex items-center justify-between gap-2 text-[11px] border ${
+                      isLinkedGarminId
+                        ? 'bg-sky-500/10 border-sky-500/25'
+                        : 'bg-[#FC4C02]/10 border-[#FC4C02]/25'
+                    }`}
+                  >
                     <a
-                      href={`https://www.strava.com/activities/${pw.completedStravaActivityId}`}
+                      href={linkedExt.url}
                       target="_blank"
                       rel="noreferrer"
-                      className="font-semibold text-[#FC4C02] flex items-center gap-1 hover:underline"
+                      className={`font-semibold flex items-center gap-1 hover:underline ${
+                        isLinkedGarminId ? 'text-sky-400' : 'text-[#FC4C02]'
+                      }`}
                     >
-                      Linked to Strava Activity #{pw.completedStravaActivityId}
+                      Linked to {linkedExt.provider} Activity #{Math.abs(pw.completedStravaActivityId)}
                       <ExternalLink className="h-3 w-3" />
                     </a>
                     <button
@@ -1897,7 +1941,8 @@ export function PlanView({
                       Unlink
                     </button>
                   </div>
-                )}
+                  );
+                })()}
 
                 {isEndurance &&
                   pw.completedStravaActivityId == null &&
