@@ -143,11 +143,12 @@ import {
   fetchGarminStatus,
   getGarminAuthorizeUrl,
   isGarminOAuthState,
-  pushPlannedRunToGarmin,
+  pushPlannedWorkoutToGarmin,
   syncGarminWindowBatch,
   unscheduleGarminWorkout,
 } from './lib/garminClient';
 import { planGarminWindowSync } from './lib/garminAutoSync';
+import { generateWorkout } from './engine/generator';
 import { downloadFile } from './lib/format';
 import {
   applyPendingOnboardingToSettings,
@@ -1522,14 +1523,30 @@ export function App() {
   };
 
   const handlePushRunToGarmin = async (workout: PlannedWorkout) => {
-    const res = await pushPlannedRunToGarmin(
-      workout,
-      settings.runningPaceProfile ?? null,
-      settings.cyclingFtpWatts ?? null
-    );
+    const fallbackStrengthSnapshot =
+      workout.sport === 'strength' && !workout.strengthSnapshot && workout.strengthDayKey
+        ? generateWorkout({
+            splitId: settingsRef.current.activeSplit,
+            settings: settingsRef.current,
+            dayKey: workout.strengthDayKey,
+            completedWorkouts: workouts,
+            preferences,
+            customExercises,
+            stravaRuns,
+            customMuscles,
+          })
+        : null;
+    const res = await pushPlannedWorkoutToGarmin(workout, {
+      paceProfile: settingsRef.current.runningPaceProfile ?? null,
+      cyclingFtpWatts: settingsRef.current.cyclingFtpWatts ?? null,
+      units: settingsRef.current.units,
+      exerciseMap,
+      fallbackStrengthSnapshot,
+    });
     if (res.garminWorkoutId != null || res.garminScheduleId != null) {
       const updated: PlannedWorkout = {
         ...workout,
+        ...(fallbackStrengthSnapshot ? { strengthSnapshot: fallbackStrengthSnapshot } : {}),
         garminWorkoutId: res.garminWorkoutId,
         garminScheduleId: res.garminScheduleId,
         garminSyncedHash: res.garminSyncedHash ?? null,
@@ -1537,6 +1554,48 @@ export function App() {
       };
       handleSavePlannedWorkout(updated);
     }
+  };
+
+  const handlePushStrengthPreviewToGarmin = async (previewWorkout: Workout) => {
+    const todayStr = toLocalDateString(new Date());
+    const existing = plannedWorkoutsRef.current.find(
+      (pw) =>
+        pw.status === 'planned' &&
+        pw.sport === 'strength' &&
+        pw.scheduledDate === todayStr &&
+        pw.strengthDayKey === previewWorkout.dayKey
+    );
+    const nowIso = new Date().toISOString();
+    const target: PlannedWorkout = existing
+      ? {
+          ...existing,
+          title: previewWorkout.title,
+          strengthSnapshot: previewWorkout,
+          updatedAt: nowIso,
+        }
+      : {
+          id: `pw-garmin-${previewWorkout.dayKey}-${todayStr}`,
+          scheduledDate: todayStr,
+          sport: 'strength',
+          title: previewWorkout.title,
+          notes: previewWorkout.notes ?? '',
+          status: 'planned',
+          strengthDayKey: previewWorkout.dayKey,
+          strengthSnapshot: previewWorkout,
+          updatedAt: nowIso,
+        };
+    const res = await pushPlannedWorkoutToGarmin(target, {
+      units: settingsRef.current.units,
+      exerciseMap,
+      fallbackStrengthSnapshot: previewWorkout,
+    });
+    handleSavePlannedWorkout({
+      ...target,
+      garminWorkoutId: res.garminWorkoutId,
+      garminScheduleId: res.garminScheduleId,
+      garminSyncedHash: res.garminSyncedHash ?? null,
+      updatedAt: new Date().toISOString(),
+    });
   };
 
   const runGarminWindowSync = useCallback(
@@ -1551,11 +1610,35 @@ export function App() {
         return;
       }
       const todayStr = toLocalDateString(new Date());
+      const fallbackStrengthSnapshots: Record<string, Workout> = {};
+      for (const pw of plannedWorkoutsRef.current) {
+        if (
+          pw.status === 'planned' &&
+          pw.sport === 'strength' &&
+          !pw.strengthSnapshot &&
+          pw.strengthDayKey &&
+          pw.scheduledDate >= todayStr
+        ) {
+          fallbackStrengthSnapshots[pw.id] = generateWorkout({
+            splitId: settingsRef.current.activeSplit,
+            settings: settingsRef.current,
+            dayKey: pw.strengthDayKey,
+            completedWorkouts: workouts,
+            preferences,
+            customExercises,
+            stravaRuns,
+            customMuscles,
+          });
+        }
+      }
       const plan = planGarminWindowSync({
         plannedWorkouts: plannedWorkoutsRef.current,
         todayStr,
         paceProfile: settingsRef.current.runningPaceProfile ?? null,
         cyclingFtpWatts: settingsRef.current.cyclingFtpWatts ?? null,
+        units: settingsRef.current.units,
+        exerciseMap,
+        fallbackStrengthSnapshots,
       });
       if (!plan.batchSignature) return;
 
@@ -1634,7 +1717,7 @@ export function App() {
         guard.inFlight = false;
       }
     },
-    [userId, garminStatus.connected]
+    [userId, garminStatus.connected, exerciseMap, workouts, preferences, customExercises, stravaRuns, customMuscles]
   );
 
   useEffect(() => {
@@ -3004,6 +3087,8 @@ export function App() {
               onUpdateSwipeActions={(patch) => handleUpdateSettings(patch)}
               onSaveCustomExercise={handleSaveCustomExercise}
               onStartWorkout={handleStartWorkout}
+              garminConnected={garminStatus.connected}
+              onPushPreviewToGarmin={handlePushStrengthPreviewToGarmin}
             />
           )}
 

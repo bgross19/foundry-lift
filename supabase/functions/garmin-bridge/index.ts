@@ -166,7 +166,11 @@ function normalizeWorkoutStepToV2(
       ? "DISTANCE"
       : rawDurationType === "TIME"
         ? "TIME"
-        : "OPEN";
+        : rawDurationType === "REPS"
+          ? "REPS"
+          : rawDurationType === "REPETITIONS"
+            ? "REPETITIONS"
+            : "OPEN";
 
   const rawDurationValue = rawStep.durationValue ?? rawStep.endConditionValue;
   const durationValue =
@@ -241,6 +245,19 @@ function normalizeWorkoutStepToV2(
   if (targetValueLow !== undefined && targetValueHigh !== undefined) {
     normalized.targetValueLow = targetValueLow;
     normalized.targetValueHigh = targetValueHigh;
+  }
+  if (typeof rawStep.exerciseCategory === "string" && rawStep.exerciseCategory.trim()) {
+    normalized.exerciseCategory = rawStep.exerciseCategory.trim().toUpperCase();
+  }
+  if (typeof rawStep.exerciseName === "string" && rawStep.exerciseName.trim()) {
+    normalized.exerciseName = rawStep.exerciseName.trim().toUpperCase();
+  }
+  if (rawStep.weightValue != null && Number.isFinite(Number(rawStep.weightValue)) && Number(rawStep.weightValue) > 0) {
+    normalized.weightValue = Number(Number(rawStep.weightValue).toFixed(2));
+  }
+  const rawWeightUnit = String(rawStep.weightDisplayUnit ?? "").toUpperCase();
+  if (rawWeightUnit === "POUND" || rawWeightUnit === "KILOGRAM" || rawWeightUnit === "OTHER") {
+    normalized.weightDisplayUnit = rawWeightUnit;
   }
   return normalized;
 }
@@ -404,6 +421,172 @@ function mapServerLeafToGarminStep(
   }
 
   return step;
+}
+
+function inferServerStrengthCategory(exerciseId: string): string {
+  const id = exerciseId.toLowerCase();
+  if (id.includes("bench") || id.includes("chest_press")) return "BENCH_PRESS";
+  if (id.includes("squat") || id.includes("leg_press") || id.includes("leg_extension") || id.includes("step_up")) return "SQUAT";
+  if (id.includes("deadlift") || id.includes("rdl")) return "DEADLIFT";
+  if (id.includes("ohp") || id.includes("shoulder_press") || id.includes("arnold") || id.includes("landmine_press")) return "SHOULDER_PRESS";
+  if (id.includes("pull_up") || id.includes("chin_up") || id.includes("pulldown")) return "PULL_UP";
+  if (id.includes("row") || id.includes("face_pull")) return "ROW";
+  if (id.includes("leg_curl") || id.includes("nordic")) return "LEG_CURL";
+  if (id.includes("curl")) return "CURL";
+  if (id.includes("tricep") || id.includes("skullcrusher") || id.includes("pushdown") || id.includes("dip")) return "TRICEPS_EXTENSION";
+  if (id.includes("lunge") || id.includes("split_squat")) return "LUNGE";
+  if (id.includes("calf")) return "CALF_RAISE";
+  if (id.includes("fly") || id.includes("pec_deck")) return "FLYE";
+  if (id.includes("lateral_raise") || id.includes("rear_delt")) return "LATERAL_RAISE";
+  if (id.includes("pushup")) return "PUSH_UP";
+  if (id.includes("hip_thrust") || id.includes("glute_bridge") || id.includes("swing")) return "HIP_RAISE";
+  if (id.includes("plank") || id.includes("hollow_body")) return "PLANK";
+  if (id.includes("leg_raise")) return "LEG_RAISE";
+  if (id.includes("carry")) return "CARRY";
+  if (id.includes("ab_wheel") || id.includes("pallof") || id.includes("crunch")) return "CORE";
+  return "TOTAL_BODY";
+}
+
+function buildServerStrengthPayloadFromRow(
+  row: Record<string, unknown>,
+  units: string
+): Record<string, unknown> | null {
+  const snap =
+    row.workout_snapshot && typeof row.workout_snapshot === "object"
+      ? (row.workout_snapshot as Record<string, unknown>)
+      : null;
+  const exercisesRaw = Array.isArray(snap?.exercises) ? snap.exercises : [];
+  if (exercisesRaw.length === 0) return null;
+
+  const isLbs = units !== "kg";
+  const weightUnit = isLbs ? "POUND" : "KILOGRAM";
+  const sortedEx = [...exercisesRaw].sort(
+    (a, b) =>
+      Number((a as Record<string, unknown>)?.orderIndex ?? 0) -
+      Number((b as Record<string, unknown>)?.orderIndex ?? 0)
+  );
+  const steps: Record<string, unknown>[] = [];
+  let order = 1;
+
+  for (const rawEx of sortedEx) {
+    const ex = (rawEx && typeof rawEx === "object" ? rawEx : {}) as Record<string, unknown>;
+    const exId = String(ex.exerciseId ?? "exercise");
+    const category = inferServerStrengthCategory(exId);
+    const label = exId.replace(/^(bb|db|kb|bw|cab|mach)_/, "").replace(/_/g, " ");
+    const isTimed = category === "PLANK";
+    const restSec = Math.max(30, Math.round(Number(ex.restSec ?? 90)));
+    const fallbackReps = Math.max(1, Math.round(Number(ex.targetRepMax ?? ex.targetRepMin ?? 8)));
+    const setsRaw = Array.isArray(ex.sets) ? ex.sets : [];
+    const sortedSets = [...setsRaw].sort(
+      (a, b) =>
+        Number((a as Record<string, unknown>)?.setIndex ?? 0) -
+        Number((b as Record<string, unknown>)?.setIndex ?? 0)
+    );
+    const buildSet = (s: Record<string, unknown>, stepOrder: number, intensity: string) => {
+      const count = Math.max(1, Math.round(Number(s.reps ?? fallbackReps)));
+      const rawW = Number(s.weight ?? 0);
+      const step: Record<string, unknown> = {
+        type: "WorkoutStep",
+        stepOrder,
+        intensity,
+        description: `${label} · ${isTimed ? `${count}s` : `${count} reps`}`.slice(0, 120),
+        durationType: isTimed ? "TIME" : "REPS",
+        durationValue: isTimed ? Math.max(5, count) : count,
+        targetType: "OPEN",
+        exerciseCategory: category,
+      };
+      if (rawW > 0) {
+        step.weightValue = Number((isLbs ? rawW * 0.45359237 : rawW).toFixed(2));
+        step.weightDisplayUnit = weightUnit;
+      }
+      return step;
+    };
+    const buildRest = (stepOrder: number, sec: number) => ({
+      type: "WorkoutStep",
+      stepOrder,
+      intensity: "REST",
+      description: `Rest · ${label}`.slice(0, 120),
+      durationType: "TIME",
+      durationValue: sec,
+      targetType: "OPEN",
+    });
+
+    const warmups = sortedSets.filter((s) => Boolean((s as Record<string, unknown>)?.isWarmup));
+    const working = sortedSets.filter((s) => !Boolean((s as Record<string, unknown>)?.isWarmup));
+
+    for (const ws of warmups) {
+      steps.push(buildSet(ws as Record<string, unknown>, order++, "WARMUP"));
+      steps.push(buildRest(order++, 45));
+    }
+
+    if (working.length >= 2) {
+      const first = working[0] as Record<string, unknown>;
+      const allSame = working.every((rawS) => {
+        const s = rawS as Record<string, unknown>;
+        return (
+          Math.round(Number(s.reps ?? fallbackReps)) ===
+            Math.round(Number(first.reps ?? fallbackReps)) &&
+          Number(s.weight ?? 0) === Number(first.weight ?? 0)
+        );
+      });
+      if (allSame) {
+        steps.push({
+          type: "WorkoutRepeatStep",
+          stepOrder: order++,
+          repeatType: "REPEAT_UNTIL_STEPS_CMPLT",
+          repeatValue: working.length,
+          steps: [buildSet(first, 1, "ACTIVE"), buildRest(2, restSec)],
+        });
+        continue;
+      }
+    }
+
+    for (const s of working) {
+      steps.push(buildSet(s as Record<string, unknown>, order++, "ACTIVE"));
+      steps.push(buildRest(order++, restSec));
+    }
+  }
+
+  if (steps.length === 0) return null;
+  const title = String(row.title ?? snap?.title ?? "Foundry Lift").slice(0, 63);
+  const payload: Record<string, unknown> = {
+    workoutName: title,
+    sport: "STRENGTH_TRAINING",
+    workoutProvider: "Foundry",
+    workoutSourceId: "Foundry",
+    segments: [{ segmentOrder: 1, sport: "STRENGTH_TRAINING", steps }],
+  };
+  const notes = typeof row.notes === "string" ? row.notes.trim() : "";
+  if (notes) payload.description = notes;
+  return payload;
+}
+
+function mutateStrengthPayloadSteps(
+  payload: Record<string, unknown>,
+  opts: { repsToken?: "REPS" | "REPETITIONS"; stripExerciseName?: boolean }
+): Record<string, unknown> {
+  const mapStep = (raw: unknown): Record<string, unknown> => {
+    const s = { ...((raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>) };
+    if (s.type === "WorkoutRepeatStep" && Array.isArray(s.steps)) {
+      s.steps = s.steps.map(mapStep);
+      return s;
+    }
+    if (opts.repsToken && (s.durationType === "REPS" || s.durationType === "REPETITIONS")) {
+      s.durationType = opts.repsToken;
+    }
+    if (opts.stripExerciseName && "exerciseName" in s) {
+      delete s.exerciseName;
+    }
+    return s;
+  };
+  const segments = Array.isArray(payload.segments)
+    ? payload.segments.map((seg) => {
+        const segObj = { ...((seg && typeof seg === "object" ? seg : {}) as Record<string, unknown>) };
+        segObj.steps = Array.isArray(segObj.steps) ? segObj.steps.map(mapStep) : [];
+        return segObj;
+      })
+    : [];
+  return { ...payload, segments };
 }
 
 function buildServerGarminPayloadFromRow(
@@ -610,18 +793,48 @@ async function uploadAndScheduleOnGarmin(
   }
 
   const normalizedPayload = normalizeGarminTrainingV2Payload(rawPayload, "Foundry");
-  const createRes = await fetch(`${trainingApiBase}/workout/v2`, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${freshToken}`,
-      "Content-Type": "application/json",
-      Accept: "application/json",
-    },
-    body: JSON.stringify(normalizedPayload),
-  });
+  const postWorkoutV2 = async (bodyObj: Record<string, unknown>) =>
+    fetch(`${trainingApiBase}/workout/v2`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${freshToken}`,
+        "Content-Type": "application/json",
+        Accept: "application/json",
+      },
+      body: JSON.stringify(bodyObj),
+    });
+
+  let createRes = await postWorkoutV2(normalizedPayload);
+  let lastErrorText = "";
+
+  // Strength dialect resilience: retry REPETITIONS and/or category-only on 400 validation errors
+  if (!createRes.ok && createRes.status === 400 && normalizedPayload.sport === "STRENGTH_TRAINING") {
+    lastErrorText = await createRes.text();
+    console.warn("[garmin-bridge] strength attempt 1 failed (400), retrying fallbacks", lastErrorText);
+    const fallbacks: Array<{ repsToken?: "REPS" | "REPETITIONS"; stripExerciseName?: boolean }> = [
+      { repsToken: "REPETITIONS" },
+      { repsToken: "REPS", stripExerciseName: true },
+      { repsToken: "REPETITIONS", stripExerciseName: true },
+    ];
+    for (const fb of fallbacks) {
+      const candidate = mutateStrengthPayloadSteps(normalizedPayload, fb);
+      const retryRes = await postWorkoutV2(candidate);
+      if (retryRes.ok) {
+        createRes = retryRes;
+        lastErrorText = "";
+        break;
+      }
+      lastErrorText = await retryRes.text();
+      console.warn("[garmin-bridge] strength fallback failed", fb, retryRes.status, lastErrorText);
+      if (retryRes.status !== 400) {
+        createRes = retryRes;
+        break;
+      }
+    }
+  }
 
   if (!createRes.ok) {
-    const text = await createRes.text();
+    const text = lastErrorText || (await createRes.text());
     console.error("[garmin-bridge] workout upload failed", createRes.status, text);
     const hint =
       createRes.status === 403
@@ -803,9 +1016,11 @@ Deno.serve(async (req: Request) => {
         try {
           const { data: settingsRow } = await admin
             .from("user_settings")
-            .select("garmin_auto_sync, preferences_json")
+            .select("units, garmin_auto_sync, preferences_json")
             .eq("user_id", conn.user_id)
             .maybeSingle();
+
+          const userUnits = String(settingsRow?.units ?? "lbs");
 
           const prefsJson =
             settingsRow?.preferences_json && typeof settingsRow.preferences_json === "object"
@@ -848,11 +1063,15 @@ Deno.serve(async (req: Request) => {
             }
             if (
               status === "planned" &&
-              (sport === "run" || sport === "bike") &&
+              (sport === "run" || sport === "bike" || sport === "strength") &&
               schedDate >= todayStr &&
               schedDate <= endDateStr
             ) {
-              const built = buildServerGarminPayloadFromRow(row, prefsJson);
+              const built =
+                sport === "strength"
+                  ? buildServerStrengthPayloadFromRow(row, userUnits)
+                  : buildServerGarminPayloadFromRow(row, prefsJson);
+              if (!built) continue;
               const hash = computeGarminSyncHash(schedDate, built);
               if (!hasSchedule || String(row.garmin_synced_hash ?? "") !== hash) {
                 toPush.push({ row, payload: built, hash });

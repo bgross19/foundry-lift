@@ -31,6 +31,7 @@ import {
   Sparkles,
   Trash2,
   TrendingUp,
+  Watch,
 } from 'lucide-react';
 import { buildExerciseMap } from '../data/exercises';
 import {
@@ -135,6 +136,8 @@ interface Props {
   ) => void;
   onSaveCustomExercise: (exercise: ExerciseDef) => void;
   onStartWorkout: (workout: Workout) => void;
+  garminConnected?: boolean;
+  onPushPreviewToGarmin?: (previewWorkout: Workout) => Promise<void>;
 }
 
 const ALL_MUSCLES = Object.keys(MUSCLE_LABELS) as MuscleGroup[];
@@ -194,6 +197,8 @@ export function TrainView({
   onUpdateSwipeActions,
   onSaveCustomExercise,
   onStartWorkout,
+  garminConnected = false,
+  onPushPreviewToGarmin,
 }: Props) {
   const split = SPLITS[settings.activeSplit];
   const exerciseMap = useMemo(
@@ -240,6 +245,7 @@ export function TrainView({
   const [showScheduleModal, setShowScheduleModal] = useState(false);
   const [loadedScheduledId, setLoadedScheduledId] = useState<string | null>(null);
   const [scheduledToast, setScheduledToast] = useState<string | null>(null);
+  const [garminPushing, setGarminPushing] = useState(false);
 
   const ptConfig = settings.physicalTherapy;
   const ptEnabled = Boolean(ptConfig?.enabled);
@@ -1662,6 +1668,38 @@ export function TrainView({
                     Schedule
                   </button>
                 )}
+                {garminConnected &&
+                  onPushPreviewToGarmin &&
+                  selectedDayKey !== MOBILITY_DAY_KEY &&
+                  selectedDayKey !== PT_DAY_KEY && (
+                    <button
+                      type="button"
+                      disabled={garminPushing}
+                      onClick={async () => {
+                        setGarminPushing(true);
+                        setScheduledToast(null);
+                        try {
+                          await onPushPreviewToGarmin(previewWorkout);
+                          setScheduledToast(
+                            `Sent "${previewWorkout.title}" to your Garmin Watch for today!`
+                          );
+                        } catch (err) {
+                          setScheduledToast(
+                            err instanceof Error
+                              ? err.message
+                              : 'Unable to send workout to Garmin Watch.'
+                          );
+                        } finally {
+                          setGarminPushing(false);
+                        }
+                      }}
+                      className="h-13 px-4 rounded-2xl bg-[var(--bg-surface)] hover:bg-[var(--bg-input)] border border-[var(--border-subtle)] text-sm font-semibold text-[var(--text-primary)] flex items-center gap-1.5 transition disabled:opacity-50"
+                      title="Send this strength workout straight to your Garmin Watch for today"
+                    >
+                      <Watch className="h-4 w-4 text-[var(--blue)]" />
+                      {garminPushing ? 'Syncing...' : 'Garmin'}
+                    </button>
+                  )}
                 <button
                   type="button"
                   onClick={handleRegenerate}
@@ -2205,6 +2243,39 @@ export function TrainView({
             <span className="hidden sm:inline">Schedule</span>
           </button>
         )}
+        {garminConnected &&
+          onPushPreviewToGarmin &&
+          selectedDayKey !== MOBILITY_DAY_KEY &&
+          selectedDayKey !== PT_DAY_KEY && (
+            <button
+              type="button"
+              disabled={garminPushing}
+              onClick={async () => {
+                setGarminPushing(true);
+                setScheduledToast(null);
+                try {
+                  await onPushPreviewToGarmin(previewWorkout);
+                  setScheduledToast(
+                    `Sent "${previewWorkout.title}" to your Garmin Watch for today!`
+                  );
+                } catch (err) {
+                  setScheduledToast(
+                    err instanceof Error
+                      ? err.message
+                      : 'Unable to send workout to Garmin Watch.'
+                  );
+                } finally {
+                  setGarminPushing(false);
+                }
+              }}
+              className="h-13 px-3.5 rounded-2xl bg-[var(--bg-card)] border border-[var(--border-subtle)] text-sm font-semibold text-[var(--text-primary)] flex items-center gap-1.5 active:scale-95 transition disabled:opacity-50"
+              title="Send this strength workout straight to your Garmin Watch for today"
+              aria-label="Send to Garmin Watch"
+            >
+              <Watch className="h-4 w-4 text-[var(--blue)]" />
+              <span className="hidden sm:inline">{garminPushing ? 'Syncing...' : 'Garmin'}</span>
+            </button>
+          )}
         <button
           onClick={handleRegenerate}
           className="h-13 px-3.5 sm:px-4 rounded-2xl bg-[var(--bg-card)] border border-[var(--border-subtle)] text-sm font-semibold text-[var(--text-primary)] flex items-center gap-1.5 active:scale-95 transition"

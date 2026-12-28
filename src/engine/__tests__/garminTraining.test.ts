@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { compilePlannedRunToGarminTrainingJson } from '../garminTraining';
+import {
+  compilePlannedRunToGarminTrainingJson,
+  compileStrengthWorkoutToGarminTrainingJson,
+  resolveGarminStrengthExerciseStrings,
+} from '../garminTraining';
 import { buildPaceProfileFromThreshold, RUN_WORKOUT_TEMPLATES } from '../runningZones';
+import { FOUNDRY_TO_FIT_EXERCISE } from '../stravaFitMapping';
 import type { PlannedWorkout } from '../../types/running';
+import type { Workout } from '../../types/workout';
 
 describe('garminTraining API payload compiler', () => {
   it('builds official Partner Training API v2 RUNNING payload with WorkoutStep, WorkoutRepeatStep, PACE bounds & workoutSourceId', () => {
@@ -110,5 +116,110 @@ describe('garminTraining API payload compiler', () => {
         targetType: 'OPEN',
       },
     ]);
+  });
+
+  it('compiles STRENGTH_TRAINING workouts with exercise enums, repeat grouping, kg weights, POUND unit & timed planks', () => {
+    const lift: Workout = {
+      id: 'w-strength-1',
+      splitId: 'ppl',
+      dayKey: 'push',
+      title: 'Upper Push',
+      gymProfile: 'commercial',
+      startedAt: '2026-12-28T12:00:00Z',
+      completedAt: null,
+      durationSec: 0,
+      totalVolume: 0,
+      notes: 'Pause bottom rep on bench',
+      cooldownCompleted: false,
+      exercises: [
+        {
+          id: 'ex-1',
+          exerciseId: 'bb_bench_press',
+          orderIndex: 0,
+          supersetGroup: null,
+          targetRepMin: 5,
+          targetRepMax: 5,
+          restSec: 150,
+          effortRating: null,
+          updatedAt: '2026-12-28T12:00:00Z',
+          sets: [
+            { id: 's0', setIndex: 0, isWarmup: true, weight: 135, reps: 5, completed: false, isPr: false, completedAt: null, updatedAt: '' },
+            { id: 's1', setIndex: 1, isWarmup: false, weight: 185, reps: 5, completed: false, isPr: false, completedAt: null, updatedAt: '' },
+            { id: 's2', setIndex: 2, isWarmup: false, weight: 185, reps: 5, completed: false, isPr: false, completedAt: null, updatedAt: '' },
+            { id: 's3', setIndex: 3, isWarmup: false, weight: 185, reps: 5, completed: false, isPr: false, completedAt: null, updatedAt: '' },
+          ],
+        },
+        {
+          id: 'ex-2',
+          exerciseId: 'weighted_plank',
+          orderIndex: 1,
+          supersetGroup: null,
+          targetRepMin: 45,
+          targetRepMax: 45,
+          restSec: 60,
+          effortRating: null,
+          updatedAt: '2026-12-28T12:00:00Z',
+          sets: [
+            { id: 'p1', setIndex: 0, isWarmup: false, weight: 25, reps: 45, completed: false, isPr: false, completedAt: null, updatedAt: '' },
+          ],
+        },
+      ],
+      updatedAt: '2026-12-28T12:00:00Z',
+    };
+
+    const payload = compileStrengthWorkoutToGarminTrainingJson(lift, { units: 'lbs' });
+    expect(payload.sport).toBe('STRENGTH_TRAINING');
+    expect(payload.workoutProvider).toBe('Foundry');
+    expect(payload.workoutSourceId).toBe('Foundry');
+    expect(payload.workoutName).toBe('Upper Push');
+
+    const steps = payload.segments[0].steps;
+    // warmup + warmup rest + 3xrepeat + plank + plank rest = 5 top-level steps
+    expect(steps).toHaveLength(5);
+
+    const warmup = steps[0];
+    expect(warmup.type).toBe('WorkoutStep');
+    if (warmup.type === 'WorkoutStep') {
+      expect(warmup.intensity).toBe('WARMUP');
+      expect(warmup.durationType).toBe('REPS');
+      expect(warmup.durationValue).toBe(5);
+      expect(warmup.exerciseCategory).toBe('BENCH_PRESS');
+      expect(warmup.exerciseName).toBe('BARBELL_BENCH_PRESS');
+      expect(warmup.weightDisplayUnit).toBe('POUND');
+      expect(warmup.weightValue).toBeCloseTo(61.23, 1);
+    }
+
+    const repeat = steps[2];
+    expect(repeat.type).toBe('WorkoutRepeatStep');
+    if (repeat.type === 'WorkoutRepeatStep') {
+      expect(repeat.repeatType).toBe('REPEAT_UNTIL_STEPS_CMPLT');
+      expect(repeat.repeatValue).toBe(3);
+      expect(repeat.steps[0].exerciseCategory).toBe('BENCH_PRESS');
+      expect(repeat.steps[0].exerciseName).toBe('BARBELL_BENCH_PRESS');
+      expect(repeat.steps[0].weightValue).toBeCloseTo(83.91, 1);
+      expect(repeat.steps[0].weightDisplayUnit).toBe('POUND');
+      expect(repeat.steps[1].intensity).toBe('REST');
+      expect(repeat.steps[1].durationType).toBe('TIME');
+      expect(repeat.steps[1].durationValue).toBe(150);
+    }
+
+    const plank = steps[3];
+    if (plank.type === 'WorkoutStep') {
+      expect(plank.durationType).toBe('TIME');
+      expect(plank.durationValue).toBe(45);
+      expect(plank.exerciseCategory).toBe('PLANK');
+    }
+  });
+
+  it('resolves valid uppercase Garmin exerciseCategory strings for all 123 mapped Foundry exercises', () => {
+    const ids = Object.keys(FOUNDRY_TO_FIT_EXERCISE);
+    expect(ids.length).toBeGreaterThanOrEqual(120);
+    for (const id of ids) {
+      const resolved = resolveGarminStrengthExerciseStrings(undefined, id);
+      expect(resolved.exerciseCategory).toMatch(/^[A-Z0-9_]+$/);
+      if (resolved.exerciseName) {
+        expect(resolved.exerciseName).toMatch(/^[A-Z0-9_]+$/);
+      }
+    }
   });
 });

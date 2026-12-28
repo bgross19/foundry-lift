@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { compilePlannedRunToGarminTrainingJson } from '../../engine/garminTraining';
 import type { PlannedWorkout } from '../../types/running';
+import type { Workout } from '../../types/workout';
 import {
   computeGarminWorkoutSyncHash,
   getGarminWindowEndDate,
@@ -21,6 +22,47 @@ function makeWorkout(overrides: Partial<PlannedWorkout>): PlannedWorkout {
     ...overrides,
   };
 }
+
+const SAMPLE_STRENGTH_SNAPSHOT: Workout = {
+  id: 'snap-1',
+  splitId: 'ppl',
+  dayKey: 'push',
+  title: 'Upper Push',
+  gymProfile: 'commercial',
+  startedAt: '2026-12-29T10:00:00Z',
+  completedAt: null,
+  durationSec: 0,
+  totalVolume: 0,
+  notes: '',
+  cooldownCompleted: false,
+  exercises: [
+    {
+      id: 'e1',
+      exerciseId: 'bb_bench_press',
+      orderIndex: 0,
+      supersetGroup: null,
+      targetRepMin: 5,
+      targetRepMax: 5,
+      restSec: 120,
+      effortRating: null,
+      updatedAt: '2026-12-28T10:00:00Z',
+      sets: [
+        {
+          id: 's1',
+          setIndex: 0,
+          isWarmup: false,
+          weight: 185,
+          reps: 5,
+          completed: false,
+          isPr: false,
+          completedAt: null,
+          updatedAt: '',
+        },
+      ],
+    },
+  ],
+  updatedAt: '2026-12-28T10:00:00Z',
+};
 
 describe('garminAutoSync planner', () => {
   it('computes rolling 4-day window end date accurately across year boundaries', () => {
@@ -46,7 +88,7 @@ describe('garminAutoSync planner', () => {
     expect(plan.batchSignature).toBe('');
   });
 
-  it('re-pushes workouts when date, title, or duration changes and unschedules skipped or out-of-window items', () => {
+  it('re-pushes edited runs, includes planned strength snapshots, skips empty strength rows, and unschedules skipped/out-of-window items', () => {
     const unchanged = makeWorkout({ id: 'pw-ok', scheduledDate: '2026-12-28' });
     const unchangedHash = computeGarminWorkoutSyncHash(
       unchanged.scheduledDate,
@@ -79,10 +121,19 @@ describe('garminAutoSync planner', () => {
       status: 'completed',
       garminScheduleId: 'sched-past',
     });
-    const strengthIgnored = makeWorkout({
-      id: 'pw-lift',
+    const strengthWithSnapshot = makeWorkout({
+      id: 'pw-lift-snap',
       scheduledDate: '2026-12-29',
       sport: 'strength',
+      title: 'Upper Push',
+      strengthSnapshot: SAMPLE_STRENGTH_SNAPSHOT,
+    });
+    const strengthEmpty = makeWorkout({
+      id: 'pw-lift-empty',
+      scheduledDate: '2026-12-29',
+      sport: 'strength',
+      title: 'Unpopulated Lift',
+      strengthSnapshot: null,
     });
 
     const plan = planGarminWindowSync({
@@ -92,13 +143,18 @@ describe('garminAutoSync planner', () => {
         skipped,
         movedOut,
         pastCompleted,
-        strengthIgnored,
+        strengthWithSnapshot,
+        strengthEmpty,
       ],
       todayStr: '2026-12-28',
     });
 
-    expect(plan.toPush.map((p) => p.plannedWorkoutId)).toEqual(['pw-edited']);
-    expect(plan.toPush[0].existingGarminScheduleId).toBe('sched-old');
+    expect(plan.toPush.map((p) => p.plannedWorkoutId).sort()).toEqual([
+      'pw-edited',
+      'pw-lift-snap',
+    ]);
+    const liftPush = plan.toPush.find((p) => p.plannedWorkoutId === 'pw-lift-snap');
+    expect(liftPush?.workoutPayload.sport).toBe('STRENGTH_TRAINING');
     expect(plan.toUnschedule.map((u) => u.plannedWorkoutId).sort()).toEqual([
       'pw-far',
       'pw-skipped',
