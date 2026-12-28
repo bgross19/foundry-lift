@@ -9,6 +9,7 @@ import {
 } from '../../data/splits';
 import type { ExerciseDef, SplitId, UserSettings } from '../../types/workout';
 import {
+  applyWorkoutExerciseTargetOverride,
   buildRepeatWorkout,
   generateWorkout,
   getSwapCandidates,
@@ -663,6 +664,39 @@ describe('workout generator', () => {
     expect(restedMobility.exercises).toHaveLength(6);
     expect(restedMobility.exercises[0].progressionNote).toBe(
       'Hold 45–60s · slow nasal breathing'
+    );
+  });
+
+  it('overrides target weight & reps on preview workouts and recalculates opener warmups', () => {
+    const w = generateWorkout({
+      splitId: 'ppl',
+      dayKey: 'legs',
+      settings: { ...DEFAULT_SETTINGS, autoWarmups: true },
+      completedWorkouts: [],
+      preferences: {},
+    });
+    const opener = w.exercises[0];
+    expect(opener.sets.some((s) => s.isWarmup)).toBe(true);
+
+    const updated = applyWorkoutExerciseTargetOverride({
+      workout: w,
+      exRowId: opener.id,
+      weight: 240,
+      reps: 10,
+      exerciseMap: EXERCISE_MAP,
+      settings: { ...DEFAULT_SETTINGS, autoWarmups: true },
+    });
+    const updatedOpener = updated.exercises[0];
+    const working = updatedOpener.sets.filter((s) => !s.isWarmup);
+    const warmups = updatedOpener.sets.filter((s) => s.isWarmup);
+
+    expect(working.every((s) => s.weight === 240 && s.reps === 10)).toBe(true);
+    expect(updatedOpener.targetRepMax).toBe(10);
+    expect(warmups.length).toBeGreaterThanOrEqual(2);
+    expect(warmups[0].weight).toBe(120);
+    expect(warmups[1].weight).toBe(180);
+    expect(updatedOpener.sets.map((s) => s.setIndex)).toEqual(
+      updatedOpener.sets.map((_, i) => i)
     );
   });
 });

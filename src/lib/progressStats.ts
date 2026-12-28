@@ -1,6 +1,14 @@
 import { EXERCISE_MAP } from '../data/exercises';
+import { MUSCLE_LABELS } from '../data/splits';
 import type { RunDistanceUnit } from '../types/running';
-import type { ProgressStatId, StravaRunSummary, Units, Workout } from '../types/workout';
+import type {
+  ExerciseDef,
+  MuscleGroup,
+  ProgressStatId,
+  StravaRunSummary,
+  Units,
+  Workout,
+} from '../types/workout';
 
 export interface ProgressStatMeta {
   id: ProgressStatId;
@@ -187,4 +195,69 @@ export function computeProgressMetrics(params: {
     runUnit: params.runUnit,
     weeklySessionGoal: Math.max(1, Math.min(7, Math.round(params.weeklySessionGoal || 3))),
   };
+}
+
+export interface LoggedExerciseMuscleGroup<T> {
+  key: string;
+  label: string;
+  items: T[];
+  totalSessions: number;
+}
+
+const LOGGED_MUSCLE_GROUP_ORDER: MuscleGroup[] = [
+  'chest',
+  'back',
+  'shoulders',
+  'biceps',
+  'triceps',
+  'quads',
+  'hamstrings',
+  'glutes',
+  'calves',
+  'core',
+  'neck',
+];
+
+/**
+ * Groups logged exercises under canonical muscle-group headers (plus Mobility / PT
+ * at the end when present), omitting empty sections and sorting lifts by session count.
+ */
+export function groupLoggedExercisesByMuscle<
+  T extends { ex: ExerciseDef; history: Array<unknown> }
+>(items: T[]): LoggedExerciseMuscleGroup<T>[] {
+  const buckets = new Map<string, T[]>();
+
+  for (const item of items) {
+    let key: string;
+    if (item.ex.movementPattern === 'mobility') {
+      key = 'mobility';
+    } else if (item.ex.movementPattern === 'physical_therapy') {
+      key = 'physical_therapy';
+    } else {
+      key = item.ex.primaryMuscles[0] ?? 'core';
+    }
+    const existing = buckets.get(key);
+    if (existing) existing.push(item);
+    else buckets.set(key, [item]);
+  }
+
+  const orderedKeys: Array<{ key: string; label: string }> = [
+    ...LOGGED_MUSCLE_GROUP_ORDER.map((m) => ({ key: m, label: MUSCLE_LABELS[m] })),
+    { key: 'mobility', label: 'Mobility' },
+    { key: 'physical_therapy', label: 'Physical Therapy' },
+  ];
+
+  const groups: LoggedExerciseMuscleGroup<T>[] = [];
+  for (const { key, label } of orderedKeys) {
+    const groupItems = buckets.get(key);
+    if (!groupItems || groupItems.length === 0) continue;
+    const sorted = [...groupItems].sort(
+      (a, b) =>
+        b.history.length - a.history.length || a.ex.name.localeCompare(b.ex.name)
+    );
+    const totalSessions = sorted.reduce((sum, item) => sum + item.history.length, 0);
+    groups.push({ key, label, items: sorted, totalSessions });
+  }
+
+  return groups;
 }

@@ -137,6 +137,88 @@ export function buildWorkoutExercise(
     updatedAt: now,
     progressionNote: suggestion.progressionNote,
     progressionBadge: suggestion.progressionBadge,
+    targetRangeLabel: suggestion.targetRangeLabel,
+    suggestedWeightMax: suggestion.suggestedWeightMax,
+    goalRepMin: suggestion.goalRepMin,
+    goalRepMax: suggestion.goalRepMax,
+  };
+}
+
+/**
+ * Applies a user-adjusted target weight and/or rep count to all working sets of a
+ * previewed WorkoutExercise, recalculating ramping warmups when warmups exist.
+ */
+export function applyWorkoutExerciseTargetOverride(params: {
+  workout: Workout;
+  exRowId: string;
+  weight?: number;
+  reps?: number;
+  exerciseMap: Record<string, ExerciseDef>;
+  settings: UserSettings;
+}): Workout {
+  const { workout, exRowId, weight, reps, exerciseMap, settings } = params;
+  const idx = workout.exercises.findIndex((e) => e.id === exRowId);
+  if (idx === -1) return workout;
+
+  const exRow = workout.exercises[idx];
+  const def = exerciseMap[exRow.exerciseId];
+  const workingSets = exRow.sets.filter((s) => !s.isWarmup);
+  const existingWarmups = exRow.sets.filter((s) => s.isWarmup);
+  const curWeight = workingSets[0]?.weight ?? 0;
+  const curReps = workingSets[0]?.reps ?? exRow.targetRepMin;
+
+  const nextWeight =
+    weight !== undefined && Number.isFinite(weight)
+      ? Math.max(0, Math.round(weight * 100) / 100)
+      : curWeight;
+  const nextReps =
+    reps !== undefined && Number.isFinite(reps)
+      ? Math.max(1, Math.min(300, Math.round(reps)))
+      : curReps;
+
+  const now = new Date().toISOString();
+  const nextWarmups: WorkoutSet[] =
+    existingWarmups.length > 0 && weight !== undefined && def
+      ? generateWarmupSets(nextWeight, def, settings).map((wu, setIndex) => ({
+          id: existingWarmups[setIndex]?.id ?? createId(),
+          setIndex,
+          isWarmup: true,
+          weight: wu.weight,
+          reps: wu.reps,
+          completed: false,
+          isPr: false,
+          completedAt: null,
+          updatedAt: now,
+        }))
+      : existingWarmups;
+
+  const updatedWorkingSets: WorkoutSet[] = workingSets.map((s) => ({
+    ...s,
+    weight: nextWeight,
+    reps: nextReps,
+    updatedAt: now,
+  }));
+
+  const combinedSets = [...nextWarmups, ...updatedWorkingSets].map((s, setIndex) => ({
+    ...s,
+    setIndex,
+  }));
+
+  const updatedEx: WorkoutExercise = {
+    ...exRow,
+    targetRepMin: Math.min(exRow.targetRepMin, nextReps),
+    targetRepMax: Math.max(exRow.targetRepMax, nextReps),
+    sets: combinedSets,
+    updatedAt: now,
+  };
+
+  const nextExercises = [...workout.exercises];
+  nextExercises[idx] = updatedEx;
+
+  return {
+    ...workout,
+    exercises: nextExercises,
+    updatedAt: now,
   };
 }
 

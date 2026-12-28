@@ -287,6 +287,11 @@ export function LiftDetailModal({
                 {guide.isTimed ? 's' : ' reps'}
               </div>
             </div>
+            {workoutExercise.targetRangeLabel && (
+              <div className="text-[11px] font-medium text-[var(--emerald)] tabular-nums">
+                Goal range: {workoutExercise.targetRangeLabel}
+              </div>
+            )}
             {workoutExercise.progressionNote && (
               <div className="text-[11px] text-[var(--accent)] flex items-center gap-1 pt-0.5">
                 <Sparkles className="h-3 w-3 shrink-0" />
