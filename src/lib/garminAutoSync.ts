@@ -50,11 +50,27 @@ export function getGarminWindowEndDate(
   return `${yy}-${mm}-${dd}`;
 }
 
+function canonicalJsonStringify(value: unknown): string {
+  if (value === null || value === undefined || typeof value !== 'object') {
+    return JSON.stringify(value);
+  }
+  if (Array.isArray(value)) {
+    return `[${value.map((item) => canonicalJsonStringify(item)).join(',')}]`;
+  }
+  const obj = value as Record<string, unknown>;
+  const keys = Object.keys(obj)
+    .filter((k) => obj[k] !== undefined)
+    .sort();
+  return `{${keys
+    .map((k) => `${JSON.stringify(k)}:${canonicalJsonStringify(obj[k])}`)
+    .join(',')}}`;
+}
+
 export function computeGarminWorkoutSyncHash(
   scheduledDate: string,
   payload: GarminTrainingWorkoutPayload
 ): string {
-  const canonical = JSON.stringify({
+  const canonical = canonicalJsonStringify({
     scheduledDate,
     workoutName: payload.workoutName,
     description: payload.description ?? '',
@@ -62,6 +78,67 @@ export function computeGarminWorkoutSyncHash(
     segments: payload.segments,
   });
   return `g1_${fnv1aHash32(canonical)}`;
+}
+
+/**
+ * Collapses duplicate `planned` strength/mobility/PT rows that share the exact same
+ * `(scheduledDate, sport, strengthDayKey)`, keeping the newest row.
+ * Distinct `strengthDayKey`s on the same day (e.g. Push + Legs), all endurance workouts,
+ * and all completed/skipped rows are never collapsed.
+ */
+export function deduplicatePlannedStrengthWorkouts(
+  plannedWorkouts: PlannedWorkout[]
+): { kept: PlannedWorkout[]; droppedDuplicates: PlannedWorkout[] } {
+  const winnerByKey = new Map<string, PlannedWorkout>();
+  const droppedDuplicates: PlannedWorkout[] = [];
+
+  const getRankTs = (pw: PlannedWorkout): { primary: number; secondary: number } => {
+    const snapTs = pw.strengthSnapshot?.updatedAt
+      ? Date.parse(pw.strengthSnapshot.updatedAt)
+      : NaN;
+    const updTs = Date.parse(pw.updatedAt) || 0;
+    return {
+      primary: Number.isFinite(snapTs) && snapTs > 0 ? snapTs : updTs,
+      secondary: updTs,
+    };
+  };
+
+  for (const pw of plannedWorkouts) {
+    const dayKey = pw.strengthDayKey?.trim().toLowerCase() ?? '';
+    const isStrengthFamily =
+      pw.sport === 'strength' ||
+      pw.sport === 'mobility' ||
+      pw.sport === 'physical_therapy';
+    if (pw.status !== 'planned' || !isStrengthFamily || !dayKey) {
+      continue;
+    }
+    const key = `${pw.scheduledDate}::${pw.sport}::${dayKey}`;
+    const existing = winnerByKey.get(key);
+    if (!existing) {
+      winnerByKey.set(key, pw);
+      continue;
+    }
+    const curRank = getRankTs(pw);
+    const winRank = getRankTs(existing);
+    const curIsNewer =
+      curRank.primary > winRank.primary ||
+      (curRank.primary === winRank.primary && curRank.secondary > winRank.secondary);
+    if (curIsNewer) {
+      droppedDuplicates.push(existing);
+      winnerByKey.set(key, pw);
+    } else {
+      droppedDuplicates.push(pw);
+    }
+  }
+
+  if (droppedDuplicates.length === 0) {
+    return { kept: plannedWorkouts, droppedDuplicates };
+  }
+  const droppedIds = new Set(droppedDuplicates.map((d) => d.id));
+  return {
+    kept: plannedWorkouts.filter((pw) => !droppedIds.has(pw.id)),
+    droppedDuplicates,
+  };
 }
 
 export function isRestPlaceholderEnduranceWorkout(pw: PlannedWorkout): boolean {
@@ -113,8 +190,19 @@ export function planGarminWindowSync(params: {
   const endDateStr = getGarminWindowEndDate(todayStr, windowDays);
   const toPush: GarminWindowPushItem[] = [];
   const toUnschedule: GarminWindowUnscheduleItem[] = [];
+  const { kept, droppedDuplicates } = deduplicatePlannedStrengthWorkouts(plannedWorkouts);
 
-  for (const pw of plannedWorkouts) {
+  for (const dup of droppedDuplicates) {
+    if (dup.garminWorkoutId || dup.garminScheduleId) {
+      toUnschedule.push({
+        plannedWorkoutId: dup.id,
+        garminScheduleId: dup.garminScheduleId ?? null,
+        garminWorkoutId: dup.garminWorkoutId ?? null,
+      });
+    }
+  }
+
+  for (const pw of kept) {
     const isSyncedOnGarmin = Boolean(pw.garminWorkoutId || pw.garminScheduleId);
 
     // Keep past (< todayStr) and completed workouts untouched on Garmin history/calendar.

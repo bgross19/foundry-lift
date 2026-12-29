@@ -10,6 +10,16 @@ export interface ReleaseNote {
  */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '2.48.1',
+    date: '2026-12-29',
+    title: 'Garmin Duplicate Workout & Auto-Sync Fix',
+    highlights: [
+      'Stopped the nightly 4:00 AM Garmin rolling sync from re-uploading already-synced workouts due to JSON key-order hash mismatches, and made sync hashing canonical across client and server.',
+      'Added /workout/{id} and /workout/schedule/{id} delete fallbacks plus automatic rollback on schedule failures so Garmin workout cleanup never leaves duplicate or orphaned entries.',
+      'Prevented duplicate planned strength/mobility/PT workouts on the same day with matching day keys when scheduling, moving, or syncing across devices.',
+    ],
+  },
+  {
     version: '2.48.0',
     date: '2026-12-28',
     title: 'Pre-Launch Security, Sync Hardening & Faster Startup',

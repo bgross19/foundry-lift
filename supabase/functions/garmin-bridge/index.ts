@@ -157,8 +157,24 @@ function fnv1aHash32(input: string): string {
   return (hash >>> 0).toString(16).padStart(8, "0");
 }
 
+function canonicalJsonStringify(value: unknown): string {
+  if (value === null || value === undefined || typeof value !== "object") {
+    return JSON.stringify(value);
+  }
+  if (Array.isArray(value)) {
+    return `[${value.map((item) => canonicalJsonStringify(item)).join(",")}]`;
+  }
+  const obj = value as Record<string, unknown>;
+  const keys = Object.keys(obj)
+    .filter((k) => obj[k] !== undefined)
+    .sort();
+  return `{${keys
+    .map((k) => `${JSON.stringify(k)}:${canonicalJsonStringify(obj[k])}`)
+    .join(",")}}`;
+}
+
 function computeGarminSyncHash(scheduledDate: string, payload: Record<string, unknown>): string {
-  const canonical = JSON.stringify({
+  const canonical = canonicalJsonStringify({
     scheduledDate,
     workoutName: String(payload.workoutName ?? ""),
     description: typeof payload.description === "string" ? payload.description : "",
@@ -862,28 +878,58 @@ async function unscheduleOnGarmin(
 ): Promise<void> {
   if (scheduleId) {
     try {
-      await fetch(
-        `${trainingApiBase}/schedule/${encodeURIComponent(String(scheduleId))}`,
+      const encodedId = encodeURIComponent(String(scheduleId));
+      let schedRes = await fetch(
+        `${trainingApiBase}/schedule/${encodedId}`,
         {
           method: "DELETE",
           headers: { Authorization: `Bearer ${freshToken}` },
         }
       );
-    } catch {
-      // Best-effort cleanup
+      if (
+        !schedRes.ok &&
+        schedRes.status !== 204 &&
+        (schedRes.status === 404 || schedRes.status === 405)
+      ) {
+        schedRes = await fetch(
+          `${trainingApiBase}/workout/schedule/${encodedId}`,
+          {
+            method: "DELETE",
+            headers: { Authorization: `Bearer ${freshToken}` },
+          }
+        );
+      }
+      if (!schedRes.ok && schedRes.status !== 204 && schedRes.status !== 404) {
+        console.warn("[garmin-bridge] schedule delete non-2xx", schedRes.status, scheduleId);
+      }
+    } catch (err) {
+      console.warn("[garmin-bridge] schedule delete failed", scheduleId, err);
     }
   }
   if (workoutId) {
     try {
-      await fetch(
-        `${trainingApiBase}/workout/v2/${encodeURIComponent(String(workoutId))}`,
+      const encodedWid = encodeURIComponent(String(workoutId));
+      let wkRes = await fetch(
+        `${trainingApiBase}/workout/v2/${encodedWid}`,
         {
           method: "DELETE",
           headers: { Authorization: `Bearer ${freshToken}` },
         }
       );
-    } catch {
-      // Best-effort library cleanup
+      if (!wkRes.ok && wkRes.status !== 204) {
+        wkRes = await fetch(
+          `${trainingApiBase}/workout/${encodedWid}`,
+          {
+            method: "DELETE",
+            headers: { Authorization: `Bearer ${freshToken}` },
+          }
+        );
+      }
+      if (!wkRes.ok && wkRes.status !== 204 && wkRes.status !== 404) {
+        console.warn("[garmin-bridge] workout delete non-2xx", wkRes.status, workoutId);
+      }
+    } catch (err) {
+      console.warn("[garmin-bridge] workout delete failed", workoutId, err);
     }
   }
 }
@@ -1011,6 +1057,9 @@ async function uploadAndScheduleOnGarmin(
     const text = await scheduleRes.text();
     console.error("[garmin-bridge] schedule failed", scheduleRes.status, text);
     const is429 = scheduleRes.status === 429;
+    if (!is429) {
+      await unscheduleOnGarmin(freshToken, trainingApiBase, null, garminWorkoutId);
+    }
     const hint = is429
       ? " Garmin rate limit reached (200 requests/hour). Auto-sync will pause briefly until Garmin's hourly window resets."
       : scheduleRes.status === 403
@@ -1166,6 +1215,7 @@ Deno.serve(async (req: Request) => {
             hash: string;
           }> = [];
           const toUnschedule: Array<Record<string, unknown>> = [];
+          const strengthWinnerByKey = new Map<string, Record<string, unknown>>();
 
           for (const rawRow of pwRows ?? []) {
             const row = rawRow as Record<string, unknown>;
@@ -1186,16 +1236,40 @@ Deno.serve(async (req: Request) => {
               schedDate >= todayStr &&
               schedDate <= endDateStr
             ) {
-              const built =
-                sport === "strength"
-                  ? buildServerStrengthPayloadFromRow(row, userUnits)
-                  : buildServerGarminPayloadFromRow(row, prefsJson);
-              if (!built) continue;
-              const hash = computeGarminSyncHash(schedDate, built);
-              if (!isSynced || String(row.garmin_synced_hash ?? "") !== hash) {
-                toPush.push({ row, payload: built, hash });
+              if (sport === "strength") {
+                const key = `${schedDate}::${sport}::${String(row.strength_day_key || row.title || "").trim().toLowerCase()}`;
+                const existingWinner = strengthWinnerByKey.get(key);
+                if (existingWinner) {
+                  const rowTs = Date.parse(String(row.updated_at ?? "")) || 0;
+                  const winTs = Date.parse(String(existingWinner.updated_at ?? "")) || 0;
+                  if (rowTs > winTs) {
+                    if (existingWinner.garmin_workout_id || existingWinner.garmin_schedule_id) {
+                      toUnschedule.push(existingWinner);
+                    }
+                    strengthWinnerByKey.set(key, row);
+                  } else if (isSynced) {
+                    toUnschedule.push(row);
+                  }
+                } else {
+                  strengthWinnerByKey.set(key, row);
+                }
+                continue;
               }
+              if (isSynced) continue;
+              const built = buildServerGarminPayloadFromRow(row, prefsJson);
+              const hash = computeGarminSyncHash(schedDate, built);
+              toPush.push({ row, payload: built, hash });
             }
+          }
+
+          for (const row of strengthWinnerByKey.values()) {
+            const isSynced = Boolean(row.garmin_workout_id || row.garmin_schedule_id);
+            if (isSynced) continue;
+            const schedDate = String(row.scheduled_date ?? "").slice(0, 10);
+            const built = buildServerStrengthPayloadFromRow(row, userUnits);
+            if (!built) continue;
+            const hash = computeGarminSyncHash(schedDate, built);
+            toPush.push({ row, payload: built, hash });
           }
 
           if (toPush.length === 0 && toUnschedule.length === 0) continue;

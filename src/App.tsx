@@ -2518,16 +2518,52 @@ export function App() {
       } else if (item.completedStravaActivityId != null) {
         dismissedStravaMatchIdsRef.current.delete(item.id);
       }
+      const isStrengthFamily =
+        item.sport === 'strength' ||
+        item.sport === 'mobility' ||
+        item.sport === 'physical_therapy';
+      const itemDayKey = item.strengthDayKey?.trim().toLowerCase() ?? '';
+      const collidingDuplicates =
+        item.status === 'planned' && isStrengthFamily && itemDayKey
+          ? plannedWorkouts.filter(
+              (p) =>
+                p.id !== item.id &&
+                p.status === 'planned' &&
+                p.scheduledDate === item.scheduledDate &&
+                p.sport === item.sport &&
+                (p.strengthDayKey?.trim().toLowerCase() ?? '') === itemDayKey
+            )
+          : [];
+      const collidingIds = new Set(collidingDuplicates.map((p) => p.id));
       const exists = Boolean(existing);
+      const baseList = collidingIds.size > 0
+        ? plannedWorkouts.filter((p) => !collidingIds.has(p.id))
+        : plannedWorkouts;
       const next = (
         exists
-          ? plannedWorkouts.map((p) => (p.id === item.id ? item : p))
-          : [...plannedWorkouts, item]
+          ? baseList.map((p) => (p.id === item.id ? item : p))
+          : [...baseList, item]
       ).sort((a, b) => a.scheduledDate.localeCompare(b.scheduledDate));
       setPlannedWorkouts(next);
       if (demoModeRef.current) return;
+      if (garminStatus.connected && userId) {
+        for (const dup of collidingDuplicates) {
+          if (dup.garminScheduleId || dup.garminWorkoutId) {
+            void unscheduleGarminWorkout({
+              garminScheduleId: dup.garminScheduleId,
+              garminWorkoutId: dup.garminWorkoutId,
+            }).catch(() => {});
+          }
+        }
+      }
       savePlannedWorkouts(next);
-      const q = enqueueSyncOp({ type: 'upsert_planned_workout', payload: item });
+      let q = loadSyncQueue();
+      for (const dupId of collidingIds) {
+        dismissedStravaMatchIdsRef.current.delete(dupId);
+        cancelWorkoutReminderNotification(dupId).catch(() => {});
+        q = enqueueSyncOp({ type: 'delete_planned_workout', payload: { plannedId: dupId } });
+      }
+      q = enqueueSyncOp({ type: 'upsert_planned_workout', payload: item });
       setPendingSyncCount(q.length);
       if (userId) runSync(userId, false);
     };
@@ -3226,7 +3262,36 @@ export function App() {
                 setTab('settings');
               }}
               onSavePlannedWorkout={handleSavePlannedWorkout}
-              onBatchSavePlannedWorkouts={(items) => handleBatchUpdatePlannedWorkouts(items, [])}
+              onBatchSavePlannedWorkouts={(items) => {
+                const incomingIds = new Set(items.map((it) => it.id));
+                const incomingKeys = new Set(
+                  items
+                    .filter(
+                      (it) =>
+                        it.status === 'planned' &&
+                        (it.sport === 'strength' ||
+                          it.sport === 'mobility' ||
+                          it.sport === 'physical_therapy') &&
+                        Boolean(it.strengthDayKey?.trim())
+                    )
+                    .map(
+                      (it) =>
+                        `${it.scheduledDate}::${it.sport}::${it.strengthDayKey!.trim().toLowerCase()}`
+                    )
+                );
+                const collidingIds = plannedWorkouts
+                  .filter(
+                    (pw) =>
+                      !incomingIds.has(pw.id) &&
+                      pw.status === 'planned' &&
+                      Boolean(pw.strengthDayKey?.trim()) &&
+                      incomingKeys.has(
+                        `${pw.scheduledDate}::${pw.sport}::${pw.strengthDayKey!.trim().toLowerCase()}`
+                      )
+                  )
+                  .map((pw) => pw.id);
+                handleBatchUpdatePlannedWorkouts(items, collidingIds);
+              }}
               onDeletePlannedWorkout={handleDeletePlannedWorkout}
               onChangeCustomMuscles={(m) => {
                 setCustomMuscles(m);
