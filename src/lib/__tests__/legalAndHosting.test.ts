@@ -136,6 +136,8 @@ describe('legal notices & Cloudflare hosting config', () => {
       'utf8'
     );
     expect(headers).toContain('X-Content-Type-Options: nosniff');
+    expect(headers).toContain('Strict-Transport-Security: max-age=31536000');
+    expect(headers).toContain("Content-Security-Policy: default-src 'self'");
     expect(headers).toContain('/sw.js');
 
     expect(
@@ -194,6 +196,38 @@ describe('legal notices & Cloudflare hosting config', () => {
     const pwaRes = await handleRequest(new Request('https://app.foundrylift.com/'), mockAssets);
     expect(pwaRes.status).toBe(200);
     expect(await pwaRes.text()).toBe('served:/');
+    expect(pwaRes.headers.get('strict-transport-security')).toContain('max-age=31536000');
+    expect(pwaRes.headers.get('content-security-policy')).toContain("default-src 'self'");
+    expect(pwaRes.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(pwaRes.headers.get('x-frame-options')).toBe('DENY');
+
+    const wwwRes = await handleRequest(
+      new Request('https://www.foundrylift.com/pricing?utm=test'),
+      mockAssets
+    );
+    expect(wwwRes.status).toBe(301);
+    expect(wwwRes.headers.get('location')).toBe('https://foundrylift.com/pricing?utm=test');
+    expect(wwwRes.headers.get('strict-transport-security')).toContain('max-age=31536000');
+
+    const appLandingRes = await handleRequest(
+      new Request('https://app.foundrylift.com/landing'),
+      mockAssets
+    );
+    expect(appLandingRes.status).toBe(301);
+    expect(appLandingRes.headers.get('location')).toBe('https://foundrylift.com/');
+
+    for (const param of ['gift=abc123', 'pt_plan=rx_9', 'ref=brian', 'referral=code1', 'tempohq_connect=1', 'coach_invite=tok', 'billing=success']) {
+      const fwdRes = await handleRequest(
+        new Request(`https://foundrylift.com/?${param}`),
+        mockAssets
+      );
+      expect(fwdRes.status).toBe(302);
+      expect(fwdRes.headers.get('location')).toBe(`https://app.foundrylift.com/?${param}`);
+      expect(fwdRes.headers.get('content-security-policy')).toContain("default-src 'self'");
+    }
+
+    expect(apexRes.headers.get('strict-transport-security')).toContain('max-age=31536000');
+    expect(apexRes.headers.get('content-security-policy')).toContain("frame-ancestors 'none'");
   });
 
   it('serves R2 exercise motion clips with strict filename validation and HTTP 206 byte ranges', async () => {

@@ -1,4 +1,5 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { isExternalOAuthState } from './nativePlatform';
 import {
   isSupabaseConfigured,
   SUPABASE_PUBLISHABLE_KEY,
@@ -14,9 +15,7 @@ export function getSupabaseClient(): SupabaseClient | null {
       typeof window !== 'undefined'
         ? new URLSearchParams(window.location.search).get('state')
         : null;
-    const isExternalIntegrationCallback =
-      stateParam === 'foundry_strava' ||
-      Boolean(stateParam?.startsWith('foundry_garmin:'));
+    const isExternalIntegrationCallback = isExternalOAuthState(stateParam);
 
     client = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
       auth: {

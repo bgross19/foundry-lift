@@ -8,6 +8,7 @@
     "build": "tsc -b && vite build",
     "build:pages": "VITE_BASE_PATH=/ tsc -b && VITE_BASE_PATH=/ vite build",
     "build:mobile": "CAPACITOR_BUILD=true tsc -b && CAPACITOR_BUILD=true vite build",
+    "deploy:cf": "npm run build:pages && wrangler deploy",
     "cap:sync": "npm run build:mobile && NODE_OPTIONS=--experimental-strip-types npx cap sync",
     "preview": "vite preview",
     "test": "vitest run",

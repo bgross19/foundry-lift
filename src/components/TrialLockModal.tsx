@@ -2,9 +2,11 @@ import { useEffect, useState } from 'react';
 import { CheckCircle2, Cloud, Download, Lock, Sparkles, X } from 'lucide-react';
 import { COPYRIGHT_NOTICE } from '../data/legal';
 import { signInWithGoogle } from '../lib/googleAuth';
+import { getCanonicalAppOrigin, isNativePlatform } from '../lib/nativePlatform';
 import { getSupabaseClient } from '../lib/supabase';
 import { useBackHandler } from '../lib/useBackHandler';
 import { GoogleSignInButton } from './GoogleSignInButton';
+import { LegalDocModal, type LegalDocKind } from './LegalDocModal';
 
 interface Props {
   locked: boolean;
@@ -31,6 +33,7 @@ export function TrialLockModal({
   const [googleBusy, setGoogleBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [noticeMsg, setNoticeMsg] = useState<string | null>(null);
+  const [legalDoc, setLegalDoc] = useState<LegalDocKind | null>(null);
 
   useEffect(() => {
     if (locked || !onClose) return;
@@ -54,7 +57,7 @@ export function TrialLockModal({
     try {
       if (authMode === 'reset') {
         const { error } = await sb.auth.resetPasswordForEmail(email.trim(), {
-          redirectTo: `${window.location.origin}${window.location.pathname}`,
+          redirectTo: `${getCanonicalAppOrigin()}/`,
         });
         if (error) throw error;
         setNoticeMsg('Password reset email sent! Check your inbox.');
@@ -271,19 +274,34 @@ export function TrialLockModal({
             Export JSON Backup
           </button>
           <div className="flex items-center gap-2 text-[11px] text-[var(--text-muted)]">
-            <a href="./privacy.html" target="_blank" rel="noreferrer" className="hover:underline">
-              Privacy
-            </a>
-            <span>·</span>
-            <a href="./terms.html" target="_blank" rel="noreferrer" className="hover:underline">
-              Terms
-            </a>
+            {isNativePlatform() ? (
+              <>
+                <button type="button" onClick={() => setLegalDoc('privacy')} className="hover:underline">
+                  Privacy
+                </button>
+                <span>·</span>
+                <button type="button" onClick={() => setLegalDoc('terms')} className="hover:underline">
+                  Terms
+                </button>
+              </>
+            ) : (
+              <>
+                <a href="./privacy.html" target="_blank" rel="noreferrer" className="hover:underline">
+                  Privacy
+                </a>
+                <span>·</span>
+                <a href="./terms.html" target="_blank" rel="noreferrer" className="hover:underline">
+                  Terms
+                </a>
+              </>
+            )}
           </div>
         </div>
         <p className="text-[10px] text-center text-[var(--text-muted)]">
           {COPYRIGHT_NOTICE}
         </p>
       </div>
+      {legalDoc && <LegalDocModal doc={legalDoc} onClose={() => setLegalDoc(null)} />}
     </div>
   );
 }

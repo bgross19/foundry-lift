@@ -26,7 +26,12 @@ import {
   getEffortRatingMeta,
   getSessionRpeMeta,
 } from '../lib/effortRating';
-import { downloadFile, formatDateShort, formatDuration } from '../lib/format';
+import {
+  downloadFile,
+  formatDateShort,
+  formatDuration,
+  toLocalDateString,
+} from '../lib/format';
 import {
   fetchClinicianPrescriptions,
   fetchPtPatientTrackingData,
@@ -115,7 +120,7 @@ export function PtView({
         new Set(rxList.map((r) => r.patientUserId).filter((id): id is string => Boolean(id)))
       );
       if (patientIds.length > 0) {
-        const todayStr = new Date().toISOString().slice(0, 10);
+        const todayStr = toLocalDateString();
         const fromDate = addDaysToDateString(todayStr, -90);
         const toDate = addDaysToDateString(todayStr, 90);
         const tracking = await fetchPtPatientTrackingData(patientIds, fromDate, toDate);

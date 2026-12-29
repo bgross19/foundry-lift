@@ -59,6 +59,39 @@ export function computeWorkoutVolume(workout: Workout): number {
   return Math.round(vol);
 }
 
+/**
+ * Returns local calendar date formatted as YYYY-MM-DD (avoids UTC evening date shifts).
+ */
+export function toLocalDateString(date: Date = new Date()): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+/**
+ * Neutralizes spreadsheet formula injection (CWE-1236) in exported CSV text cells.
+ * Numeric strings like "-5" or "+3.5" remain unprefixed.
+ */
+export function sanitizeCsvCell(value: string): string {
+  if (!value) return value;
+  const trimmed = value.trimStart();
+  const startsWithDanger =
+    value.startsWith('\t') ||
+    value.startsWith('\r') ||
+    trimmed.startsWith('=') ||
+    trimmed.startsWith('+') ||
+    trimmed.startsWith('-') ||
+    trimmed.startsWith('@');
+  if (!startsWithDanger) return value;
+  if (/^[+-]?\d+(\.\d+)?$/.test(trimmed)) return value;
+  return `'${value}`;
+}
+
+function escapeCsvText(value: string): string {
+  return `"${sanitizeCsvCell(value).replace(/"/g, '""')}"`;
+}
+
 export function workoutsToCsv(
   workouts: Workout[],
   customExercises: ExerciseDef[] = []
@@ -84,22 +117,26 @@ export function workoutsToCsv(
   const rows: string[] = [headers.join(',')];
 
   for (const w of workouts) {
-    const date = (w.completedAt ?? w.startedAt).slice(0, 10);
+    const rawIso = w.completedAt ?? w.startedAt;
+    const parsedDt = new Date(rawIso);
+    const date = Number.isFinite(parsedDt.getTime())
+      ? toLocalDateString(parsedDt)
+      : rawIso.slice(0, 10);
     const durMin = Math.round(w.durationSec / 60);
     for (const ex of w.exercises) {
       const def = exerciseMap[ex.exerciseId];
-      const name = (def?.name ?? ex.exerciseId).replace(/"/g, '""');
+      const name = def?.name ?? ex.exerciseId;
       const cat = def?.category ?? '';
       for (const s of ex.sets) {
         rows.push(
           [
             date,
-            `"${w.title.replace(/"/g, '""')}"`,
-            w.splitId,
-            w.gymProfile,
+            escapeCsvText(w.title),
+            escapeCsvText(w.splitId),
+            escapeCsvText(w.gymProfile),
             durMin,
-            `"${name}"`,
-            cat,
+            escapeCsvText(name),
+            escapeCsvText(cat),
             s.setIndex + 1,
             s.isWarmup ? 'true' : 'false',
             s.weight,

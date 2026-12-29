@@ -10,6 +10,7 @@ node_modules
 dist
 dist-ssr
 .motion-cache
+/public/manifest.webmanifest
 ios/App/App/public
 ios/App/build
 android/app/src/main/assets/public

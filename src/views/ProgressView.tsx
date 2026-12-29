@@ -35,6 +35,7 @@ import {
   formatDateShort,
   formatRelativeTime,
   formatVolume,
+  toLocalDateString,
 } from '../lib/format';
 import {
   computeProgressMetrics,
@@ -390,7 +391,7 @@ export function ProgressView({
       weightUnits: units,
     });
     downloadFile(
-      `foundry-12wk-report-${new Date().toISOString().slice(0, 10)}.csv`,
+      `foundry-12wk-report-${toLocalDateString()}.csv`,
       csv,
       'text/csv'
     );

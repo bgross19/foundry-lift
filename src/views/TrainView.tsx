@@ -35,6 +35,7 @@ import {
   Watch,
 } from 'lucide-react';
 import { buildExerciseMap } from '../data/exercises';
+import { isEndurancePlannedSport } from '../lib/enduranceSports';
 import {
   formatGymProfileLabel,
   MOBILITY_DAY_DEF,
@@ -357,7 +358,7 @@ export function TrainView({
       plannedWorkouts.find(
         (pw) =>
           pw.status === 'planned' &&
-          pw.sport !== 'run' &&
+          !isEndurancePlannedSport(pw.sport) &&
           pw.scheduledDate === todayDateStr
       ) ?? null,
     [plannedWorkouts, todayDateStr]
@@ -369,7 +370,7 @@ export function TrainView({
         .filter(
           (pw) =>
             pw.status === 'planned' &&
-            pw.sport !== 'run' &&
+            !isEndurancePlannedSport(pw.sport) &&
             pw.scheduledDate >= todayDateStr
         )
         .sort((a, b) => a.scheduledDate.localeCompare(b.scheduledDate))
