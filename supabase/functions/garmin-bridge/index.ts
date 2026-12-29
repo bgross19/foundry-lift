@@ -341,6 +341,19 @@ function normalizeWorkoutStepToV2(
   return normalized;
 }
 
+function formatFoundryBrandedWorkoutName(
+  rawTitle: string,
+  fallback = "Workout",
+  maxLen = 63
+): string {
+  const trimmed = String(rawTitle ?? "").trim();
+  if (/^\s*foundry\b/i.test(trimmed)) {
+    return trimmed.slice(0, maxLen);
+  }
+  const clean = trimmed.replace(/^\s*foundry\s*[:·\-—]\s*/i, "").trim() || fallback;
+  return `Foundry: ${clean}`.slice(0, maxLen);
+}
+
 function normalizeGarminTrainingV2Payload(
   raw: unknown,
   defaultProvider = "Foundry"
@@ -369,7 +382,11 @@ function normalizeGarminTrainingV2Payload(
   });
 
   const normalized: Record<string, unknown> = {
-    workoutName: String(obj.workoutName ?? `${defaultProvider} Run`).slice(0, 63),
+    workoutName: formatFoundryBrandedWorkoutName(
+      String(obj.workoutName ?? `${defaultProvider} Run`),
+      "Workout",
+      63
+    ),
     sport,
     workoutProvider,
     workoutSourceId,
@@ -539,6 +556,7 @@ function buildServerStrengthPayloadFromRow(
 
   const isLbs = units !== "kg";
   const weightUnit = isLbs ? "POUND" : "KILOGRAM";
+  const SUPERSET_TRANSITION_REST_SEC = 15;
   const sortedEx = [...exercisesRaw].sort(
     (a, b) =>
       Number((a as Record<string, unknown>)?.orderIndex ?? 0) -
@@ -547,7 +565,7 @@ function buildServerStrengthPayloadFromRow(
   const steps: Record<string, unknown>[] = [];
   let order = 1;
 
-  for (const rawEx of sortedEx) {
+  const prepareMember = (rawEx: unknown) => {
     const ex = (rawEx && typeof rawEx === "object" ? rawEx : {}) as Record<string, unknown>;
     const exId = String(ex.exerciseId ?? "exercise");
     const category = inferServerStrengthCategory(exId);
@@ -561,14 +579,19 @@ function buildServerStrengthPayloadFromRow(
         Number((a as Record<string, unknown>)?.setIndex ?? 0) -
         Number((b as Record<string, unknown>)?.setIndex ?? 0)
     );
-    const buildSet = (s: Record<string, unknown>, stepOrder: number, intensity: string) => {
+    const buildSet = (
+      s: Record<string, unknown>,
+      stepOrder: number,
+      intensity: string,
+      customLabel = label
+    ) => {
       const count = Math.max(1, Math.round(Number(s.reps ?? fallbackReps)));
       const rawW = Number(s.weight ?? 0);
       const step: Record<string, unknown> = {
         type: "WorkoutStep",
         stepOrder,
         intensity,
-        description: `${label} · ${isTimed ? `${count}s` : `${count} reps`}`.slice(0, 120),
+        description: `${customLabel} · ${isTimed ? `${count}s` : `${count} reps`}`.slice(0, 120),
         durationType: isTimed ? "TIME" : "REPS",
         durationValue: isTimed ? Math.max(5, count) : count,
         targetType: "OPEN",
@@ -580,56 +603,156 @@ function buildServerStrengthPayloadFromRow(
       }
       return step;
     };
-    const buildRest = (stepOrder: number, sec: number) => ({
+    const buildRest = (stepOrder: number, sec: number, desc = `Rest · ${label}`) => ({
       type: "WorkoutStep",
       stepOrder,
       intensity: "REST",
-      description: `Rest · ${label}`.slice(0, 120),
+      description: desc.slice(0, 120),
       durationType: "TIME",
       durationValue: sec,
       targetType: "OPEN",
     });
 
-    const warmups = sortedSets.filter((s) => Boolean((s as Record<string, unknown>)?.isWarmup));
-    const working = sortedSets.filter((s) => !Boolean((s as Record<string, unknown>)?.isWarmup));
+    return {
+      supersetGroup: typeof ex.supersetGroup === "string" ? ex.supersetGroup.trim() : "",
+      label,
+      restSec,
+      fallbackReps,
+      warmups: sortedSets.filter((s) => Boolean((s as Record<string, unknown>)?.isWarmup)) as Array<Record<string, unknown>>,
+      working: sortedSets.filter((s) => !Boolean((s as Record<string, unknown>)?.isWarmup)) as Array<Record<string, unknown>>,
+      buildSet,
+      buildRest,
+    };
+  };
 
-    for (const ws of warmups) {
-      steps.push(buildSet(ws as Record<string, unknown>, order++, "WARMUP"));
-      steps.push(buildRest(order++, 45));
+  let idx = 0;
+  while (idx < sortedEx.length) {
+    const firstMember = prepareMember(sortedEx[idx]);
+    const groupLabel = firstMember.supersetGroup;
+    const members = [firstMember];
+    if (groupLabel) {
+      let nextIdx = idx + 1;
+      while (nextIdx < sortedEx.length) {
+        const candidate = prepareMember(sortedEx[nextIdx]);
+        if (candidate.supersetGroup !== groupLabel) break;
+        members.push(candidate);
+        nextIdx += 1;
+      }
     }
+    idx += members.length;
 
-    if (working.length >= 2) {
-      const first = working[0] as Record<string, unknown>;
-      const allSame = working.every((rawS) => {
-        const s = rawS as Record<string, unknown>;
-        return (
-          Math.round(Number(s.reps ?? fallbackReps)) ===
-            Math.round(Number(first.reps ?? fallbackReps)) &&
-          Number(s.weight ?? 0) === Number(first.weight ?? 0)
-        );
-      });
-      if (allSame) {
-        steps.push({
-          type: "WorkoutRepeatStep",
-          stepOrder: order++,
-          repeatType: "REPEAT_UNTIL_STEPS_CMPLT",
-          repeatValue: working.length,
-          steps: [buildSet(first, 1, "ACTIVE"), buildRest(2, restSec)],
-        });
-        continue;
+    for (const m of members) {
+      for (const ws of m.warmups) {
+        steps.push(m.buildSet(ws, order++, "WARMUP", `${m.label} (Warmup)`));
+        steps.push(m.buildRest(order++, 45));
       }
     }
 
-    for (const s of working) {
-      steps.push(buildSet(s as Record<string, unknown>, order++, "ACTIVE"));
-      steps.push(buildRest(order++, restSec));
+    const activeMembers = members.filter((m) => m.working.length > 0);
+    if (activeMembers.length === 0) continue;
+
+    if (!groupLabel || activeMembers.length === 1) {
+      for (const m of activeMembers) {
+        if (m.working.length >= 2) {
+          const first = m.working[0];
+          const allSame = m.working.every(
+            (s) =>
+              Math.round(Number(s.reps ?? m.fallbackReps)) ===
+                Math.round(Number(first.reps ?? m.fallbackReps)) &&
+              Number(s.weight ?? 0) === Number(first.weight ?? 0)
+          );
+          if (allSame) {
+            steps.push({
+              type: "WorkoutRepeatStep",
+              stepOrder: order++,
+              repeatType: "REPEAT_UNTIL_STEPS_CMPLT",
+              repeatValue: m.working.length,
+              steps: [m.buildSet(first, 1, "ACTIVE"), m.buildRest(2, m.restSec)],
+            });
+            continue;
+          }
+        }
+        for (const s of m.working) {
+          steps.push(m.buildSet(s, order++, "ACTIVE"));
+          steps.push(m.buildRest(order++, m.restSec));
+        }
+      }
+      continue;
+    }
+
+    const roundRestSec = Math.max(...activeMembers.map((m) => m.restSec));
+    const maxSets = Math.max(...activeMembers.map((m) => m.working.length));
+    const allSameCount = activeMembers.every((m) => m.working.length === maxSets);
+    const allUniform =
+      allSameCount &&
+      maxSets >= 2 &&
+      activeMembers.every((m) => {
+        const first = m.working[0];
+        return m.working.every(
+          (s) =>
+            Math.round(Number(s.reps ?? m.fallbackReps)) ===
+              Math.round(Number(first.reps ?? m.fallbackReps)) &&
+            Number(s.weight ?? 0) === Number(first.weight ?? 0)
+        );
+      });
+
+    if (allUniform) {
+      let innerOrder = 1;
+      const innerSteps: Record<string, unknown>[] = [];
+      activeMembers.forEach((m, mIdx) => {
+        innerSteps.push(
+          m.buildSet(m.working[0], innerOrder++, "ACTIVE", `[SS ${groupLabel}${mIdx + 1}] ${m.label}`)
+        );
+        if (mIdx < activeMembers.length - 1) {
+          const nextM = activeMembers[mIdx + 1];
+          innerSteps.push(
+            m.buildRest(
+              innerOrder++,
+              SUPERSET_TRANSITION_REST_SEC,
+              `Switch -> ${nextM.label} (SS ${groupLabel}${mIdx + 2})`
+            )
+          );
+        } else {
+          innerSteps.push(m.buildRest(innerOrder++, roundRestSec, `Rest · Superset ${groupLabel}`));
+        }
+      });
+      steps.push({
+        type: "WorkoutRepeatStep",
+        stepOrder: order++,
+        repeatType: "REPEAT_UNTIL_STEPS_CMPLT",
+        repeatValue: maxSets,
+        steps: innerSteps,
+      });
+    } else {
+      for (let r = 0; r < maxSets; r++) {
+        const roundMembers = activeMembers.filter((m) => r < m.working.length);
+        roundMembers.forEach((m, rIdx) => {
+          const mNum = activeMembers.indexOf(m) + 1;
+          steps.push(
+            m.buildSet(m.working[r], order++, "ACTIVE", `[SS ${groupLabel}${mNum}] ${m.label}`)
+          );
+          if (rIdx < roundMembers.length - 1) {
+            const nextM = roundMembers[rIdx + 1];
+            const nextNum = activeMembers.indexOf(nextM) + 1;
+            steps.push(
+              m.buildRest(
+                order++,
+                SUPERSET_TRANSITION_REST_SEC,
+                `Switch -> ${nextM.label} (SS ${groupLabel}${nextNum})`
+              )
+            );
+          } else {
+            steps.push(m.buildRest(order++, roundRestSec, `Rest · Superset ${groupLabel}`));
+          }
+        });
+      }
     }
   }
 
   if (steps.length === 0) return null;
-  const title = String(row.title ?? snap?.title ?? "Foundry Lift").slice(0, 63);
+  const rawTitle = String(row.title ?? snap?.title ?? "Lift").trim();
   const payload: Record<string, unknown> = {
-    workoutName: title,
+    workoutName: formatFoundryBrandedWorkoutName(rawTitle, "Lift", 63),
     sport: "STRENGTH_TRAINING",
     workoutProvider: "Foundry",
     workoutSourceId: "Foundry",
@@ -714,13 +837,13 @@ function buildServerGarminPayloadFromRow(
     }
   }
 
-  const title = String(row.title ?? (isBike ? "Foundry Ride" : "Foundry Run")).slice(0, 63);
+  const rawTitle = String(row.title ?? (isBike ? "Ride" : "Run")).trim();
   if (steps.length === 0) {
     const fallback: Record<string, unknown> = {
       type: "WorkoutStep",
       stepOrder: 1,
       intensity: "ACTIVE",
-      description: title,
+      description: rawTitle.slice(0, 63),
       durationType: "OPEN",
       targetType: "OPEN",
     };
@@ -737,7 +860,7 @@ function buildServerGarminPayloadFromRow(
   }
 
   const payload: Record<string, unknown> = {
-    workoutName: title,
+    workoutName: formatFoundryBrandedWorkoutName(rawTitle, isBike ? "Ride" : "Run", 63),
     sport: garminSport,
     workoutProvider: "Foundry",
     workoutSourceId: "Foundry",

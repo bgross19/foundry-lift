@@ -5,6 +5,7 @@ import {
 } from '../lib/effortRating';
 import { formatDuration, formatVolume } from '../lib/format';
 import { getVolumeEquivalency } from '../lib/volumeEquivalency';
+import { formatFoundryBrandedWorkoutName } from './garminTraining';
 import type {
   ExerciseDef,
   MuscleGroup,
@@ -116,7 +117,7 @@ export function formatWorkoutForStrava(
   const startDateLocal = formatLocalIsoDateTime(workout.startedAt);
 
   return {
-    name: richSummary ? `Foundry: ${workout.title}` : workout.title,
+    name: formatFoundryBrandedWorkoutName(workout.title, 'Strength Workout', 120),
     description: lines.join('\n'),
     startDateLocal,
     elapsedTimeSec: Math.max(60, Math.round(workout.durationSec || 1800)),

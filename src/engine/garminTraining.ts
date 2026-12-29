@@ -71,6 +71,26 @@ export interface GarminTrainingWorkoutPayload {
 }
 
 const LBS_TO_KG = 0.45359237;
+const SUPERSET_TRANSITION_REST_SEC = 15;
+
+export function stripFoundryTitlePrefix(rawTitle: string): string {
+  return String(rawTitle ?? '')
+    .replace(/^\s*foundry\s*[:·\-—]\s*/i, '')
+    .trim();
+}
+
+export function formatFoundryBrandedWorkoutName(
+  rawTitle: string,
+  fallback = 'Workout',
+  maxLen = 63
+): string {
+  const trimmed = String(rawTitle ?? '').trim();
+  if (/^\s*foundry\b/i.test(trimmed)) {
+    return trimmed.slice(0, maxLen);
+  }
+  const clean = stripFoundryTitlePrefix(trimmed) || fallback;
+  return `Foundry: ${clean}`.slice(0, maxLen);
+}
 
 function toScreamingSnakeCase(camel: string): string {
   return camel
@@ -228,8 +248,9 @@ export function compilePlannedRunToGarminTrainingJson(
     steps.push(fallback);
   }
 
+  const rawTitle = (workout.title || (isBike ? 'Ride' : 'Run')).trim();
   return {
-    workoutName: (workout.title || (isBike ? 'Foundry Ride' : 'Foundry Run')).slice(0, 63),
+    workoutName: formatFoundryBrandedWorkoutName(rawTitle, isBike ? 'Ride' : 'Run', 63),
     description: workout.notes?.trim() || undefined,
     sport: garminSport,
     workoutProvider: 'Foundry',
@@ -321,29 +342,31 @@ export function compileStrengthWorkoutToGarminTrainingJson(
   const steps: GarminWorkoutStep[] = [];
   let order = 1;
 
-  for (const ex of sortedExercises) {
+  const prepareMember = (ex: typeof sortedExercises[number]) => {
     const def = exerciseMap[ex.exerciseId];
     const label = (def?.name ?? ex.exerciseId).trim();
     const exMeta = resolveGarminStrengthExerciseStrings(def, ex.exerciseId);
     const fallbackReps = ex.targetRepMax || ex.targetRepMin || 8;
     const workingRestSec = Math.max(30, Math.round(ex.restSec || 90));
     const sortedSets = [...ex.sets].sort((a, b) => a.setIndex - b.setIndex);
-    const warmupSets = sortedSets.filter((s) => s.isWarmup);
-    const workingSets = sortedSets.filter((s) => !s.isWarmup);
+    return {
+      ex,
+      label,
+      exMeta,
+      fallbackReps,
+      workingRestSec,
+      warmupSets: sortedSets.filter((s) => s.isWarmup),
+      workingSets: sortedSets.filter((s) => !s.isWarmup),
+    };
+  };
 
-    for (const ws of warmupSets) {
-      steps.push(
-        buildStrengthSetStep(ws, order++, 'WARMUP', `${label} (Warmup)`, exMeta, fallbackReps, units)
-      );
-      steps.push(buildStrengthRestStep(order++, 45, label));
-    }
-
-    if (workingSets.length >= 2) {
-      const first = workingSets[0];
-      const allSame = workingSets.every(
+  const emitSingleMemberWorkingSets = (m: ReturnType<typeof prepareMember>) => {
+    if (m.workingSets.length >= 2) {
+      const first = m.workingSets[0];
+      const allSame = m.workingSets.every(
         (s) =>
-          Math.round(s.reps || fallbackReps || 8) ===
-            Math.round(first.reps || fallbackReps || 8) &&
+          Math.round(s.reps || m.fallbackReps || 8) ===
+            Math.round(first.reps || m.fallbackReps || 8) &&
           Number(s.weight ?? 0) === Number(first.weight ?? 0)
       );
       if (allSame) {
@@ -351,31 +374,175 @@ export function compileStrengthWorkoutToGarminTrainingJson(
           type: 'WorkoutRepeatStep',
           stepOrder: order++,
           repeatType: 'REPEAT_UNTIL_STEPS_CMPLT',
-          repeatValue: workingSets.length,
+          repeatValue: m.workingSets.length,
           steps: [
-            buildStrengthSetStep(first, 1, 'ACTIVE', label, exMeta, fallbackReps, units),
-            buildStrengthRestStep(2, workingRestSec, label),
+            buildStrengthSetStep(first, 1, 'ACTIVE', m.label, m.exMeta, m.fallbackReps, units),
+            buildStrengthRestStep(2, m.workingRestSec, m.label),
           ],
         });
-        continue;
+        return;
+      }
+    }
+    for (const s of m.workingSets) {
+      steps.push(
+        buildStrengthSetStep(s, order++, 'ACTIVE', m.label, m.exMeta, m.fallbackReps, units)
+      );
+      steps.push(buildStrengthRestStep(order++, m.workingRestSec, m.label));
+    }
+  };
+
+  // Group contiguous exercises sharing the same non-empty supersetGroup
+  let idx = 0;
+  while (idx < sortedExercises.length) {
+    const groupLabel = sortedExercises[idx].supersetGroup?.trim() || '';
+    const groupItems = [sortedExercises[idx]];
+    if (groupLabel) {
+      let nextIdx = idx + 1;
+      while (
+        nextIdx < sortedExercises.length &&
+        (sortedExercises[nextIdx].supersetGroup?.trim() || '') === groupLabel
+      ) {
+        groupItems.push(sortedExercises[nextIdx]);
+        nextIdx += 1;
+      }
+    }
+    idx += groupItems.length;
+
+    const members = groupItems.map(prepareMember);
+
+    // Emit any warmups before working sets
+    for (const m of members) {
+      for (const ws of m.warmupSets) {
+        steps.push(
+          buildStrengthSetStep(ws, order++, 'WARMUP', `${m.label} (Warmup)`, m.exMeta, m.fallbackReps, units)
+        );
+        steps.push(buildStrengthRestStep(order++, 45, m.label));
       }
     }
 
-    for (const s of workingSets) {
-      steps.push(
-        buildStrengthSetStep(s, order++, 'ACTIVE', label, exMeta, fallbackReps, units)
-      );
-      steps.push(buildStrengthRestStep(order++, workingRestSec, label));
+    const activeMembers = members.filter((m) => m.workingSets.length > 0);
+    if (activeMembers.length === 0) continue;
+
+    if (!groupLabel || activeMembers.length === 1) {
+      for (const m of activeMembers) {
+        emitSingleMemberWorkingSets(m);
+      }
+      continue;
+    }
+
+    const roundRestSec = Math.max(...activeMembers.map((m) => m.workingRestSec));
+    const maxSets = Math.max(...activeMembers.map((m) => m.workingSets.length));
+    const allSameCount = activeMembers.every((m) => m.workingSets.length === maxSets);
+    const allUniform =
+      allSameCount &&
+      maxSets >= 2 &&
+      activeMembers.every((m) => {
+        const first = m.workingSets[0];
+        return m.workingSets.every(
+          (s) =>
+            Math.round(s.reps || m.fallbackReps || 8) ===
+              Math.round(first.reps || m.fallbackReps || 8) &&
+            Number(s.weight ?? 0) === Number(first.weight ?? 0)
+        );
+      });
+
+    if (allUniform) {
+      let innerOrder = 1;
+      const innerSteps: GarminWorkoutStepItem[] = [];
+      activeMembers.forEach((m, mIdx) => {
+        innerSteps.push(
+          buildStrengthSetStep(
+            m.workingSets[0],
+            innerOrder++,
+            'ACTIVE',
+            `[SS ${groupLabel}${mIdx + 1}] ${m.label}`,
+            m.exMeta,
+            m.fallbackReps,
+            units
+          )
+        );
+        if (mIdx < activeMembers.length - 1) {
+          const nextMember = activeMembers[mIdx + 1];
+          innerSteps.push({
+            type: 'WorkoutStep',
+            stepOrder: innerOrder++,
+            intensity: 'REST',
+            description: `Switch -> ${nextMember.label} (SS ${groupLabel}${mIdx + 2})`.slice(0, 120),
+            durationType: 'TIME',
+            durationValue: SUPERSET_TRANSITION_REST_SEC,
+            targetType: 'OPEN',
+          });
+        } else {
+          innerSteps.push({
+            type: 'WorkoutStep',
+            stepOrder: innerOrder++,
+            intensity: 'REST',
+            description: `Rest · Superset ${groupLabel}`.slice(0, 120),
+            durationType: 'TIME',
+            durationValue: roundRestSec,
+            targetType: 'OPEN',
+          });
+        }
+      });
+      steps.push({
+        type: 'WorkoutRepeatStep',
+        stepOrder: order++,
+        repeatType: 'REPEAT_UNTIL_STEPS_CMPLT',
+        repeatValue: maxSets,
+        steps: innerSteps,
+      });
+    } else {
+      for (let r = 0; r < maxSets; r++) {
+        const roundMembers = activeMembers.filter((m) => r < m.workingSets.length);
+        roundMembers.forEach((m, rIdx) => {
+          const memberNum = activeMembers.indexOf(m) + 1;
+          steps.push(
+            buildStrengthSetStep(
+              m.workingSets[r],
+              order++,
+              'ACTIVE',
+              `[SS ${groupLabel}${memberNum}] ${m.label}`,
+              m.exMeta,
+              m.fallbackReps,
+              units
+            )
+          );
+          if (rIdx < roundMembers.length - 1) {
+            const nextMember = roundMembers[rIdx + 1];
+            const nextNum = activeMembers.indexOf(nextMember) + 1;
+            steps.push({
+              type: 'WorkoutStep',
+              stepOrder: order++,
+              intensity: 'REST',
+              description: `Switch -> ${nextMember.label} (SS ${groupLabel}${nextNum})`.slice(0, 120),
+              durationType: 'TIME',
+              durationValue: SUPERSET_TRANSITION_REST_SEC,
+              targetType: 'OPEN',
+            });
+          } else {
+            steps.push({
+              type: 'WorkoutStep',
+              stepOrder: order++,
+              intensity: 'REST',
+              description: `Rest · Superset ${groupLabel}`.slice(0, 120),
+              durationType: 'TIME',
+              durationValue: roundRestSec,
+              targetType: 'OPEN',
+            });
+          }
+        });
+      }
     }
   }
 
-  const title = (options?.titleOverride || workout.title || 'Foundry Lift').slice(0, 63);
+  const rawTitle = (options?.titleOverride || workout.title || 'Lift').trim();
+  const brandedTitle = formatFoundryBrandedWorkoutName(rawTitle, 'Lift', 63);
   if (steps.length === 0) {
     steps.push({
       type: 'WorkoutStep',
       stepOrder: 1,
       intensity: 'ACTIVE',
-      description: title,
+      description: rawTitle.slice(0, 63),
       durationType: 'OPEN',
       targetType: 'OPEN',
       exerciseCategory: 'TOTAL_BODY',
@@ -384,7 +551,7 @@ export function compileStrengthWorkoutToGarminTrainingJson(
 
   const notes = (options?.notesOverride ?? workout.notes)?.trim();
   return {
-    workoutName: title,
+    workoutName: brandedTitle,
     ...(notes ? { description: notes } : {}),
     sport: 'STRENGTH_TRAINING',
     workoutProvider: 'Foundry',

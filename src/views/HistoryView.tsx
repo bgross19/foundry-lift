@@ -24,7 +24,7 @@ import {
   X,
 } from 'lucide-react';
 import { buildExerciseMap } from '../data/exercises';
-import { formatGymProfileLabel } from '../data/splits';
+import { formatGymProfileLabel, MUSCLE_LABELS, SPLITS } from '../data/splits';
 import { calculateWorkoutMuscleImpact } from '../engine/freshness';
 import { getDumbbellMode } from '../engine/progression';
 import { formatDistanceMeters, formatPace } from '../engine/runningZones';
@@ -57,10 +57,41 @@ import {
   isGarminActivityId,
 } from '../lib/stravaPlanMatch';
 import type { PlannedWorkout, RunDistanceUnit } from '../types/running';
-import type { ExerciseDef, StravaRunSummary, Units, Workout } from '../types/workout';
+import type {
+  ExerciseDef,
+  MuscleGroup,
+  StravaRunSummary,
+  Units,
+  Workout,
+} from '../types/workout';
 import { GymProfileIcon } from '../components/GymProfileIcon';
 import { MuscleImpactCard } from '../components/MuscleImpactCard';
 import { useBackHandler } from '../lib/useBackHandler';
+
+function getWorkoutTopMuscles(
+  workout: Workout,
+  exerciseMap: Record<string, ExerciseDef>,
+  max = 4
+): Array<{ muscle: MuscleGroup; label: string; sets: number }> {
+  const counts = new Map<MuscleGroup, number>();
+  for (const ex of workout.exercises) {
+    const def = exerciseMap[ex.exerciseId];
+    if (!def) continue;
+    const workingCount = ex.sets.filter((s) => !s.isWarmup && s.completed).length;
+    if (workingCount <= 0) continue;
+    for (const m of def.primaryMuscles) {
+      counts.set(m, (counts.get(m) ?? 0) + workingCount);
+    }
+  }
+  return Array.from(counts.entries())
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, max)
+    .map(([muscle, sets]) => ({
+      muscle,
+      label: MUSCLE_LABELS[muscle] ?? muscle,
+      sets,
+    }));
+}
 
 interface Props {
   workouts: Workout[];
@@ -852,6 +883,23 @@ export function HistoryView({
                         </span>
                       </div>
 
+                      {item.kind === 'lift' && (() => {
+                        const topMuscles = getWorkoutTopMuscles(w, exerciseMap, 4);
+                        if (topMuscles.length === 0) return null;
+                        return (
+                          <div className="flex flex-wrap gap-1 mb-1.5">
+                            {topMuscles.map((m) => (
+                              <span
+                                key={m.muscle}
+                                className="px-2 py-0.5 rounded-full bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[10px] font-semibold text-[var(--text-secondary)] tabular-nums"
+                              >
+                                {m.label} · {m.sets}
+                              </span>
+                            ))}
+                          </div>
+                        );
+                      })()}
+
                       <div className="text-xs text-[var(--text-muted)] truncate">
                         {w.exercises
                           .map((e) => exerciseMap[e.exerciseId]?.name ?? e.exerciseId)
@@ -1106,16 +1154,33 @@ export function HistoryView({
                   </div>
                 )}
 
-                {previewItem.kind === 'lift' && (
-                  <MuscleImpactCard
-                    impacts={calculateWorkoutMuscleImpact(
-                      previewWorkout,
-                      workouts,
-                      customExercises,
-                      stravaRuns
-                    )}
-                  />
-                )}
+                {previewItem.kind === 'lift' && (() => {
+                  const topMuscles = getWorkoutTopMuscles(previewWorkout, exerciseMap, 4);
+                  return (
+                    <>
+                      {topMuscles.length > 0 && (
+                        <div className="flex flex-wrap gap-1.5">
+                          {topMuscles.map((m) => (
+                            <span
+                              key={m.muscle}
+                              className="px-2 py-0.5 rounded-full bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[10px] font-semibold text-[var(--text-secondary)] tabular-nums"
+                            >
+                              {m.label} · {m.sets} sets
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                      <MuscleImpactCard
+                        impacts={calculateWorkoutMuscleImpact(
+                          previewWorkout,
+                          workouts,
+                          customExercises,
+                          stravaRuns
+                        )}
+                      />
+                    </>
+                  );
+                })()}
 
                 <div className="space-y-2 max-h-[58vh] overflow-y-auto pr-1">
                   {previewWorkout.exercises.map((exRow) => {
@@ -1355,6 +1420,61 @@ export function HistoryView({
                   stravaRuns
                 )}
               />
+
+              {editing.dayKey !== 'mobility' && editing.dayKey !== 'physical_therapy' && (
+                <div className="rounded-xl bg-[var(--bg-surface)] p-3 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-medium text-[var(--text-secondary)]">
+                      Workout Focus / Split Day
+                    </span>
+                    <span className="text-[10px] text-[var(--text-muted)]">
+                      Tap to reclassify
+                    </span>
+                  </div>
+                  <input
+                    type="text"
+                    value={editing.title}
+                    onChange={(e) =>
+                      setEditing({ ...editing, title: e.target.value })
+                    }
+                    placeholder="Workout title"
+                    className="w-full h-9 px-3 rounded-lg bg-[var(--bg-input)] border border-[var(--border-subtle)] text-xs font-semibold"
+                  />
+                  <div className="flex flex-wrap gap-1.5">
+                    {(SPLITS[editing.splitId]?.days ?? SPLITS.ppl.days).map((d) => {
+                      const active = editing.dayKey === d.key;
+                      return (
+                        <button
+                          key={d.key}
+                          type="button"
+                          onClick={() => {
+                            const splitDays = SPLITS[editing.splitId]?.days ?? SPLITS.ppl.days;
+                            const isDefaultLabel =
+                              splitDays.some(
+                                (sd) => sd.label.toLowerCase() === editing.title.trim().toLowerCase()
+                              ) ||
+                              /^(garmin strength workout|strength workout|foundry lift|lift)$/i.test(
+                                editing.title.trim()
+                              );
+                            setEditing({
+                              ...editing,
+                              dayKey: d.key,
+                              ...(isDefaultLabel ? { title: d.label } : {}),
+                            });
+                          }}
+                          className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border transition ${
+                            active
+                              ? 'bg-[var(--accent)] border-[var(--accent)] text-white'
+                              : 'bg-[var(--bg-card)] border-[var(--border-subtle)] text-[var(--text-secondary)]'
+                          }`}
+                        >
+                          {d.shortLabel}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
 
               <div className="rounded-xl bg-[var(--bg-surface)] p-3">
                 <div className="flex items-center justify-between gap-2 mb-2">

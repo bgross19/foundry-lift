@@ -224,7 +224,7 @@ describe('Strava integration engine', () => {
       richSummary: false,
       cumulativeLifetimeVolume: 66000,
     });
-    expect(minimal.name).toBe('Push');
+    expect(minimal.name).toBe('Foundry: Push');
     expect(minimal.description).not.toContain('Logged with Foundry');
     expect(minimal.description).not.toContain('Duration:');
     expect(minimal.description).not.toContain('Volkswagens');
