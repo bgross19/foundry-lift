@@ -50,6 +50,55 @@ function addOneDayYmd(ymd: string): string {
   return dt.toISOString().slice(0, 10);
 }
 
+function localDateTimeToUtcStamp(
+  ymd: string,
+  hh: number,
+  mm: number,
+  timeZone: string
+): string {
+  let zone = timeZone || "America/Indiana/Indianapolis";
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: zone }).format(new Date());
+  } catch {
+    zone = "America/Indiana/Indianapolis";
+  }
+
+  const [y, m, d] = ymd.split("-").map(Number);
+  const targetUtcMs = Date.UTC(y, m - 1, d, hh, mm, 0);
+  // Two-pass offset lookup handles DST boundaries accurately
+  const computeOffsetMs = (epochMs: number): number => {
+    const parts = new Intl.DateTimeFormat("en-US", {
+      timeZone: zone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hour12: false,
+    }).formatToParts(new Date(epochMs));
+    const pick = (t: string) => Number(parts.find((p) => p.type === t)?.value ?? 0);
+    const localAsUtc = Date.UTC(
+      pick("year"),
+      pick("month") - 1,
+      pick("day"),
+      pick("hour") % 24,
+      pick("minute"),
+      pick("second")
+    );
+    return localAsUtc - epochMs;
+  };
+
+  let offsetMs = computeOffsetMs(targetUtcMs);
+  let resolvedUtcMs = targetUtcMs - offsetMs;
+  const secondOffsetMs = computeOffsetMs(resolvedUtcMs);
+  if (secondOffsetMs !== offsetMs) {
+    offsetMs = secondOffsetMs;
+    resolvedUtcMs = targetUtcMs - offsetMs;
+  }
+  return formatUtcStamp(new Date(resolvedUtcMs));
+}
+
 async function hasActiveSyncPassOrEarlyAccess(
   admin: ReturnType<typeof createClient>,
   userId: string
@@ -112,7 +161,7 @@ Deno.serve(async (req: Request) => {
 
       const { data: prefRow, error: prefErr } = await admin
         .from("user_email_preferences")
-        .select("user_id")
+        .select("user_id, timezone")
         .eq("calendar_feed_token", token)
         .maybeSingle();
 
@@ -121,6 +170,7 @@ Deno.serve(async (req: Request) => {
       }
 
       const userId = String(prefRow.user_id);
+      const userTimezone = String(prefRow.timezone ?? "America/Indiana/Indianapolis");
       if (!(await hasActiveSyncPassOrEarlyAccess(admin, userId))) {
         return new Response("Cloud & Watch Sync Pass required for live calendar feeds", {
           status: 402,
@@ -138,7 +188,7 @@ Deno.serve(async (req: Request) => {
       const { data: plannedRows } = await admin
         .from("planned_workouts")
         .select(
-          "id, scheduled_date, sport, title, notes, status, reminder_enabled, reminder_time, estimated_duration_sec, workout_snapshot, updated_at"
+          "id, scheduled_date, sport, title, notes, status, reminder_enabled, reminder_time, reminder_timezone, estimated_duration_sec, workout_snapshot, updated_at"
         )
         .eq("user_id", userId)
         .neq("status", "skipped")
@@ -178,8 +228,9 @@ Deno.serve(async (req: Request) => {
           descParts.push(`Lineup: ${snapExercises.join(", ")}`);
         }
 
+        const safeUid = String(pw.id ?? "").replace(/[^A-Za-z0-9._:-]/g, "-");
         lines.push("BEGIN:VEVENT");
-        lines.push(`UID:foundry-${String(pw.id)}@foundrylift.com`);
+        lines.push(`UID:foundry-${safeUid}@foundrylift.com`);
         lines.push(`DTSTAMP:${dtStamp}`);
 
         const remTime =
@@ -194,12 +245,11 @@ Deno.serve(async (req: Request) => {
             Math.min(180, Math.round(Number(pw.estimated_duration_sec ?? 2700) / 60))
           );
           const totalEndMin = Math.min(23 * 60 + 59, hh * 60 + mm + durationMin);
-          const endHh = String(Math.floor(totalEndMin / 60)).padStart(2, "0");
-          const endMm = String(totalEndMin % 60).padStart(2, "0");
-          const startHh = String(hh).padStart(2, "0");
-          const startMm = String(mm).padStart(2, "0");
-          lines.push(`DTSTART:${compactDate}T${startHh}${startMm}00`);
-          lines.push(`DTEND:${compactDate}T${endHh}${endMm}00`);
+          const endHh = Math.floor(totalEndMin / 60);
+          const endMm = totalEndMin % 60;
+          const eventTz = String(pw.reminder_timezone || userTimezone);
+          lines.push(`DTSTART:${localDateTimeToUtcStamp(ymd, hh, mm, eventTz)}`);
+          lines.push(`DTEND:${localDateTimeToUtcStamp(ymd, endHh, endMm, eventTz)}`);
         } else {
           lines.push(`DTSTART;VALUE=DATE:${compactDate}`);
           lines.push(`DTEND;VALUE=DATE:${addOneDayYmd(ymd).replace(/-/g, "")}`);

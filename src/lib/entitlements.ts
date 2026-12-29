@@ -170,6 +170,8 @@ export function resolveEntitlementAccess(params: {
   billingEnforced?: boolean;
   hasFreePtPatientLink?: boolean;
   ptFullAppTrialStartedAt?: string | null;
+  userCreatedAt?: string | null;
+  isNative?: boolean;
   nowMs?: number;
 }): EntitlementAccess {
   const {
@@ -178,6 +180,8 @@ export function resolveEntitlementAccess(params: {
     billingEnforced = BILLING_ENFORCEMENT_ENABLED,
     hasFreePtPatientLink = false,
     ptFullAppTrialStartedAt = null,
+    userCreatedAt = null,
+    isNative = false,
     nowMs = Date.now(),
   } = params;
 
@@ -245,15 +249,26 @@ export function resolveEntitlementAccess(params: {
     };
   }
 
+  const createdMs = userCreatedAt ? Date.parse(userCreatedAt) : NaN;
+  const isSignedInAccountTrialActive =
+    trialStatus.mode === 'authenticated' &&
+    Number.isFinite(createdMs) &&
+    nowMs - createdMs < TRIAL_DURATION_MS;
+
   const inTrialOrLocal =
     trialStatus.mode === 'demo' ||
     trialStatus.mode === 'local_only_no_cloud' ||
     trialStatus.mode === 'not_started' ||
-    trialStatus.mode === 'active';
+    trialStatus.mode === 'active' ||
+    isSignedInAccountTrialActive;
 
-  const canUseApp = inTrialOrLocal || hasAppUnlock;
+  // On native iOS/Android, never hard-brick offline local logging; only gate cloud sync/integrations.
+  const canUseApp = inTrialOrLocal || hasAppUnlock || isNative;
   const canUseCloudSync =
-    trialStatus.mode === 'active' || hasActiveSyncPass || hasFreePtPatientAccess;
+    trialStatus.mode === 'active' ||
+    isSignedInAccountTrialActive ||
+    hasActiveSyncPass ||
+    hasFreePtPatientAccess;
 
   return {
     canUseApp,

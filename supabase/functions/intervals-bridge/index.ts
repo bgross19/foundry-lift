@@ -7,6 +7,43 @@ const corsHeaders = {
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 
+const SYNC_PASS_GRACE_MS = 7 * 86400 * 1000;
+const TRIAL_WINDOW_MS = 7 * 86400 * 1000;
+
+async function hasActiveSyncPassOrEarlyAccess(
+  admin: ReturnType<typeof createClient>,
+  userId: string
+): Promise<boolean> {
+  if (Deno.env.get("BILLING_ENFORCEMENT_ENABLED") !== "true") {
+    return true;
+  }
+  const nowMs = Date.now();
+  const { data: ent } = await admin
+    .from("user_entitlements")
+    .select("sync_pass_status, sync_pass_expires_at")
+    .eq("user_id", userId)
+    .maybeSingle();
+
+  const status = String(ent?.sync_pass_status ?? "none");
+  if (status === "active" || status === "grace") {
+    if (!ent?.sync_pass_expires_at) return true;
+    const expMs = new Date(String(ent.sync_pass_expires_at)).getTime();
+    if (Number.isFinite(expMs) && nowMs <= expMs + SYNC_PASS_GRACE_MS) {
+      return true;
+    }
+  }
+
+  const { data: userRes } = await admin.auth.admin.getUserById(userId);
+  const createdAt = userRes?.user?.created_at;
+  if (createdAt) {
+    const createdMs = new Date(createdAt).getTime();
+    if (Number.isFinite(createdMs) && nowMs - createdMs <= TRIAL_WINDOW_MS) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
@@ -47,6 +84,7 @@ Deno.serve(async (req: Request) => {
 
     const token = authHeader.replace("Bearer ", "").trim();
     const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
+    const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
     const apiKeyHeader =
       req.headers.get("apikey") ?? Deno.env.get("SUPABASE_ANON_KEY") ?? "";
 
@@ -63,6 +101,13 @@ Deno.serve(async (req: Request) => {
       return jsonResponse({ error: "Unauthorized" }, 401);
     }
 
+    if (!serviceRoleKey) {
+      return jsonResponse({ error: "Server configuration missing" }, 500);
+    }
+    const admin = createClient(supabaseUrl, serviceRoleKey, {
+      auth: { autoRefreshToken: false, persistSession: false },
+    });
+
     const oauthConfigured = Boolean(
       Deno.env.get("INTERVALS_CLIENT_ID") && Deno.env.get("INTERVALS_CLIENT_SECRET")
     );
@@ -71,7 +116,7 @@ Deno.serve(async (req: Request) => {
     const action = String(payload?.action ?? "");
 
     if (action === "status") {
-      const { data: conn, error } = await supabase
+      const { data: conn, error } = await admin
         .from("intervals_connections")
         .select("athlete_id, athlete_name, auth_mode, connected_at")
         .eq("user_id", user.id)
@@ -125,7 +170,7 @@ Deno.serve(async (req: Request) => {
       const verifiedName = String(athlete?.name ?? athlete?.firstname ?? "Intervals Athlete");
       const now = new Date().toISOString();
 
-      const { error: upsertErr } = await supabase.from("intervals_connections").upsert({
+      const { error: upsertErr } = await admin.from("intervals_connections").upsert({
         user_id: user.id,
         athlete_id: verifiedId,
         athlete_name: verifiedName,
@@ -149,7 +194,7 @@ Deno.serve(async (req: Request) => {
     }
 
     if (action === "disconnect") {
-      const { error } = await supabase
+      const { error } = await admin
         .from("intervals_connections")
         .delete()
         .eq("user_id", user.id);
@@ -167,6 +212,12 @@ Deno.serve(async (req: Request) => {
     }
 
     if (action === "push_workout") {
+      if (!(await hasActiveSyncPassOrEarlyAccess(admin, user.id))) {
+        return jsonResponse(
+          { error: "Cloud & Watch Sync Pass required for Watch Sync.", requiresSyncPass: true },
+          402
+        );
+      }
       const plannedWorkoutId = String(payload?.plannedWorkoutId ?? "").trim();
       const scheduledDate = String(payload?.scheduledDate ?? "").trim();
       const title = String(payload?.title ?? "Foundry Run").trim();
@@ -179,7 +230,7 @@ Deno.serve(async (req: Request) => {
         );
       }
 
-      const { data: conn, error: connErr } = await supabase
+      const { data: conn, error: connErr } = await admin
         .from("intervals_connections")
         .select("*")
         .eq("user_id", user.id)
@@ -227,7 +278,7 @@ Deno.serve(async (req: Request) => {
         firstEvent?.id != null ? Number(firstEvent.id) : null;
 
       if (intervalsEventId != null) {
-        await supabase
+        await admin
           .from("planned_workouts")
           .update({
             intervals_event_id: intervalsEventId,

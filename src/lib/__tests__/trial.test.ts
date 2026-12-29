@@ -101,4 +101,17 @@ describe('7-day free trial status & formatting', () => {
     });
     expect(formatTrialCountdown(expiredAtBoundary)).toBe('');
   });
+
+  it('uses local_only_no_cloud mode on native platforms when signed out', () => {
+    expect(
+      computeTrialStatus({
+        userId: null,
+        demoMode: false,
+        isCloudConfigured: true,
+        trialStartedAt: '2020-01-01T00:00:00.000Z',
+        isNative: true,
+        nowMs: startMs,
+      })
+    ).toMatchObject({ mode: 'local_only_no_cloud', isLocked: false });
+  });
 });

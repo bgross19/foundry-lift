@@ -44,12 +44,14 @@ import type {
 import { sanitizePainScore, sanitizeSessionRpe } from './effortRating';
 import {
   loadCustomExercises,
+  loadCustomMuscles,
   loadPlannedWorkouts,
   loadPreferences,
   loadSettings,
   loadSyncQueue,
   loadWorkouts,
   saveCustomExercises,
+  saveCustomMuscles,
   saveLastSyncedAt,
   savePlannedWorkouts,
   savePreferences,
@@ -104,6 +106,7 @@ export function extractExtendedSettings(s: UserSettings): Record<string, unknown
     weeklyDigest: s.weeklyDigest ?? null,
     physicalTherapy: s.physicalTherapy ?? null,
     ptFullAppTrialStartedAt: s.ptFullAppTrialStartedAt ?? null,
+    customMuscles: loadCustomMuscles(),
   };
 }
 
@@ -565,11 +568,61 @@ async function applyOpToCloud(userId: string, op: SyncOp): Promise<void> {
       strava_activity_id: w.stravaActivityId ?? null,
       updated_at: w.updatedAt,
     };
-    const { error: wErr } = await sb.from('workouts').upsert({
+    const workoutWithEffort = {
       ...baseWorkoutRow,
       session_rpe: sanitizeSessionRpe(w.sessionRpe),
       pain_score: sanitizePainScore(w.painScore),
+    };
+    const exRows = w.exercises.map((ex, idx) => ({
+      id: ex.id,
+      workout_id: w.id,
+      user_id: userId,
+      exercise_id: ex.exerciseId,
+      order_index: idx,
+      superset_group: ex.supersetGroup,
+      target_rep_min: ex.targetRepMin,
+      target_rep_max: ex.targetRepMax,
+      rest_sec: ex.restSec,
+      effort_rating: ex.effortRating,
+      updated_at: ex.updatedAt,
+    }));
+    const setRows = w.exercises.flatMap((ex) =>
+      ex.sets.map((s, sIdx) => ({
+        id: s.id,
+        workout_exercise_id: ex.id,
+        workout_id: w.id,
+        user_id: userId,
+        set_index: sIdx,
+        is_warmup: s.isWarmup,
+        weight: Number(s.weight) || 0,
+        reps: Math.round(Number(s.reps) || 0),
+        completed: s.completed,
+        is_pr: s.isPr,
+        completed_at: s.completedAt,
+        updated_at: s.updatedAt,
+      }))
+    );
+
+    // Prefer single atomic DB transaction RPC when available
+    const rpcRes = await sb.rpc('upsert_workout_atomic', {
+      p_workout: workoutWithEffort,
+      p_exercises: exRows,
+      p_sets: setRows,
     });
+    if (!rpcRes.error) {
+      return;
+    }
+    const rpcCode = (rpcRes.error as { code?: string }).code ?? '';
+    const rpcMsg = (rpcRes.error as { message?: string }).message ?? '';
+    const isMissingRpc =
+      rpcCode === 'PGRST202' ||
+      rpcCode === '42883' ||
+      rpcMsg.includes('upsert_workout_atomic');
+    if (!isMissingRpc) {
+      throw rpcRes.error;
+    }
+
+    const { error: wErr } = await sb.from('workouts').upsert(workoutWithEffort);
     if (wErr) {
       if (wErr.code === '42703' || wErr.code === 'PGRST204') {
         const { error: fallbackErr } = await sb.from('workouts').upsert(baseWorkoutRow);
@@ -593,39 +646,10 @@ async function applyOpToCloud(userId: string, op: SyncOp): Promise<void> {
       .eq('user_id', userId);
     if (delExErr) throw delExErr;
 
-    if (w.exercises.length > 0) {
-      const exRows = w.exercises.map((ex, idx) => ({
-        id: ex.id,
-        workout_id: w.id,
-        user_id: userId,
-        exercise_id: ex.exerciseId,
-        order_index: idx,
-        superset_group: ex.supersetGroup,
-        target_rep_min: ex.targetRepMin,
-        target_rep_max: ex.targetRepMax,
-        rest_sec: ex.restSec,
-        effort_rating: ex.effortRating,
-        updated_at: ex.updatedAt,
-      }));
+    if (exRows.length > 0) {
       const { error: exErr } = await sb.from('workout_exercises').insert(exRows);
       if (exErr) throw exErr;
 
-      const setRows = w.exercises.flatMap((ex) =>
-        ex.sets.map((s, sIdx) => ({
-          id: s.id,
-          workout_exercise_id: ex.id,
-          workout_id: w.id,
-          user_id: userId,
-          set_index: sIdx,
-          is_warmup: s.isWarmup,
-          weight: Number(s.weight) || 0,
-          reps: Math.round(Number(s.reps) || 0),
-          completed: s.completed,
-          is_pr: s.isPr,
-          completed_at: s.completedAt,
-          updated_at: s.updatedAt,
-        }))
-      );
       if (setRows.length > 0) {
         const { error: sErr } = await sb.from('workout_sets').insert(setRows);
         if (sErr) throw sErr;
@@ -634,42 +658,122 @@ async function applyOpToCloud(userId: string, op: SyncOp): Promise<void> {
   }
 }
 
+const MAX_SYNC_ATTEMPTS = 3;
+const PAGE_SIZE = 1000;
+
+function isPermanentSyncError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const e = err as { code?: string; status?: number };
+  if (typeof e.code === 'string' && (e.code.startsWith('22') || e.code.startsWith('23'))) {
+    return true;
+  }
+  return e.status === 400 || e.status === 404 || e.status === 409 || e.status === 422;
+}
+
+let activeFlushPromise: Promise<{
+  flushed: number;
+  remaining: number;
+  error: string | null;
+}> | null = null;
+
+async function fetchAllUserRows<T>(
+  table: string,
+  userId: string,
+  orderCol: string,
+  ascending: boolean,
+  tieBreakerCol = 'id'
+): Promise<T[]> {
+  const sb = getSupabaseClient();
+  if (!sb) return [];
+  const rows: T[] = [];
+  let offset = 0;
+  while (true) {
+    let query = sb
+      .from(table)
+      .select('*')
+      .eq('user_id', userId)
+      .order(orderCol, { ascending });
+    if (tieBreakerCol && tieBreakerCol !== orderCol) {
+      query = query.order(tieBreakerCol, { ascending: true });
+    }
+    const { data, error } = await query.range(offset, offset + PAGE_SIZE - 1);
+    if (error) throw error;
+    const page = (data ?? []) as T[];
+    rows.push(...page);
+    if (page.length < PAGE_SIZE) break;
+    offset += PAGE_SIZE;
+  }
+  return rows;
+}
+
 export async function flushSyncQueue(userId: string): Promise<{
   flushed: number;
   remaining: number;
   error: string | null;
 }> {
-  const queue = loadSyncQueue();
-  if (queue.length === 0) return { flushed: 0, remaining: 0, error: null };
-  if (typeof navigator !== 'undefined' && !navigator.onLine) {
-    return { flushed: 0, remaining: queue.length, error: null };
+  if (activeFlushPromise) {
+    return activeFlushPromise;
   }
 
-  let flushed = 0;
-  const remaining: SyncOp[] = [];
-
-  for (let i = 0; i < queue.length; i++) {
-    const op = queue[i];
-    try {
-      await applyOpToCloud(userId, op);
-      flushed++;
-    } catch (err) {
-      remaining.push(...queue.slice(i));
-      saveSyncQueue(remaining);
-      return {
-        flushed,
-        remaining: remaining.length,
-        error: err instanceof Error ? err.message : 'Sync failed',
-      };
+  activeFlushPromise = (async () => {
+    const snapshot = loadSyncQueue();
+    if (snapshot.length === 0) return { flushed: 0, remaining: 0, error: null };
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      return { flushed: 0, remaining: snapshot.length, error: null };
     }
-  }
 
-  saveSyncQueue([]);
-  saveLastSyncedAt(new Date().toISOString());
-  return { flushed, remaining: 0, error: null };
+    let flushed = 0;
+    let firstError: string | null = null;
+    const succeededIds = new Set<string>();
+    const quarantinedIds = new Set<string>();
+    const attemptUpdates = new Map<string, number>();
+
+    for (const op of snapshot) {
+      try {
+        await applyOpToCloud(userId, op);
+        succeededIds.add(op.id);
+        flushed++;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Sync failed';
+        if (!firstError) firstError = msg;
+        const nextAttempts = (op.attempts ?? 0) + 1;
+        if (isPermanentSyncError(err) && nextAttempts >= MAX_SYNC_ATTEMPTS) {
+          quarantinedIds.add(op.id);
+          console.warn('[sync] Quarantined failing sync op after retries:', op.type, op.id, msg);
+        } else {
+          attemptUpdates.set(op.id, nextAttempts);
+        }
+      }
+    }
+
+    // Re-read queue so operations enqueued concurrently during network calls are never lost
+    const latestQueue = loadSyncQueue();
+    const nextQueue = latestQueue
+      .filter((op) => !succeededIds.has(op.id) && !quarantinedIds.has(op.id))
+      .map((op) =>
+        attemptUpdates.has(op.id) ? { ...op, attempts: attemptUpdates.get(op.id) } : op
+      );
+
+    saveSyncQueue(nextQueue);
+    if (flushed > 0) {
+      saveLastSyncedAt(new Date().toISOString());
+    }
+    return {
+      flushed,
+      remaining: nextQueue.length,
+      error: nextQueue.length > 0 ? firstError : null,
+    };
+  })().finally(() => {
+    activeFlushPromise = null;
+  });
+
+  return activeFlushPromise;
 }
 
-export async function pullAndMergeCloud(userId: string): Promise<{
+export async function pullAndMergeCloud(
+  userId: string,
+  options?: { protectRemoteSettingsIfUnowned?: boolean }
+): Promise<{
   settings: UserSettings;
   workouts: Workout[];
   preferences: Record<string, ExercisePreference>;
@@ -687,49 +791,67 @@ export async function pullAndMergeCloud(userId: string): Promise<{
     };
   }
 
+  // If this browser just claimed an existing cloud account with no prior owner,
+  // avoid pushing pre-sign-in anonymous onboarding settings over remote user_settings.
+  if (options?.protectRemoteSettingsIfUnowned) {
+    const existingRemoteCheck = await sb
+      .from('user_settings')
+      .select('user_id')
+      .eq('user_id', userId)
+      .maybeSingle();
+    if (!existingRemoteCheck.error && existingRemoteCheck.data) {
+      const q = loadSyncQueue().filter((op) => op.type !== 'upsert_settings');
+      saveSyncQueue(q);
+    }
+  }
+
+  const prePullQueue = loadSyncQueue();
+  const pendingDeleteWorkoutIds = new Set(
+    prePullQueue
+      .filter((op): op is Extract<SyncOp, { type: 'delete_workout' }> => op.type === 'delete_workout')
+      .map((op) => op.payload.workoutId)
+  );
+  const pendingDeletePlannedIds = new Set(
+    prePullQueue
+      .filter(
+        (op): op is Extract<SyncOp, { type: 'delete_planned_workout' }> =>
+          op.type === 'delete_planned_workout'
+      )
+      .map((op) => op.payload.plannedId)
+  );
+
   await flushSyncQueue(userId);
 
   const [
     settingsRes,
     prefsRes,
     customExRes,
-    workoutsRes,
-    exercisesRes,
-    setsRes,
-    plannedRes,
+    workoutRows,
+    exerciseRows,
+    setRows,
+    plannedRows,
   ] = await Promise.all([
-      sb.from('user_settings').select('*').eq('user_id', userId).maybeSingle(),
-      sb.from('exercise_preferences').select('*').eq('user_id', userId),
-      sb.from('custom_exercises').select('*').eq('user_id', userId),
-      sb
-        .from('workouts')
-        .select('*')
-        .eq('user_id', userId)
-        .order('completed_at', { ascending: false }),
-      sb
-        .from('workout_exercises')
-        .select('*')
-        .eq('user_id', userId)
-        .order('order_index', { ascending: true }),
-      sb
-        .from('workout_sets')
-        .select('*')
-        .eq('user_id', userId)
-        .order('set_index', { ascending: true }),
-      sb
-        .from('planned_workouts')
-        .select('*')
-        .eq('user_id', userId)
-        .order('scheduled_date', { ascending: true }),
-    ]);
+    sb.from('user_settings').select('*').eq('user_id', userId).maybeSingle(),
+    sb.from('exercise_preferences').select('*').eq('user_id', userId),
+    sb.from('custom_exercises').select('*').eq('user_id', userId),
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    fetchAllUserRows<any>('workouts', userId, 'completed_at', false, 'id'),
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    fetchAllUserRows<any>('workout_exercises', userId, 'order_index', true, 'id'),
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    fetchAllUserRows<any>('workout_sets', userId, 'set_index', true, 'id'),
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    fetchAllUserRows<any>('planned_workouts', userId, 'scheduled_date', true, 'id'),
+  ]);
 
   if (settingsRes.error) throw settingsRes.error;
   if (prefsRes.error) throw prefsRes.error;
   if (customExRes.error) throw customExRes.error;
-  if (workoutsRes.error) throw workoutsRes.error;
-  if (exercisesRes.error) throw exercisesRes.error;
-  if (setsRes.error) throw setsRes.error;
-  if (plannedRes.error) throw plannedRes.error;
+
+  const workoutsRes = { data: workoutRows };
+  const exercisesRes = { data: exerciseRows };
+  const setsRes = { data: setRows };
+  const plannedRes = { data: plannedRows };
 
   const localSettings = loadSettings();
   let mergedSettings = localSettings;
@@ -737,7 +859,13 @@ export async function pullAndMergeCloud(userId: string): Promise<{
     const remote = settingsRes.data;
     const remoteTs = new Date(remote.updated_at).getTime();
     const localTs = new Date(localSettings.updatedAt).getTime();
-    if (remoteTs >= localTs) {
+    const remotePrefs =
+      remote.preferences_json &&
+      typeof remote.preferences_json === 'object' &&
+      !Array.isArray(remote.preferences_json)
+        ? (remote.preferences_json as Record<string, unknown>)
+        : {};
+    if (options?.protectRemoteSettingsIfUnowned || remoteTs >= localTs) {
       const remoteSplit = normalizeSplitId(remote.active_split);
       const remoteModifier =
         (remote.training_modifier as TrainingModifier) ?? DEFAULT_SETTINGS.trainingModifier;
@@ -783,6 +911,9 @@ export async function pullAndMergeCloud(userId: string): Promise<{
         updatedAt: remote.updated_at,
       };
       saveSettings(mergedSettings);
+      if (Array.isArray(remotePrefs.customMuscles) && remotePrefs.customMuscles.length > 0) {
+        saveCustomMuscles(remotePrefs.customMuscles.map(String));
+      }
     }
   } else if (new Date(localSettings.updatedAt).getTime() > 0) {
     enqueueSyncOp({ type: 'upsert_settings', payload: localSettings });
@@ -899,14 +1030,19 @@ export async function pullAndMergeCloud(userId: string): Promise<{
 
   const localWorkouts = loadWorkouts();
   const byId = new Map<string, Workout>();
-  for (const rw of remoteWorkouts) byId.set(rw.id, rw);
+  for (const rw of remoteWorkouts) {
+    if (pendingDeleteWorkoutIds.has(rw.id)) continue;
+    byId.set(rw.id, rw);
+  }
   for (const lw of localWorkouts) {
+    if (pendingDeleteWorkoutIds.has(lw.id)) continue;
     const existing = byId.get(lw.id);
     if (!existing) {
       byId.set(lw.id, lw);
       enqueueSyncOp({ type: 'upsert_workout', payload: lw });
     } else if (new Date(lw.updatedAt).getTime() > new Date(existing.updatedAt).getTime()) {
       byId.set(lw.id, lw);
+      enqueueSyncOp({ type: 'upsert_workout', payload: lw });
     }
   }
 
@@ -923,6 +1059,7 @@ export async function pullAndMergeCloud(userId: string): Promise<{
   const localPlannedById = new Map(localPlanned.map((lp) => [lp.id, lp]));
   const plannedMap = new Map<string, PlannedWorkout>();
   for (const row of plannedRes.data ?? []) {
+    if (pendingDeletePlannedIds.has(String(row.id))) continue;
     const completedStravaActivityId =
       row.completed_strava_activity_id != null
         ? Number(row.completed_strava_activity_id)
@@ -1004,6 +1141,7 @@ export async function pullAndMergeCloud(userId: string): Promise<{
     });
   }
   for (const lp of localPlanned) {
+    if (pendingDeletePlannedIds.has(lp.id)) continue;
     const existing = plannedMap.get(lp.id);
     if (!existing) {
       plannedMap.set(lp.id, lp);

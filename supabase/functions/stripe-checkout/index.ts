@@ -51,10 +51,11 @@ function normalizeEmailForAntiAbuse(email: string): string {
   if (atIdx <= 0) return trimmed;
   let local = trimmed.slice(0, atIdx);
   let domain = trimmed.slice(atIdx + 1);
+  // Strip +tag sub-addressing across all email domains
+  const plusIdx = local.indexOf("+");
+  if (plusIdx >= 0) local = local.slice(0, plusIdx);
   if (domain === "googlemail.com") domain = "gmail.com";
   if (domain === "gmail.com") {
-    const plusIdx = local.indexOf("+");
-    if (plusIdx >= 0) local = local.slice(0, plusIdx);
     local = local.replaceAll(".", "");
   }
   return `${local}@${domain}`;
@@ -99,8 +100,9 @@ async function flushPendingReferralCredit(params: {
   userId: string;
   stripeCustomerId: string;
   pendingCents: number;
+  earnedCents?: number;
 }): Promise<boolean> {
-  const { admin, stripeSecretKey, userId, stripeCustomerId, pendingCents } = params;
+  const { admin, stripeSecretKey, userId, stripeCustomerId, pendingCents, earnedCents = 0 } = params;
   if (!stripeSecretKey || !stripeCustomerId || pendingCents <= 0) return false;
 
   const txnForm = new URLSearchParams({
@@ -117,7 +119,7 @@ async function flushPendingReferralCredit(params: {
       headers: {
         Authorization: `Bearer ${stripeSecretKey}`,
         "Content-Type": "application/x-www-form-urlencoded",
-        "Idempotency-Key": `flush-ref-${userId}-${pendingCents}`,
+        "Idempotency-Key": `flush-ref-${userId}-${earnedCents}-${pendingCents}`,
       },
       body: txnForm.toString(),
     }
@@ -189,6 +191,9 @@ function resolveTarget50CentsForCharge(
 }
 
 async function inspectStripeAdjustmentEligibility(params: {
+  admin: ReturnType<typeof createClient>;
+  userId: string;
+  appUnlocked: boolean;
   stripeSecretKey: string;
   stripeCustomerId: string;
   tempohqCouponId: string;
@@ -197,10 +202,18 @@ async function inspectStripeAdjustmentEligibility(params: {
   chargeCandidates: ChargeCandidate[];
   subIdsToDiscount: string[];
 }> {
-  const { stripeSecretKey, stripeCustomerId, tempohqCouponId, priceIds } = params;
+  const {
+    admin,
+    userId,
+    appUnlocked,
+    stripeSecretKey,
+    stripeCustomerId,
+    tempohqCouponId,
+    priceIds,
+  } = params;
   const cutoffSec = Math.floor(Date.now() / 1000) - ADJUSTMENT_WINDOW_SEC;
 
-  const [chargesRes, subsRes] = await Promise.all([
+  const [chargesRes, subsRes, giftRes] = await Promise.all([
     fetch(
       `https://api.stripe.com/v1/charges?customer=${encodeURIComponent(stripeCustomerId)}&limit=15`,
       { headers: { Authorization: `Bearer ${stripeSecretKey}` } }
@@ -209,19 +222,41 @@ async function inspectStripeAdjustmentEligibility(params: {
       `https://api.stripe.com/v1/subscriptions?customer=${encodeURIComponent(stripeCustomerId)}&status=all&limit=10`,
       { headers: { Authorization: `Bearer ${stripeSecretKey}` } }
     ),
+    admin
+      .from("gift_purchases")
+      .select("stripe_checkout_session_id, stripe_payment_intent_id")
+      .eq("purchaser_user_id", userId),
   ]);
 
   const chargesJson = chargesRes.ok ? await chargesRes.json() : { data: [] };
   const subsJson = subsRes.ok ? await subsRes.json() : { data: [] };
+  const giftPaymentIntents = new Set<string>();
+  for (const g of giftRes.data ?? []) {
+    if (g.stripe_payment_intent_id) {
+      giftPaymentIntents.add(String(g.stripe_payment_intent_id));
+    }
+  }
 
   const chargeCandidates: ChargeCandidate[] = [];
+  let appUnlockCandidatesIncluded = 0;
   for (const ch of Array.isArray(chargesJson?.data) ? chargesJson.data : []) {
     if (!ch?.paid || ch?.status !== "succeeded") continue;
     if (Number(ch.created ?? 0) < cutoffSec) continue;
+    const chMeta = (ch.metadata as Record<string, unknown> | undefined) ?? {};
+    if (String(chMeta.product ?? "") === "gift_app_unlock") continue;
+    const piId = ch.payment_intent ? String(ch.payment_intent) : "";
+    if (piId && giftPaymentIntents.has(piId)) continue;
+
     const captured = Number(ch.amount_captured ?? ch.amount ?? 0);
     const refunded = Number(ch.amount_refunded ?? 0);
     const net = captured - refunded;
     if (net <= 0) continue;
+
+    const isUnlockAmount = net === 2499 || net === 1999;
+    if (isUnlockAmount) {
+      if (!appUnlocked || appUnlockCandidatesIncluded >= 1) continue;
+      appUnlockCandidatesIncluded += 1;
+    }
 
     const target50 = resolveTarget50CentsForCharge(net, priceIds);
     if (target50 == null || net <= target50) continue;
@@ -535,7 +570,7 @@ Deno.serve(async (req: Request) => {
       admin
         .from("user_entitlements")
         .select(
-          "stripe_customer_id, tempohq_discount_eligible, tempohq_adjustment_claimed_at, referred_by_user_id, referral_credit_pending_cents"
+          "app_unlocked, stripe_customer_id, tempohq_discount_eligible, tempohq_adjustment_claimed_at, referred_by_user_id, referral_credit_earned_cents, referral_credit_pending_cents"
         )
         .eq("user_id", user.id)
         .maybeSingle(),
@@ -549,9 +584,8 @@ Deno.serve(async (req: Request) => {
     const stripeCustomerId = existingEnt?.stripe_customer_id
       ? String(existingEnt.stripe_customer_id)
       : null;
-    const isTempoHqDiscountEligible = Boolean(
-      existingEnt?.tempohq_discount_eligible || activeTempoLink
-    );
+    // Require an active TempoHQ link at checkout/adjustment time so disconnected accounts cannot keep the 50% discount
+    const isTempoHqDiscountEligible = Boolean(activeTempoLink);
 
     if (action === "check_tempohq_adjustment") {
       const alreadyClaimed = Boolean(existingEnt?.tempohq_adjustment_claimed_at);
@@ -567,6 +601,9 @@ Deno.serve(async (req: Request) => {
 
       const { chargeCandidates, subIdsToDiscount } =
         await inspectStripeAdjustmentEligibility({
+          admin,
+          userId: user.id,
+          appUnlocked: Boolean(existingEnt?.app_unlocked),
           stripeSecretKey,
           stripeCustomerId,
           tempohqCouponId,
@@ -613,6 +650,9 @@ Deno.serve(async (req: Request) => {
 
       const { chargeCandidates, subIdsToDiscount } =
         await inspectStripeAdjustmentEligibility({
+          admin,
+          userId: user.id,
+          appUnlocked: Boolean(existingEnt?.app_unlocked),
           stripeSecretKey,
           stripeCustomerId,
           tempohqCouponId,
@@ -807,6 +847,15 @@ Deno.serve(async (req: Request) => {
       }
 
       const isBundleTrial = product === "app_unlock_with_sync_trial";
+      if (
+        (product === "app_unlock" || isBundleTrial) &&
+        Boolean(existingEnt?.app_unlocked)
+      ) {
+        return jsonResponse(
+          { error: "Foundry App Unlock is already active on your account." },
+          409
+        );
+      }
       let priceId = priceAppUnlock;
       let mode: "payment" | "subscription" = "payment";
 
@@ -843,6 +892,7 @@ Deno.serve(async (req: Request) => {
           userId: user.id,
           stripeCustomerId,
           pendingCents: Number(existingEnt?.referral_credit_pending_cents ?? 0),
+          earnedCents: Number(existingEnt?.referral_credit_earned_cents ?? 0),
         });
       }
 
@@ -1004,6 +1054,9 @@ Deno.serve(async (req: Request) => {
         "metadata[product]": "gift_app_unlock",
         "metadata[gift_id]": createdGift.id,
         "metadata[gift_code]": createdGift.gift_code,
+        "payment_intent_data[metadata][product]": "gift_app_unlock",
+        "payment_intent_data[metadata][foundry_user_id]": user.id,
+        "payment_intent_data[metadata][gift_id]": createdGift.id,
         "branding_settings[display_name]": "Foundry Lift",
         "branding_settings[background_color]": "#F4F6FA",
         "branding_settings[button_color]": "#E94A27",

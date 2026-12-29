@@ -490,6 +490,9 @@ Deno.serve(async (req: Request) => {
           .update({
             status: "paid",
             stripe_checkout_session_id: obj.id ? String(obj.id) : null,
+            stripe_payment_intent_id: obj.payment_intent
+              ? String(obj.payment_intent)
+              : null,
             amount_cents: Number(obj.amount_total ?? 0),
             updated_at: nowIso,
           })
@@ -594,111 +597,146 @@ Deno.serve(async (req: Request) => {
         }
         const { error: dbErr } = await admin.from("user_entitlements").upsert(upsertPayload);
         if (dbErr) {
+          if (dbErr.code === "23503") {
+            return jsonResponse({ received: true, ignored: "deleted_user" });
+          }
           return jsonResponse({ error: dbErr.message }, 500);
         }
 
         // Reward referrer ($7.50 Stripe credit per paid unlock, capped at 10 referrals / 5 years)
-        const { data: pendingRef } = await admin
-          .from("referrals")
-          .select("id, referrer_user_id")
-          .eq("referred_user_id", userId)
-          .eq("status", "signed_up")
-          .maybeSingle();
+        const shouldRewardReferral =
+          paymentStatus === "paid" && Number(obj.amount_total ?? 0) > 0;
+        const { data: pendingRef } = shouldRewardReferral
+          ? await admin
+              .from("referrals")
+              .select("id, referrer_user_id")
+              .eq("referred_user_id", userId)
+              .eq("status", "signed_up")
+              .maybeSingle()
+          : { data: null };
 
         if (pendingRef?.id && pendingRef?.referrer_user_id) {
           const referrerUserId = String(pendingRef.referrer_user_id);
-          const { data: refEnt } = await admin
-            .from("user_entitlements")
-            .select(
-              "stripe_customer_id, referral_rewarded_count, referral_credit_earned_cents, referral_credit_pending_cents"
-            )
-            .eq("user_id", referrerUserId)
-            .maybeSingle();
+          let claimedOutcome = "";
+          let nextCount = 0;
+          let nextEarned = 0;
+          let nextPending = 0;
+          let refStripeCustomerId = "";
 
-          const currentCount = Number(refEnt?.referral_rewarded_count ?? 0);
-          if (currentCount >= REFERRAL_MAX_REWARDED) {
-            await admin
-              .from("referrals")
-              .update({
-                status: "capped",
-                reward_cents: 0,
-                rewarded_at: nowIso,
-              })
-              .eq("id", pendingRef.id)
-              .eq("status", "signed_up");
+          // Prefer atomic Postgres RPC (eliminates concurrent referral cap race)
+          const { data: atomicRes, error: atomicErr } = await admin.rpc(
+            "claim_referral_reward_atomic",
+            {
+              p_referral_id: pendingRef.id,
+              p_reward_cents: REFERRAL_REWARD_CENTS,
+              p_max_rewarded: REFERRAL_MAX_REWARDED,
+              p_max_credit_cents: REFERRAL_MAX_CREDIT_CENTS,
+            }
+          );
+
+          if (!atomicErr && atomicRes && typeof atomicRes === "object") {
+            const resObj = atomicRes as Record<string, unknown>;
+            claimedOutcome = String(resObj.outcome ?? "");
+            nextCount = Number(resObj.next_count ?? 0);
+            nextEarned = Number(resObj.next_earned_cents ?? 0);
+            nextPending = Number(resObj.current_pending_cents ?? 0);
+            refStripeCustomerId = resObj.stripe_customer_id
+              ? String(resObj.stripe_customer_id)
+              : "";
           } else {
-            const { data: claimedRow } = await admin
-              .from("referrals")
-              .update({
-                status: "rewarded",
-                reward_cents: REFERRAL_REWARD_CENTS,
-                rewarded_at: nowIso,
-              })
-              .eq("id", pendingRef.id)
-              .eq("status", "signed_up")
-              .select("id")
+            // Fallback path if RPC is not yet present
+            const { data: refEnt } = await admin
+              .from("user_entitlements")
+              .select(
+                "stripe_customer_id, referral_rewarded_count, referral_credit_earned_cents, referral_credit_pending_cents"
+              )
+              .eq("user_id", referrerUserId)
               .maybeSingle();
 
-            if (claimedRow?.id) {
-              const nextCount = Math.min(REFERRAL_MAX_REWARDED, currentCount + 1);
-              const nextEarned = Math.min(
-                REFERRAL_MAX_CREDIT_CENTS,
-                Number(refEnt?.referral_credit_earned_cents ?? 0) + REFERRAL_REWARD_CENTS
-              );
-              let nextPending = Number(refEnt?.referral_credit_pending_cents ?? 0);
-              let appliedDirectlyToStripe = false;
-              let stripeTxnId: string | null = null;
-
-              const refStripeCustomerId = refEnt?.stripe_customer_id
-                ? String(refEnt.stripe_customer_id)
-                : "";
-              if (refStripeCustomerId && stripeSecretKey) {
-                try {
-                  const txnForm = new URLSearchParams({
-                    amount: String(-REFERRAL_REWARD_CENTS),
-                    currency: "usd",
-                    description:
-                      "Foundry Lift referral reward — 50% Annual Sync Pass credit",
-                    "metadata[referral_id]": String(pendingRef.id),
-                    "metadata[referrer_user_id]": referrerUserId,
-                  });
-                  const txnRes = await fetch(
-                    `https://api.stripe.com/v1/customers/${encodeURIComponent(refStripeCustomerId)}/balance_transactions`,
-                    {
-                      method: "POST",
-                      headers: {
-                        Authorization: `Bearer ${stripeSecretKey}`,
-                        "Content-Type": "application/x-www-form-urlencoded",
-                        "Idempotency-Key": `referral-reward-${pendingRef.id}`,
-                      },
-                      body: txnForm.toString(),
-                    }
-                  );
-                  if (txnRes.ok) {
-                    const txnJson = (await txnRes.json().catch(() => ({}))) as {
-                      id?: string;
-                    };
-                    if (txnJson?.id) {
-                      appliedDirectlyToStripe = true;
-                      stripeTxnId = String(txnJson.id);
-                      await admin
-                        .from("referrals")
-                        .update({ stripe_balance_txn_id: stripeTxnId })
-                        .eq("id", pendingRef.id);
-                    }
-                  }
-                } catch {
-                  appliedDirectlyToStripe = false;
-                }
-              }
-
-              if (!appliedDirectlyToStripe) {
-                nextPending = Math.min(
+            const currentCount = Number(refEnt?.referral_rewarded_count ?? 0);
+            if (currentCount >= REFERRAL_MAX_REWARDED) {
+              await admin
+                .from("referrals")
+                .update({ status: "capped", reward_cents: 0, rewarded_at: nowIso })
+                .eq("id", pendingRef.id)
+                .eq("status", "signed_up");
+              claimedOutcome = "capped";
+            } else {
+              const { data: claimedRow } = await admin
+                .from("referrals")
+                .update({
+                  status: "rewarded",
+                  reward_cents: REFERRAL_REWARD_CENTS,
+                  rewarded_at: nowIso,
+                })
+                .eq("id", pendingRef.id)
+                .eq("status", "signed_up")
+                .select("id")
+                .maybeSingle();
+              if (claimedRow?.id) {
+                claimedOutcome = "rewarded";
+                nextCount = Math.min(REFERRAL_MAX_REWARDED, currentCount + 1);
+                nextEarned = Math.min(
                   REFERRAL_MAX_CREDIT_CENTS,
-                  nextPending + REFERRAL_REWARD_CENTS
+                  Number(refEnt?.referral_credit_earned_cents ?? 0) + REFERRAL_REWARD_CENTS
                 );
+                nextPending = Number(refEnt?.referral_credit_pending_cents ?? 0);
+                refStripeCustomerId = refEnt?.stripe_customer_id
+                  ? String(refEnt.stripe_customer_id)
+                  : "";
               }
+            }
+          }
 
+          if (claimedOutcome === "rewarded") {
+            let appliedDirectlyToStripe = false;
+            let stripeTxnId: string | null = null;
+
+            if (refStripeCustomerId && stripeSecretKey) {
+              try {
+                const txnForm = new URLSearchParams({
+                  amount: String(-REFERRAL_REWARD_CENTS),
+                  currency: "usd",
+                  description:
+                    "Foundry Lift referral reward — 50% Annual Sync Pass credit",
+                  "metadata[referral_id]": String(pendingRef.id),
+                  "metadata[referrer_user_id]": referrerUserId,
+                });
+                const txnRes = await fetch(
+                  `https://api.stripe.com/v1/customers/${encodeURIComponent(refStripeCustomerId)}/balance_transactions`,
+                  {
+                    method: "POST",
+                    headers: {
+                      Authorization: `Bearer ${stripeSecretKey}`,
+                      "Content-Type": "application/x-www-form-urlencoded",
+                      "Idempotency-Key": `referral-reward-${pendingRef.id}`,
+                    },
+                    body: txnForm.toString(),
+                  }
+                );
+                if (txnRes.ok) {
+                  const txnJson = (await txnRes.json().catch(() => ({}))) as {
+                    id?: string;
+                  };
+                  if (txnJson?.id) {
+                    appliedDirectlyToStripe = true;
+                    stripeTxnId = String(txnJson.id);
+                    await admin
+                      .from("referrals")
+                      .update({ stripe_balance_txn_id: stripeTxnId })
+                      .eq("id", pendingRef.id);
+                  }
+                }
+              } catch {
+                appliedDirectlyToStripe = false;
+              }
+            }
+
+            if (!appliedDirectlyToStripe) {
+              nextPending = Math.min(
+                REFERRAL_MAX_CREDIT_CENTS,
+                nextPending + REFERRAL_REWARD_CENTS
+              );
               await admin.from("user_entitlements").upsert({
                 user_id: referrerUserId,
                 referral_rewarded_count: nextCount,
@@ -706,40 +744,40 @@ Deno.serve(async (req: Request) => {
                 referral_credit_pending_cents: nextPending,
                 updated_at: nowIso,
               });
+            }
 
-              if (resendApiKey) {
-                try {
-                  const { data: refAuth } = await admin.auth.admin.getUserById(referrerUserId);
-                  const refEmail = refAuth?.user?.email?.trim() ?? "";
-                  if (refEmail) {
-                    const emailPayload = buildReferralRewardEmail({
-                      creditEarnedTotalCents: nextEarned,
-                      rewardedCount: nextCount,
-                      maxRewardedCount: REFERRAL_MAX_REWARDED,
-                      appliedDirectlyToStripe,
-                    });
-                    const fromEmail =
-                      Deno.env.get("RESEND_FROM_EMAIL") ??
-                      "Foundry <hello@foundrylift.com>";
-                    await fetch("https://api.resend.com/emails", {
-                      method: "POST",
-                      headers: {
-                        Authorization: `Bearer ${resendApiKey}`,
-                        "Content-Type": "application/json",
-                      },
-                      body: JSON.stringify({
-                        from: fromEmail,
-                        to: [refEmail],
-                        reply_to: "support@foundrylift.com",
-                        subject: emailPayload.subject,
-                        html: emailPayload.html,
-                        text: emailPayload.text,
-                      }),
-                    });
-                  }
-                } catch {
-                  // Best-effort reward email
+            if (resendApiKey) {
+              try {
+                const { data: refAuth } = await admin.auth.admin.getUserById(referrerUserId);
+                const refEmail = refAuth?.user?.email?.trim() ?? "";
+                if (refEmail) {
+                  const emailPayload = buildReferralRewardEmail({
+                    creditEarnedTotalCents: nextEarned,
+                    rewardedCount: nextCount,
+                    maxRewardedCount: REFERRAL_MAX_REWARDED,
+                    appliedDirectlyToStripe,
+                  });
+                  const fromEmail =
+                    Deno.env.get("RESEND_FROM_EMAIL") ??
+                    "Foundry <hello@foundrylift.com>";
+                  await fetch("https://api.resend.com/emails", {
+                    method: "POST",
+                    headers: {
+                      Authorization: `Bearer ${resendApiKey}`,
+                      "Content-Type": "application/json",
+                    },
+                    body: JSON.stringify({
+                      from: fromEmail,
+                      to: [refEmail],
+                      reply_to: "support@foundrylift.com",
+                      subject: emailPayload.subject,
+                      html: emailPayload.html,
+                      text: emailPayload.text,
+                    }),
+                  });
                 }
+              } catch {
+                // Best-effort reward email
               }
             }
           }
@@ -756,6 +794,9 @@ Deno.serve(async (req: Request) => {
           updated_at: nowIso,
         });
         if (dbErr) {
+          if (dbErr.code === "23503") {
+            return jsonResponse({ received: true, ignored: "deleted_user" });
+          }
           return jsonResponse({ error: dbErr.message }, 500);
         }
       }
@@ -838,6 +879,9 @@ Deno.serve(async (req: Request) => {
           updated_at: nowIso,
         });
         if (dbErr) {
+          if (dbErr.code === "23503") {
+            return jsonResponse({ received: true, ignored: "deleted_user" });
+          }
           return jsonResponse({ error: dbErr.message }, 500);
         }
       } else if (customerId) {
@@ -974,6 +1018,57 @@ Deno.serve(async (req: Request) => {
       }
 
       return jsonResponse({ received: true, event: event.type, emailed });
+    }
+
+    if (event.type === "charge.refunded" || event.type === "charge.dispute.created") {
+      const isDispute = event.type === "charge.dispute.created";
+      const amount = Number(obj.amount ?? 0);
+      const amountRefunded = Number(obj.amount_refunded ?? 0);
+      const isFullRefund = isDispute || (amount > 0 && amountRefunded >= amount);
+      if (!isFullRefund) {
+        return jsonResponse({ received: true, ignored: "partial_refund" });
+      }
+
+      const piId = obj.payment_intent ? String(obj.payment_intent) : "";
+      const customerId = obj.customer ? String(obj.customer) : "";
+      const metadata = (obj.metadata as Record<string, unknown> | undefined) ?? {};
+      const productMeta = String(metadata.product ?? "");
+
+      if (piId) {
+        const { data: giftRow } = await admin
+          .from("gift_purchases")
+          .select("id, status, redeemed_by_user_id")
+          .eq("stripe_payment_intent_id", piId)
+          .maybeSingle();
+
+        if (giftRow?.id) {
+          await admin
+            .from("gift_purchases")
+            .update({ status: "refunded", updated_at: nowIso })
+            .eq("id", giftRow.id);
+          return jsonResponse({ received: true, event: event.type, giftRefunded: true });
+        }
+      }
+
+      if (
+        customerId &&
+        (productMeta === "app_unlock" ||
+          productMeta === "app_unlock_with_sync_trial" ||
+          isDispute ||
+          amount === 1999 ||
+          amount === 2499)
+      ) {
+        await admin
+          .from("user_entitlements")
+          .update({
+            app_unlocked: false,
+            updated_at: nowIso,
+          })
+          .eq("stripe_customer_id", customerId);
+        return jsonResponse({ received: true, event: event.type, unlockRevoked: true });
+      }
+
+      return jsonResponse({ received: true, ignored: "unmatched_refund" });
     }
 
     return jsonResponse({ received: true, ignored: event.type });

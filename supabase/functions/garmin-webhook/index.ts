@@ -35,6 +35,19 @@ function isMissingColumnError(error: { code?: string; message?: string } | null)
   return msg.includes("does not exist") || msg.includes("Could not find the");
 }
 
+function constantTimeEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
+const MAX_WEBHOOK_BODY_BYTES = 2_000_000;
+const MAX_BATCH_ITEMS = 50;
+const MAX_FIT_BYTES = 5 * 1024 * 1024;
+
 function isAllowedGarminCallbackUrl(rawUrl: string): boolean {
   try {
     const parsed = new URL(rawUrl);
@@ -751,9 +764,19 @@ Deno.serve(async (req: Request) => {
         req.headers.get("x-garmin-webhook-secret") ??
         url.searchParams.get("secret") ??
         "";
-      if (provided !== webhookSecret) {
+      if (!constantTimeEqual(provided, webhookSecret)) {
         return jsonResponse({ error: "Forbidden" }, 403);
       }
+    }
+
+    const contentLengthHeader = Number(req.headers.get("content-length") ?? 0);
+    if (Number.isFinite(contentLengthHeader) && contentLengthHeader > MAX_WEBHOOK_BODY_BYTES) {
+      return jsonResponse({ error: "Payload too large" }, 413);
+    }
+
+    const rawText = await req.text();
+    if (rawText.length > MAX_WEBHOOK_BODY_BYTES) {
+      return jsonResponse({ error: "Payload too large" }, 413);
     }
 
     const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
@@ -767,47 +790,27 @@ Deno.serve(async (req: Request) => {
     const tokenUrl =
       Deno.env.get("GARMIN_TOKEN_URL") ??
       "https://diauth.garmin.com/di-oauth2-service/oauth/token";
+    const wellnessApiBase = (
+      Deno.env.get("GARMIN_WELLNESS_API_BASE") ??
+      "https://apis.garmin.com/wellness-api/rest"
+    ).replace(/\/+$/, "");
 
     const admin = createClient(supabaseUrl, serviceRoleKey, {
       auth: { autoRefreshToken: false, persistSession: false },
     });
 
-    const body = await req.json().catch(() => ({}));
+    const body = (() => {
+      try {
+        return JSON.parse(rawText);
+      } catch {
+        return {};
+      }
+    })();
     let deregistered = 0;
     let permissionsUpdated = 0;
     let activitiesUpserted = 0;
     let plannedMatched = 0;
     let strengthWorkoutsDecoded = 0;
-
-    if (Array.isArray(body?.deregistrations)) {
-      for (const item of body.deregistrations) {
-        const gUserId = String(item?.userId ?? "").trim();
-        if (!gUserId) continue;
-        const { error } = await admin
-          .from("garmin_connections")
-          .delete()
-          .eq("garmin_user_id", gUserId);
-        if (!error) deregistered += 1;
-      }
-    }
-
-    if (Array.isArray(body?.userPermissionsChange)) {
-      for (const item of body.userPermissionsChange) {
-        const gUserId = String(item?.userId ?? "").trim();
-        if (!gUserId) continue;
-        const perms = Array.isArray(item?.permissions)
-          ? item.permissions.map(String)
-          : [];
-        const { error } = await admin
-          .from("garmin_connections")
-          .update({
-            permissions: perms,
-            updated_at: new Date().toISOString(),
-          })
-          .eq("garmin_user_id", gUserId);
-        if (!error) permissionsUpdated += 1;
-      }
-    }
 
     const loadConnectionsMap = async (
       gUserIds: string[]
@@ -839,6 +842,100 @@ Deno.serve(async (req: Request) => {
       return map;
     };
 
+    const verifyGarminUserPermissions = async (
+      conn: GarminConnectionRow
+    ): Promise<{ status: number; permissions: string[] | null }> => {
+      const freshToken = await ensureFreshGarminToken(
+        admin,
+        conn,
+        clientId,
+        clientSecret,
+        tokenUrl
+      );
+      const permRes = await fetch(`${wellnessApiBase}/user/permissions`, {
+        headers: { Authorization: `Bearer ${freshToken}` },
+      });
+      if (!permRes.ok) {
+        return { status: permRes.status, permissions: null };
+      }
+      const permJson = await permRes.json().catch(() => null);
+      const perms = Array.isArray(permJson)
+        ? permJson.map(String)
+        : Array.isArray((permJson as { permissions?: unknown } | null)?.permissions)
+        ? ((permJson as { permissions: unknown[] }).permissions).map(String)
+        : [];
+      return { status: permRes.status, permissions: perms };
+    };
+
+    if (Array.isArray(body?.deregistrations)) {
+      const deregItems = body.deregistrations.slice(0, MAX_BATCH_ITEMS);
+      const deregIds = Array.from(
+        new Set(deregItems.map((i: Record<string, unknown>) => String(i?.userId ?? "").trim()).filter(Boolean))
+      );
+      const deregMap = webhookSecret ? new Map<string, GarminConnectionRow>() : await loadConnectionsMap(deregIds);
+
+      for (const item of deregItems) {
+        const gUserId = String(item?.userId ?? "").trim();
+        if (!gUserId) continue;
+
+        if (!webhookSecret) {
+          const conn = deregMap.get(gUserId);
+          if (!conn) continue;
+          try {
+            const check = await verifyGarminUserPermissions(conn);
+            if (check.status !== 401 && check.status !== 403 && (check.permissions?.length ?? 0) > 0) {
+              continue; // Spoofed or stale deregistration; Garmin token still reports active permissions
+            }
+          } catch {
+            continue;
+          }
+        }
+
+        const { error } = await admin
+          .from("garmin_connections")
+          .delete()
+          .eq("garmin_user_id", gUserId);
+        if (!error) deregistered += 1;
+      }
+    }
+
+    if (Array.isArray(body?.userPermissionsChange)) {
+      const permItems = body.userPermissionsChange.slice(0, MAX_BATCH_ITEMS);
+      const permIds = Array.from(
+        new Set(permItems.map((i: Record<string, unknown>) => String(i?.userId ?? "").trim()).filter(Boolean))
+      );
+      const permMap = webhookSecret ? new Map<string, GarminConnectionRow>() : await loadConnectionsMap(permIds);
+
+      for (const item of permItems) {
+        const gUserId = String(item?.userId ?? "").trim();
+        if (!gUserId) continue;
+        let perms = Array.isArray(item?.permissions)
+          ? item.permissions.map(String)
+          : [];
+
+        if (!webhookSecret) {
+          const conn = permMap.get(gUserId);
+          if (!conn) continue;
+          try {
+            const check = await verifyGarminUserPermissions(conn);
+            if (check.permissions === null) continue;
+            perms = check.permissions;
+          } catch {
+            continue;
+          }
+        }
+
+        const { error } = await admin
+          .from("garmin_connections")
+          .update({
+            permissions: perms,
+            updated_at: new Date().toISOString(),
+          })
+          .eq("garmin_user_id", gUserId);
+        if (!error) permissionsUpdated += 1;
+      }
+    }
+
     const rawActivities: Array<Record<string, unknown>> = [
       ...(Array.isArray(body?.activities) ? body.activities : []),
       ...(Array.isArray(body?.activityDetails)
@@ -847,7 +944,7 @@ Deno.serve(async (req: Request) => {
               (d?.summary as Record<string, unknown>) ?? d
           )
         : []),
-    ];
+    ].slice(0, MAX_BATCH_ITEMS);
 
     if (rawActivities.length > 0) {
       const garminUserIds = Array.from(
@@ -956,7 +1053,7 @@ Deno.serve(async (req: Request) => {
     const activityFiles: Array<Record<string, unknown>> = Array.isArray(
       body?.activityFiles
     )
-      ? body.activityFiles
+      ? body.activityFiles.slice(0, MAX_BATCH_ITEMS)
       : [];
 
     if (activityFiles.length > 0) {
@@ -1003,7 +1100,17 @@ Deno.serve(async (req: Request) => {
             continue;
           }
 
+          const fitContentLen = Number(fitRes.headers.get("content-length") ?? 0);
+          if (Number.isFinite(fitContentLen) && fitContentLen > MAX_FIT_BYTES) {
+            console.warn("[garmin-webhook] FIT file exceeds cap", gActId, fitContentLen);
+            continue;
+          }
+
           const fitBytes = new Uint8Array(await fitRes.arrayBuffer());
+          if (fitBytes.byteLength > MAX_FIT_BYTES) {
+            console.warn("[garmin-webhook] FIT payload exceeds cap", gActId, fitBytes.byteLength);
+            continue;
+          }
           const tz = conn.timezone || DEFAULT_TIMEZONE;
 
           const { data: settingsRow } = await admin

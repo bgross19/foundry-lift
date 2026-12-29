@@ -331,11 +331,13 @@ async function buildUserDigestPayload(
       admin
         .from("workout_exercises")
         .select("id, workout_id, exercise_id, order_index")
+        .eq("user_id", userId)
         .in("workout_id", thisWeekIds)
         .order("order_index", { ascending: true }),
       admin
         .from("workout_sets")
         .select("workout_exercise_id, weight, reps, completed, is_warmup, is_pr")
+        .eq("user_id", userId)
         .in("workout_id", thisWeekIds),
     ]);
 
@@ -392,11 +394,13 @@ async function buildUserDigestPayload(
         admin
           .from("workout_exercises")
           .select("id, workout_id, exercise_id")
+          .eq("user_id", userId)
           .in("workout_id", priorIds)
           .in("exercise_id", Array.from(currentBestByEx.keys())),
         admin
           .from("workout_sets")
           .select("workout_exercise_id, weight, reps, completed, is_warmup")
+          .eq("user_id", userId)
           .in("workout_id", priorIds),
       ]);
 
@@ -770,10 +774,12 @@ async function buildWrappedEmailPayload(
       admin
         .from("workout_exercises")
         .select("id, exercise_id")
+        .eq("user_id", userId)
         .in("workout_id", workoutIds),
       admin
         .from("workout_sets")
         .select("workout_exercise_id, weight, reps, completed, is_warmup, is_pr")
+        .eq("user_id", userId)
         .in("workout_id", workoutIds)
         .eq("completed", true)
         .eq("is_warmup", false),
@@ -1119,7 +1125,7 @@ Deno.serve(async (req: Request) => {
   const publicAppUrl = "https://app.foundrylift.com/";
   const unsubscribeBaseUrl = "https://app.foundrylift.com/unsubscribe";
 
-  // 1-click unsubscribe handler (GET browser link or RFC 8058 POST)
+  // 1-click unsubscribe handler: GET renders confirmation form (prevents link scanners from auto-unsubscribing); POST mutates DB (supports RFC 8058 One-Click)
   const reqUrl = new URL(req.url);
   const unsubToken = reqUrl.searchParams.get("unsubscribe")?.trim() ?? "";
   if (unsubToken) {
@@ -1129,39 +1135,58 @@ Deno.serve(async (req: Request) => {
         400
       );
     }
-    const admin = createClient(supabaseUrl, serviceRoleKey, {
-      auth: { autoRefreshToken: false, persistSession: false },
-    });
-    await Promise.all([
-      admin
-        .from("user_email_preferences")
-        .update({
-          weekly_digest_enabled: false,
-          monthly_wrapped_enabled: false,
-          annual_wrapped_enabled: false,
-          updated_at: new Date().toISOString(),
-        })
-        .eq("unsubscribe_token", unsubToken),
-      admin
-        .from("trial_lifecycle_emails")
-        .update({ opted_out: true, updated_at: new Date().toISOString() })
-        .eq("unsubscribe_token", unsubToken),
-    ]);
 
-    if (req.method === "POST") {
-      return jsonResponse({ ok: true, unsubscribed: true });
+    if (req.method === "GET") {
+      return htmlResponse(
+        `<!DOCTYPE html><html><body style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:#f8fafc;color:#0f172a;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:24px;">
+          <div style="max-width:440px;background:#ffffff;border:1px solid #e2e8f0;border-radius:16px;padding:28px;text-align:center;">
+            <div style="color:#ea580c;font-size:12px;font-weight:800;letter-spacing:0.1em;text-transform:uppercase;">FOUNDRY</div>
+            <h1 style="font-size:20px;margin:10px 0;">Confirm Email Unsubscribe</h1>
+            <p style="font-size:14px;color:#475569;line-height:1.5;">Click below to stop receiving Foundry weekly recaps and trial reminder emails.</p>
+            <form method="POST" action="${escapeHtml(reqUrl.pathname + reqUrl.search)}" style="margin-top:16px;">
+              <button type="submit" style="cursor:pointer;border:0;padding:11px 22px;border-radius:10px;background:#ea580c;color:#fff;font-weight:700;font-size:14px;">Confirm Unsubscribe</button>
+            </form>
+            <a href="${escapeHtml(publicAppUrl)}" style="display:inline-block;margin-top:14px;color:#64748b;text-decoration:underline;font-size:13px;">Cancel and return to Foundry</a>
+          </div>
+        </body></html>`
+      );
     }
 
-    return htmlResponse(
-      `<!DOCTYPE html><html><body style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:#f8fafc;color:#0f172a;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:24px;">
-        <div style="max-width:440px;background:#ffffff;border:1px solid #e2e8f0;border-radius:16px;padding:28px;text-align:center;">
-          <div style="color:#ea580c;font-size:12px;font-weight:800;letter-spacing:0.1em;text-transform:uppercase;">FOUNDRY</div>
-          <h1 style="font-size:20px;margin:10px 0;">Unsubscribed from Weekly Emails</h1>
-          <p style="font-size:14px;color:#475569;line-height:1.5;">You will no longer receive Weekly Progress Reports. You can re-enable them anytime in Settings.</p>
-          <a href="${escapeHtml(publicAppUrl)}" style="display:inline-block;margin-top:16px;padding:10px 20px;border-radius:10px;background:#ea580c;color:#fff;text-decoration:none;font-weight:700;font-size:13px;">Return to Foundry</a>
-        </div>
-      </body></html>`
-    );
+    if (req.method === "POST") {
+      const admin = createClient(supabaseUrl, serviceRoleKey, {
+        auth: { autoRefreshToken: false, persistSession: false },
+      });
+      await Promise.all([
+        admin
+          .from("user_email_preferences")
+          .update({
+            weekly_digest_enabled: false,
+            monthly_wrapped_enabled: false,
+            annual_wrapped_enabled: false,
+            updated_at: new Date().toISOString(),
+          })
+          .eq("unsubscribe_token", unsubToken),
+        admin
+          .from("trial_lifecycle_emails")
+          .update({ opted_out: true, updated_at: new Date().toISOString() })
+          .eq("unsubscribe_token", unsubToken),
+      ]);
+
+      const accept = req.headers.get("accept") ?? "";
+      if (accept.includes("text/html")) {
+        return htmlResponse(
+          `<!DOCTYPE html><html><body style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:#f8fafc;color:#0f172a;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:24px;">
+            <div style="max-width:440px;background:#ffffff;border:1px solid #e2e8f0;border-radius:16px;padding:28px;text-align:center;">
+              <div style="color:#ea580c;font-size:12px;font-weight:800;letter-spacing:0.1em;text-transform:uppercase;">FOUNDRY</div>
+              <h1 style="font-size:20px;margin:10px 0;">Unsubscribed from Weekly Emails</h1>
+              <p style="font-size:14px;color:#475569;line-height:1.5;">You will no longer receive Weekly Progress Reports. You can re-enable them anytime in Settings.</p>
+              <a href="${escapeHtml(publicAppUrl)}" style="display:inline-block;margin-top:16px;padding:10px 20px;border-radius:10px;background:#ea580c;color:#fff;text-decoration:none;font-weight:700;font-size:13px;">Return to Foundry</a>
+            </div>
+          </body></html>`
+        );
+      }
+      return jsonResponse({ ok: true, unsubscribed: true });
+    }
   }
 
   try {
@@ -1465,25 +1490,37 @@ Deno.serve(async (req: Request) => {
       }
 
       // 3. Day-5 Trial Conversion Emails (108h..156h since signup, unpaid accounts only)
-      const minTrialAgeMs = 108 * 3600 * 1000;
-      const maxTrialAgeMs = 156 * 3600 * 1000;
       const candidateUsers: Array<{ id: string; email: string }> = [];
-      let page = 1;
-      while (page <= 10) {
-        const { data: usersPage, error: usersErr } = await admin.auth.admin.listUsers({
-          page,
-          perPage: 1000,
-        });
-        if (usersErr || !usersPage?.users?.length) break;
-        for (const u of usersPage.users) {
-          if (!u.email || !u.created_at) continue;
-          const ageMs = now.getTime() - new Date(u.created_at).getTime();
-          if (ageMs >= minTrialAgeMs && ageMs <= maxTrialAgeMs) {
-            candidateUsers.push({ id: u.id, email: u.email });
+      const { data: rpcCands, error: rpcCandErr } = await admin.rpc(
+        "list_day5_trial_candidates",
+        { p_min_age_hours: 108, p_max_age_hours: 156 }
+      );
+      if (!rpcCandErr && Array.isArray(rpcCands)) {
+        for (const r of rpcCands as Array<{ user_id?: string; email?: string }>) {
+          if (r.user_id && r.email) {
+            candidateUsers.push({ id: String(r.user_id), email: String(r.email) });
           }
         }
-        if (usersPage.users.length < 1000) break;
-        page += 1;
+      } else {
+        const minTrialAgeMs = 108 * 3600 * 1000;
+        const maxTrialAgeMs = 156 * 3600 * 1000;
+        let page = 1;
+        while (page <= 10) {
+          const { data: usersPage, error: usersErr } = await admin.auth.admin.listUsers({
+            page,
+            perPage: 1000,
+          });
+          if (usersErr || !usersPage?.users?.length) break;
+          for (const u of usersPage.users) {
+            if (!u.email || !u.created_at) continue;
+            const ageMs = now.getTime() - new Date(u.created_at).getTime();
+            if (ageMs >= minTrialAgeMs && ageMs <= maxTrialAgeMs) {
+              candidateUsers.push({ id: u.id, email: u.email });
+            }
+          }
+          if (usersPage.users.length < 1000) break;
+          page += 1;
+        }
       }
 
       if (candidateUsers.length > 0) {
@@ -1558,6 +1595,7 @@ Deno.serve(async (req: Request) => {
             const { data: setRows } = await admin
               .from("workout_sets")
               .select("completed, is_warmup, is_pr")
+              .eq("user_id", cand.id)
               .in("workout_id", workoutIds)
               .eq("completed", true)
               .eq("is_warmup", false);
@@ -1752,16 +1790,23 @@ Deno.serve(async (req: Request) => {
         );
       }
       const p = (payload?.preferences as Record<string, unknown> | undefined) ?? {};
-      const appUrl =
-        typeof payload?.appUrl === "string" && payload.appUrl.startsWith("https://")
-          ? payload.appUrl
-          : publicAppUrl;
+      const appUrl = publicAppUrl;
 
       const { data: prefRow } = await admin
         .from("user_email_preferences")
-        .select("unsubscribe_token")
+        .select("unsubscribe_token, last_digest_sent_at")
         .eq("user_id", user.id)
         .maybeSingle();
+
+      if (prefRow?.last_digest_sent_at) {
+        const elapsed = Date.now() - new Date(String(prefRow.last_digest_sent_at)).getTime();
+        if (Number.isFinite(elapsed) && elapsed < 60_000) {
+          return jsonResponse(
+            { error: "Please wait 60 seconds before sending another test email." },
+            429
+          );
+        }
+      }
 
       const unsubUrl = prefRow?.unsubscribe_token
         ? `${unsubscribeBaseUrl}?token=${encodeURIComponent(String(prefRow.unsubscribe_token))}`
@@ -1825,15 +1870,25 @@ Deno.serve(async (req: Request) => {
           402
         );
       }
-      const appUrl =
-        typeof payload?.appUrl === "string" && payload.appUrl.startsWith("https://")
-          ? payload.appUrl
-          : publicAppUrl;
+      const appUrl = publicAppUrl;
       const { data: prefRow } = await admin
         .from("user_email_preferences")
-        .select("unsubscribe_token")
+        .select("unsubscribe_token, last_monthly_wrapped_sent_at, last_annual_wrapped_sent_at")
         .eq("user_id", user.id)
         .maybeSingle();
+      const lastWrapped =
+        period === "annual"
+          ? prefRow?.last_annual_wrapped_sent_at
+          : prefRow?.last_monthly_wrapped_sent_at;
+      if (lastWrapped) {
+        const elapsed = Date.now() - new Date(String(lastWrapped)).getTime();
+        if (Number.isFinite(elapsed) && elapsed < 60_000) {
+          return jsonResponse(
+            { error: "Please wait 60 seconds before sending another test Wrapped email." },
+            429
+          );
+        }
+      }
       const unsubUrl = prefRow?.unsubscribe_token
         ? `${unsubscribeBaseUrl}?token=${encodeURIComponent(String(prefRow.unsubscribe_token))}`
         : appUrl;
@@ -1882,10 +1937,22 @@ Deno.serve(async (req: Request) => {
       const admin = createClient(supabaseUrl, serviceRoleKey, {
         auth: { autoRefreshToken: false, persistSession: false },
       });
-      const appUrl =
-        typeof payload?.appUrl === "string" && payload.appUrl.startsWith("https://")
-          ? payload.appUrl
-          : publicAppUrl;
+      const appUrl = publicAppUrl;
+
+      const { data: trialPrefRow } = await admin
+        .from("trial_lifecycle_emails")
+        .select("updated_at")
+        .eq("user_id", user.id)
+        .maybeSingle();
+      if (trialPrefRow?.updated_at) {
+        const elapsed = Date.now() - new Date(String(trialPrefRow.updated_at)).getTime();
+        if (Number.isFinite(elapsed) && elapsed < 60_000) {
+          return jsonResponse(
+            { error: "Please wait 60 seconds before sending another test trial email." },
+            429
+          );
+        }
+      }
 
       const [uSettingsRes, uWorkoutsRes] = await Promise.all([
         admin.from("user_settings").select("units").eq("user_id", user.id).maybeSingle(),
@@ -1905,6 +1972,7 @@ Deno.serve(async (req: Request) => {
         const { data: setRows } = await admin
           .from("workout_sets")
           .select("completed, is_warmup, is_pr")
+          .eq("user_id", user.id)
           .in("workout_id", workoutIds)
           .eq("completed", true)
           .eq("is_warmup", false);

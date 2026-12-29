@@ -48,6 +48,33 @@ function isMissingRelationError(error: { code?: string; message?: string } | nul
   return msg.includes("Could not find the table") || msg.includes("does not exist");
 }
 
+function isAllowedOAuthRedirectUri(raw: string): boolean {
+  if (
+    raw === "com.foundrylift.app://auth-callback" ||
+    raw === "foundrylift://auth-callback"
+  ) {
+    return true;
+  }
+  try {
+    const u = new URL(raw);
+    if (
+      u.protocol === "https:" &&
+      (u.hostname === "app.foundrylift.com" || u.hostname === "foundrylift.com")
+    ) {
+      return true;
+    }
+    if (
+      (u.protocol === "http:" || u.protocol === "https:") &&
+      (u.hostname === "localhost" || u.hostname === "127.0.0.1")
+    ) {
+      return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
 function generateState(provider: CloudProvider): string {
   const bytes = crypto.getRandomValues(new Uint8Array(16));
   const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
@@ -604,6 +631,9 @@ Deno.serve(async (req: Request) => {
         );
       }
       const redirectUri = String(body?.redirectUri ?? "https://app.foundrylift.com/").trim();
+      if (!isAllowedOAuthRedirectUri(redirectUri)) {
+        return jsonResponse({ error: "Invalid redirectUri" }, 400);
+      }
       const state = generateState(provider);
       const { error: stateErr } = await admin.from("wearable_oauth_states").insert({
         state,
