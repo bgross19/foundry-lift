@@ -17,6 +17,110 @@ function jsonResponse(body: unknown, status = 200): Response {
   });
 }
 
+function isTempoHqRestTitle(rawTitle: string): boolean {
+  return /^(off|off\s+day|rest|rest\s+day|none)$/i.test(rawTitle.trim());
+}
+
+function cleanTempoHqWorkoutNotes(rawNotes: string | null | undefined): string {
+  if (!rawNotes || !rawNotes.trim()) return "";
+
+  const expandedLines = rawNotes
+    .replace(/\r\n/g, "\n")
+    .split("\n")
+    .flatMap((line) => line.split(/\s+(?=Routines\s*:)/i))
+    .flatMap((line) => line.split(/(?<!^)\s+(?=Strides\s*:)/i))
+    .map((line) => line.trim())
+    .filter(Boolean);
+
+  if (expandedLines.length === 0) return "";
+
+  const hasExplicitStridesRx = expandedLines.some((line) =>
+    /^strides\s*:\s*\S/i.test(line)
+  );
+
+  const entries: Array<{ kind: "meta" | "detail"; text: string }> = [];
+  const seenEntries = new Set<string>();
+
+  for (const line of expandedLines) {
+    let entry: { kind: "meta" | "detail"; text: string } | null = null;
+
+    const routinesMatch = line.match(/^\s*routines\s*:\s*(.+)$/i);
+    if (routinesMatch) {
+      const seenItems = new Set<string>();
+      const items: string[] = [];
+      for (const rawItem of routinesMatch[1].split(",")) {
+        const item = rawItem.trim();
+        if (!item) continue;
+        if (hasExplicitStridesRx && /^strides?$/i.test(item)) continue;
+        const key = item.toLowerCase();
+        if (seenItems.has(key)) continue;
+        seenItems.add(key);
+        items.push(item);
+      }
+      if (items.length > 0) {
+        entry = { kind: "meta", text: `Routines: ${items.join(", ")}` };
+      }
+    } else {
+      const stridesMatch = line.match(/^\s*strides\s*:\s*(.+)$/i);
+      if (stridesMatch) {
+        const val = stridesMatch[1].replace(/^(?:strides\s*:\s*)+/i, "").trim();
+        if (val) {
+          entry = { kind: "meta", text: `Strides: ${val}` };
+        }
+      } else {
+        const seenSegs = new Set<string>();
+        const segs: string[] = [];
+        for (const rawSeg of line.split(/\s*·\s*/)) {
+          const seg = rawSeg.trim();
+          if (!seg) continue;
+          const isOyo = /^(on\s+your\s+own|oyo)$/i.test(seg);
+          const key = isOyo ? "oyo" : seg.toLowerCase().replace(/\s+/g, " ");
+          if (seenSegs.has(key)) continue;
+          seenSegs.add(key);
+          segs.push(isOyo ? "On Your Own" : seg);
+        }
+        const cleanedLine = segs.join(" · ");
+        if (cleanedLine) {
+          const isMeta =
+            line.includes("·") ||
+            /^(on\s+your\s+own|oyo)$/i.test(cleanedLine) ||
+            /^\d{1,2}(?::\d{2})?\s*[–\-—]\s*\d{1,2}(?::\d{2})?\s*[ap]?m?\b/i.test(
+              cleanedLine
+            );
+          entry = { kind: isMeta ? "meta" : "detail", text: cleanedLine };
+        }
+      }
+    }
+
+    if (!entry) continue;
+    const dedupeKey = entry.text.toLowerCase();
+    if (seenEntries.has(dedupeKey)) continue;
+    seenEntries.add(dedupeKey);
+    entries.push(entry);
+  }
+
+  const outputLines: string[] = [];
+  let metaBuffer: string[] = [];
+  const flushMeta = () => {
+    if (metaBuffer.length > 0) {
+      outputLines.push(metaBuffer.join(" · "));
+      metaBuffer = [];
+    }
+  };
+
+  for (const entry of entries) {
+    if (entry.kind === "meta") {
+      metaBuffer.push(entry.text);
+    } else {
+      flushMeta();
+      outputLines.push(entry.text);
+    }
+  }
+  flushMeta();
+
+  return outputLines.join("\n");
+}
+
 function hasActiveSyncPassOrTrial(
   userCreatedAt: string | undefined,
   entitlements: {
@@ -164,21 +268,29 @@ async function performScheduleSync(params: {
     }
 
     const rowId = prev?.id ?? `tempohq:${linkRow.tempohq_link_id}:${extId}`;
+    const title = String(w.title ?? "TempoHQ Run");
+    const isRestDay = isTempoHqRestTitle(title);
     upsertPayloads.push({
       id: rowId,
       user_id: userId,
       scheduled_date: String(w.scheduledDate).slice(0, 10),
       sport: "run",
-      title: String(w.title ?? "TempoHQ Run"),
-      notes: String(w.notes ?? ""),
+      title,
+      notes: cleanTempoHqWorkoutNotes(String(w.notes ?? "")),
       status: "planned",
       run_category: w.runCategory ? String(w.runCategory) : "easy",
       priority: w.priority ? String(w.priority) : "easy",
-      estimated_distance_meters:
-        w.estimatedDistanceMeters != null ? Number(w.estimatedDistanceMeters) : null,
-      estimated_duration_sec:
-        w.estimatedDurationSec != null ? Math.round(Number(w.estimatedDurationSec)) : null,
-      steps: Array.isArray(w.steps) ? w.steps : [],
+      estimated_distance_meters: isRestDay
+        ? null
+        : w.estimatedDistanceMeters != null
+          ? Number(w.estimatedDistanceMeters)
+          : null,
+      estimated_duration_sec: isRestDay
+        ? null
+        : w.estimatedDurationSec != null
+          ? Math.round(Number(w.estimatedDurationSec))
+          : null,
+      steps: isRestDay ? [] : Array.isArray(w.steps) ? w.steps : [],
       source: "tempohq",
       external_source_id: extId,
       updated_at: nowIso,
