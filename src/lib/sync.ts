@@ -42,6 +42,7 @@ import type {
   WorkoutSet,
 } from '../types/workout';
 import { sanitizePainScore, sanitizeSessionRpe } from './effortRating';
+import { deduplicatePlannedStrengthWorkouts } from './garminAutoSync';
 import {
   loadCustomExercises,
   loadCustomMuscles,
@@ -1057,6 +1058,9 @@ export async function pullAndMergeCloud(
   // Merge planned workouts
   const localPlanned = loadPlannedWorkouts();
   const localPlannedById = new Map(localPlanned.map((lp) => [lp.id, lp]));
+  const remotePlannedIds = new Set(
+    (plannedRes.data ?? []).map((r: { id: unknown }) => String(r.id))
+  );
   const plannedMap = new Map<string, PlannedWorkout>();
   for (const row of plannedRes.data ?? []) {
     if (pendingDeletePlannedIds.has(String(row.id))) continue;
@@ -1140,10 +1144,40 @@ export async function pullAndMergeCloud(
       updatedAt: row.updated_at,
     });
   }
+  const remoteStrengthKeys = new Set(
+    Array.from(plannedMap.values())
+      .filter(
+        (rp) =>
+          rp.status === 'planned' &&
+          (rp.sport === 'strength' ||
+            rp.sport === 'mobility' ||
+            rp.sport === 'physical_therapy') &&
+          Boolean(rp.strengthDayKey?.trim())
+      )
+      .map(
+        (rp) =>
+          `${rp.scheduledDate}::${rp.sport}::${rp.strengthDayKey!.trim().toLowerCase()}`
+      )
+  );
   for (const lp of localPlanned) {
     if (pendingDeletePlannedIds.has(lp.id)) continue;
     const existing = plannedMap.get(lp.id);
     if (!existing) {
+      const lpDayKey = lp.strengthDayKey?.trim().toLowerCase() ?? '';
+      const isStrengthFamily =
+        lp.sport === 'strength' ||
+        lp.sport === 'mobility' ||
+        lp.sport === 'physical_therapy';
+      if (
+        lp.status === 'planned' &&
+        isStrengthFamily &&
+        lpDayKey &&
+        remoteStrengthKeys.has(`${lp.scheduledDate}::${lp.sport}::${lpDayKey}`)
+      ) {
+        // Server already has a planned workout for this same (date, sport, strengthDayKey);
+        // drop this stale local-only duplicate instead of resurrecting it.
+        continue;
+      }
       plannedMap.set(lp.id, lp);
       enqueueSyncOp({ type: 'upsert_planned_workout', payload: lp });
     } else if (new Date(lp.updatedAt).getTime() > new Date(existing.updatedAt).getTime()) {
@@ -1151,7 +1185,14 @@ export async function pullAndMergeCloud(
       enqueueSyncOp({ type: 'upsert_planned_workout', payload: lp });
     }
   }
-  const mergedPlannedWorkouts = Array.from(plannedMap.values()).sort((a, b) =>
+  const { kept: dedupedPlanned, droppedDuplicates: droppedPlannedDupes } =
+    deduplicatePlannedStrengthWorkouts(Array.from(plannedMap.values()));
+  for (const dup of droppedPlannedDupes) {
+    if (remotePlannedIds.has(dup.id)) {
+      enqueueSyncOp({ type: 'delete_planned_workout', payload: { plannedId: dup.id } });
+    }
+  }
+  const mergedPlannedWorkouts = dedupedPlanned.sort((a, b) =>
     a.scheduledDate.localeCompare(b.scheduledDate)
   );
   savePlannedWorkouts(mergedPlannedWorkouts);

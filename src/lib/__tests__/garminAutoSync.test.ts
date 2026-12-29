@@ -4,6 +4,7 @@ import type { PlannedWorkout } from '../../types/running';
 import type { Workout } from '../../types/workout';
 import {
   computeGarminWorkoutSyncHash,
+  deduplicatePlannedStrengthWorkouts,
   getGarminWindowEndDate,
   planGarminWindowSync,
 } from '../garminAutoSync';
@@ -243,5 +244,112 @@ describe('garminAutoSync planner', () => {
     });
     expect(plan.toPush).toHaveLength(0);
     expect(plan.toUnschedule).toHaveLength(0);
+  });
+
+  it('produces identical sync hashes regardless of object key insertion order', () => {
+    const payloadA = {
+      workoutName: '35 min Easy Run',
+      description: 'Easy',
+      sport: 'RUNNING' as const,
+      workoutProvider: 'Foundry' as const,
+      workoutSourceId: 'Foundry' as const,
+      segments: [
+        {
+          segmentOrder: 1 as const,
+          sport: 'RUNNING' as const,
+          steps: [
+            {
+              type: 'WorkoutStep' as const,
+              stepOrder: 1,
+              intensity: 'ACTIVE' as const,
+              description: 'Easy run',
+              durationType: 'TIME' as const,
+              durationValue: 2100,
+              targetType: 'PACE' as const,
+              targetValueLow: 2.756,
+              targetValueHigh: 3.095,
+            },
+          ],
+        },
+      ],
+    };
+    const payloadB = {
+      workoutName: '35 min Easy Run',
+      description: 'Easy',
+      sport: 'RUNNING' as const,
+      workoutProvider: 'Foundry' as const,
+      workoutSourceId: 'Foundry' as const,
+      segments: [
+        {
+          segmentOrder: 1 as const,
+          sport: 'RUNNING' as const,
+          steps: [
+            {
+              targetValueHigh: 3.095,
+              targetValueLow: 2.756,
+              targetType: 'PACE' as const,
+              durationValue: 2100,
+              durationType: 'TIME' as const,
+              description: 'Easy run',
+              intensity: 'ACTIVE' as const,
+              stepOrder: 1,
+              type: 'WorkoutStep' as const,
+            },
+          ],
+        },
+      ],
+    };
+    expect(computeGarminWorkoutSyncHash('2026-12-29', payloadA)).toBe(
+      computeGarminWorkoutSyncHash('2026-12-29', payloadB)
+    );
+  });
+
+  it('deduplicates same-day same-strengthDayKey planned rows while keeping distinct lifts', () => {
+    const oldPush = makeWorkout({
+      id: 'push-old',
+      scheduledDate: '2026-12-29',
+      sport: 'strength',
+      title: 'Push',
+      strengthDayKey: 'push',
+      strengthSnapshot: { ...SAMPLE_STRENGTH_SNAPSHOT, updatedAt: '2026-12-28T22:37:00Z' },
+      garminWorkoutId: 'gw-old',
+      garminScheduleId: 'gs-old',
+      updatedAt: '2026-12-28T22:37:00Z',
+    });
+    const newPush = makeWorkout({
+      id: 'push-new',
+      scheduledDate: '2026-12-29',
+      sport: 'strength',
+      title: 'Push',
+      strengthDayKey: 'push',
+      strengthSnapshot: { ...SAMPLE_STRENGTH_SNAPSHOT, updatedAt: '2026-12-28T23:20:00Z' },
+      garminWorkoutId: 'gw-new',
+      garminScheduleId: 'gs-new',
+      updatedAt: '2026-12-28T23:20:00Z',
+    });
+    const legs = makeWorkout({
+      id: 'legs-1',
+      scheduledDate: '2026-12-29',
+      sport: 'strength',
+      title: 'Legs',
+      strengthDayKey: 'legs',
+      strengthSnapshot: { ...SAMPLE_STRENGTH_SNAPSHOT, dayKey: 'legs', title: 'Legs' },
+      updatedAt: '2026-12-28T22:00:00Z',
+    });
+
+    const { kept, droppedDuplicates } = deduplicatePlannedStrengthWorkouts([
+      oldPush,
+      newPush,
+      legs,
+    ]);
+    expect(kept.map((p) => p.id).sort()).toEqual(['legs-1', 'push-new']);
+    expect(droppedDuplicates.map((p) => p.id)).toEqual(['push-old']);
+
+    const plan = planGarminWindowSync({
+      plannedWorkouts: [oldPush, newPush, legs],
+      todayStr: '2026-12-29',
+    });
+    expect(plan.toUnschedule.map((u) => u.plannedWorkoutId)).toEqual(['push-old']);
+    expect(plan.toPush.map((p) => p.plannedWorkoutId)).not.toContain('push-old');
   });
 });

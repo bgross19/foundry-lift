@@ -240,14 +240,22 @@ export function ScheduleWorkoutModal({
       }
 
       const nowIso = new Date().toISOString();
+      const plannedSport: PlannedWorkout['sport'] = isPtDay
+        ? 'physical_therapy'
+        : isMobilityDay
+        ? 'mobility'
+        : 'strength';
+      const existingMatch = existingPlannedWorkouts.find(
+        (pw) =>
+          pw.status === 'planned' &&
+          pw.scheduledDate === selectedDate &&
+          pw.sport === plannedSport &&
+          (pw.strengthDayKey ?? '') === (previewWorkout.dayKey ?? '')
+      );
       const planned: PlannedWorkout = {
-        id: crypto.randomUUID(),
+        id: existingMatch?.id ?? crypto.randomUUID(),
         scheduledDate: selectedDate,
-        sport: isPtDay
-          ? 'physical_therapy'
-          : isMobilityDay
-          ? 'mobility'
-          : 'strength',
+        sport: plannedSport,
         title: previewWorkout.title,
         notes: notes.trim(),
         status: 'planned',
@@ -260,6 +268,16 @@ export function ScheduleWorkoutModal({
         reminderTime: reminderEnabled ? reminderTime : null,
         reminderTimezone: reminderEnabled ? tz : null,
         reminderSentAt: null,
+        ...(existingMatch
+          ? {
+              garminWorkoutId: existingMatch.garminWorkoutId ?? null,
+              garminScheduleId: existingMatch.garminScheduleId ?? null,
+              garminSyncedHash: existingMatch.garminSyncedHash ?? null,
+              wahooPlanId: existingMatch.wahooPlanId ?? null,
+              wahooWorkoutId: existingMatch.wahooWorkoutId ?? null,
+              intervalsEventId: existingMatch.intervalsEventId ?? null,
+            }
+          : {}),
         updatedAt: nowIso,
       };
 
