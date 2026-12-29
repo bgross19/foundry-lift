@@ -22,6 +22,7 @@ export function computeTrialStatus(params: {
   demoMode: boolean;
   isCloudConfigured: boolean;
   trialStartedAt: string | null;
+  isNative?: boolean;
   nowMs?: number;
 }): TrialStatus {
   const {
@@ -29,6 +30,7 @@ export function computeTrialStatus(params: {
     demoMode,
     isCloudConfigured,
     trialStartedAt,
+    isNative = false,
     nowMs = Date.now(),
   } = params;
 
@@ -52,7 +54,7 @@ export function computeTrialStatus(params: {
     };
   }
 
-  if (!isCloudConfigured) {
+  if (!isCloudConfigured || isNative) {
     return {
       mode: 'local_only_no_cloud',
       isLocked: false,

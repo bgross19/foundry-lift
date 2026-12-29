@@ -374,8 +374,8 @@ async function scheduleWorkout(
     (err as Error & { status?: number }).status = 400;
     throw err;
   }
-  if (!["strength", "run", "mobility", "physical_therapy"].includes(sport)) {
-    const err = new Error("sport must be one of strength, run, mobility, physical_therapy.");
+  if (!["strength", "run", "bike", "mobility", "physical_therapy"].includes(sport)) {
+    const err = new Error("sport must be one of strength, run, bike, mobility, physical_therapy.");
     (err as Error & { status?: number }).status = 400;
     throw err;
   }
@@ -479,7 +479,7 @@ function getMcpTools(scope: string) {
           title: { type: "string", description: "Workout title" },
           sport: {
             type: "string",
-            enum: ["strength", "run", "mobility", "physical_therapy"],
+            enum: ["strength", "run", "bike", "mobility", "physical_therapy"],
           },
           notes: { type: "string", description: "Optional notes" },
           reminderEnabled: { type: "boolean", description: "Enable reminder notification" },
@@ -540,11 +540,15 @@ Deno.serve(async (req: Request) => {
         return jsonResponse({ error: "Unauthorized" }, 401);
       }
 
+      const admin = createClient(supabaseUrl, serviceRoleKey, {
+        auth: { autoRefreshToken: false, persistSession: false },
+      });
+
       const body = await req.json().catch(() => ({}));
       const action = String(body?.action ?? "");
 
       if (action === "list_keys") {
-        const { data: keys, error: listErr } = await supabase
+        const { data: keys, error: listErr } = await admin
           .from("user_api_keys")
           .select("id, name, key_prefix, scope, last_used_at, revoked_at, created_at")
           .eq("user_id", user.id)
@@ -554,9 +558,6 @@ Deno.serve(async (req: Request) => {
       }
 
       if (action === "create_key") {
-        const admin = createClient(supabaseUrl, serviceRoleKey, {
-          auth: { autoRefreshToken: false, persistSession: false },
-        });
         if (!(await hasActiveSyncPassOrEarlyAccess(admin, user.id))) {
           return jsonResponse(
             {
@@ -573,7 +574,7 @@ Deno.serve(async (req: Request) => {
           return jsonResponse({ error: "Key name must be between 1 and 60 characters." }, 400);
         }
 
-        const { count } = await supabase
+        const { count } = await admin
           .from("user_api_keys")
           .select("id", { count: "exact", head: true })
           .eq("user_id", user.id)
@@ -590,7 +591,7 @@ Deno.serve(async (req: Request) => {
         const keyHash = await sha256Hex(plaintextKey);
         const keyPrefix = plaintextKey.slice(0, 13);
 
-        const { data: record, error: insErr } = await supabase
+        const { data: record, error: insErr } = await admin
           .from("user_api_keys")
           .insert({
             user_id: user.id,
@@ -610,7 +611,7 @@ Deno.serve(async (req: Request) => {
         const keyId = String(body?.keyId ?? "").trim();
         if (!keyId) return jsonResponse({ error: "keyId is required" }, 400);
 
-        const { error: revErr } = await supabase
+        const { error: revErr } = await admin
           .from("user_api_keys")
           .update({ revoked_at: new Date().toISOString() })
           .eq("id", keyId)

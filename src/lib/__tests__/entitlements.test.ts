@@ -321,4 +321,37 @@ describe('Model 2 entitlements ("Buy Once, Optional Sync Pass")', () => {
     expect(isExternalWebBillingAllowed(true)).toBe(false);
     expect(isExternalWebBillingAllowed(false)).toBe(true);
   });
+
+  it('grants 7-day trial access to signed-in users via userCreatedAt when billing is enforced', () => {
+    const nowMs = Date.parse('2026-12-28T12:00:00.000Z');
+    const day2Access = resolveEntitlementAccess({
+      entitlements: DEFAULT_ENTITLEMENTS,
+      trialStatus: makeTrial('authenticated'),
+      billingEnforced: true,
+      userCreatedAt: new Date(nowMs - 2 * DAY_MS).toISOString(),
+      nowMs,
+    });
+    expect(day2Access.canUseApp).toBe(true);
+    expect(day2Access.canUseCloudSync).toBe(true);
+
+    const day9Access = resolveEntitlementAccess({
+      entitlements: DEFAULT_ENTITLEMENTS,
+      trialStatus: makeTrial('authenticated'),
+      billingEnforced: true,
+      userCreatedAt: new Date(nowMs - 9 * DAY_MS).toISOString(),
+      nowMs,
+    });
+    expect(day9Access.canUseApp).toBe(false);
+    expect(day9Access.canUseCloudSync).toBe(false);
+
+    const nativeOffline = resolveEntitlementAccess({
+      entitlements: DEFAULT_ENTITLEMENTS,
+      trialStatus: makeTrial('local_only_no_cloud'),
+      billingEnforced: true,
+      isNative: true,
+      nowMs,
+    });
+    expect(nativeOffline.canUseApp).toBe(true);
+    expect(nativeOffline.canUseCloudSync).toBe(false);
+  });
 });

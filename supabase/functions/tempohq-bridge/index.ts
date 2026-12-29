@@ -324,6 +324,16 @@ Deno.serve(async (req: Request) => {
 
       await admin.from("tempohq_links").delete().eq("user_id", user.id);
 
+      // Clear discount flag for disconnected accounts unless they already permanently unlocked
+      await admin
+        .from("user_entitlements")
+        .update({
+          tempohq_discount_eligible: false,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("user_id", user.id)
+        .eq("app_unlocked", false);
+
       if (removeFuturePlanned) {
         const today = new Date().toISOString().slice(0, 10);
         await admin
@@ -387,7 +397,18 @@ Deno.serve(async (req: Request) => {
       const { error: linkUpErr } = await admin
         .from("tempohq_links")
         .upsert(linkRow, { onConflict: "user_id" });
-      if (linkUpErr) return jsonResponse({ error: linkUpErr.message }, 500);
+      if (linkUpErr) {
+        if (linkUpErr.code === "23505") {
+          return jsonResponse(
+            {
+              error:
+                "This TempoHQ athlete account is already linked to another Foundry account.",
+            },
+            409
+          );
+        }
+        return jsonResponse({ error: linkUpErr.message }, 500);
+      }
 
       const { data: existingEnt } = await admin
         .from("user_entitlements")

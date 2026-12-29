@@ -7,6 +7,79 @@ const corsHeaders = {
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 
+const OAUTH_STATE_TTL_MS = 15 * 60 * 1000;
+const SYNC_PASS_GRACE_MS = 7 * 86400 * 1000;
+const TRIAL_WINDOW_MS = 7 * 86400 * 1000;
+
+function isAllowedOAuthRedirectUri(raw: string): boolean {
+  if (
+    raw === "com.foundrylift.app://auth-callback" ||
+    raw === "foundrylift://auth-callback"
+  ) {
+    return true;
+  }
+  try {
+    const u = new URL(raw);
+    if (
+      u.protocol === "https:" &&
+      (u.hostname === "app.foundrylift.com" || u.hostname === "foundrylift.com")
+    ) {
+      return true;
+    }
+    if (
+      (u.protocol === "http:" || u.protocol === "https:") &&
+      (u.hostname === "localhost" || u.hostname === "127.0.0.1")
+    ) {
+      return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+function generateStravaState(): string {
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  let binary = "";
+  for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+  return `foundry_strava:${btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")}`;
+}
+
+async function hasActiveSyncPassOrEarlyAccess(
+  admin: ReturnType<typeof createClient>,
+  userId: string
+): Promise<boolean> {
+  if (Deno.env.get("BILLING_ENFORCEMENT_ENABLED") !== "true") {
+    return true;
+  }
+  const nowMs = Date.now();
+  const { data: ent } = await admin
+    .from("user_entitlements")
+    .select("sync_pass_status, sync_pass_expires_at")
+    .eq("user_id", userId)
+    .maybeSingle();
+
+  const status = String(ent?.sync_pass_status ?? "none");
+  if (status === "active" || status === "grace") {
+    if (!ent?.sync_pass_expires_at) return true;
+    const expMs = new Date(String(ent.sync_pass_expires_at)).getTime();
+    if (Number.isFinite(expMs) && nowMs <= expMs + SYNC_PASS_GRACE_MS) {
+      return true;
+    }
+  }
+
+  const { data: userRes } = await admin.auth.admin.getUserById(userId);
+  const createdAt = userRes?.user?.created_at;
+  if (createdAt) {
+    const createdMs = new Date(createdAt).getTime();
+    if (Number.isFinite(createdMs) && nowMs - createdMs <= TRIAL_WINDOW_MS) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
@@ -99,6 +172,7 @@ Deno.serve(async (req: Request) => {
 
     const token = authHeader.replace("Bearer ", "").trim();
     const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
+    const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
     const apiKey =
       req.headers.get("apikey") ?? Deno.env.get("SUPABASE_ANON_KEY") ?? "";
 
@@ -115,6 +189,13 @@ Deno.serve(async (req: Request) => {
       return jsonResponse({ error: "Unauthorized" }, 401);
     }
 
+    if (!serviceRoleKey) {
+      return jsonResponse({ error: "Server configuration missing" }, 500);
+    }
+    const admin = createClient(supabaseUrl, serviceRoleKey, {
+      auth: { autoRefreshToken: false, persistSession: false },
+    });
+
     const clientId = Deno.env.get("STRAVA_CLIENT_ID") ?? "";
     const clientSecret = Deno.env.get("STRAVA_CLIENT_SECRET") ?? "";
     const configured = Boolean(clientId && clientSecret);
@@ -123,7 +204,7 @@ Deno.serve(async (req: Request) => {
     const action = String(payload?.action ?? "");
 
     if (action === "get_status") {
-      const { data: conn, error } = await supabase
+      const { data: conn, error } = await admin
         .from("strava_connections")
         .select("athlete_id, athlete_name, scope, connected_at")
         .eq("user_id", user.id)
@@ -153,9 +234,27 @@ Deno.serve(async (req: Request) => {
     }
 
     if (action === "get_authorize_url") {
-      const redirectUri = String(payload?.redirectUri ?? "");
+      const redirectUri = String(payload?.redirectUri ?? "").trim();
       if (!redirectUri) {
         return jsonResponse({ error: "redirectUri is required" }, 400);
+      }
+      if (!isAllowedOAuthRedirectUri(redirectUri)) {
+        return jsonResponse({ error: "Invalid redirectUri" }, 400);
+      }
+
+      let state = "foundry_strava";
+      if (payload?.useNonceState === true) {
+        const candidateState = generateStravaState();
+        const { error: stateErr } = await admin.from("strava_oauth_states").insert({
+          state: candidateState,
+          user_id: user.id,
+          redirect_uri: redirectUri,
+        });
+        if (!stateErr) {
+          state = candidateState;
+        } else if (stateErr.code !== "42P01" && stateErr.code !== "PGRST205") {
+          throw stateErr;
+        }
       }
 
       const url = new URL("https://www.strava.com/oauth/authorize");
@@ -164,14 +263,37 @@ Deno.serve(async (req: Request) => {
       url.searchParams.set("redirect_uri", redirectUri);
       url.searchParams.set("approval_prompt", "auto");
       url.searchParams.set("scope", "read,activity:read_all,activity:write");
-      url.searchParams.set("state", "foundry_strava");
+      url.searchParams.set("state", state);
 
-      return jsonResponse({ url: url.toString() });
+      return jsonResponse({ url: url.toString(), state });
     }
 
     if (action === "exchange_code") {
       const code = String(payload?.code ?? "");
+      const incomingState = typeof payload?.state === "string" ? payload.state.trim() : "";
       if (!code) return jsonResponse({ error: "OAuth code is required" }, 400);
+
+      if (incomingState.startsWith("foundry_strava:")) {
+        const { data: stateRow, error: stateErr } = await admin
+          .from("strava_oauth_states")
+          .select("state, created_at")
+          .eq("state", incomingState)
+          .eq("user_id", user.id)
+          .maybeSingle();
+        if (stateErr) throw stateErr;
+        if (!stateRow) {
+          return jsonResponse({ error: "Strava OAuth state expired or invalid. Please try again." }, 400);
+        }
+        await admin
+          .from("strava_oauth_states")
+          .delete()
+          .eq("state", incomingState)
+          .eq("user_id", user.id);
+        const createdAtMs = new Date(String(stateRow.created_at)).getTime();
+        if (!Number.isFinite(createdAtMs) || Date.now() - createdAtMs > OAUTH_STATE_TTL_MS) {
+          return jsonResponse({ error: "Strava authorization window expired. Please try again." }, 400);
+        }
+      }
 
       const res = await fetch("https://www.strava.com/oauth/token", {
         method: "POST",
@@ -200,7 +322,7 @@ Deno.serve(async (req: Request) => {
         "Strava Athlete";
 
       const nowIso = new Date().toISOString();
-      const { error: upsertErr } = await supabase.from("strava_connections").upsert({
+      const { error: upsertErr } = await admin.from("strava_connections").upsert({
         user_id: user.id,
         athlete_id: Number(athlete.id ?? 0),
         athlete_name: athleteName,
@@ -224,7 +346,7 @@ Deno.serve(async (req: Request) => {
     }
 
     // Remaining actions require an existing Strava connection
-    const { data: conn, error: connErr } = await supabase
+    const { data: conn, error: connErr } = await admin
       .from("strava_connections")
       .select("*")
       .eq("user_id", user.id)
@@ -238,7 +360,7 @@ Deno.serve(async (req: Request) => {
     if (action === "disconnect") {
       try {
         const freshToken = await ensureFreshToken(
-          supabase,
+          admin,
           user.id,
           conn as StravaConnectionRow,
           clientId,
@@ -252,7 +374,7 @@ Deno.serve(async (req: Request) => {
         // Best-effort deauthorize; always remove local DB row
       }
 
-      const { error: delErr } = await supabase
+      const { error: delErr } = await admin
         .from("strava_connections")
         .delete()
         .eq("user_id", user.id);
@@ -261,8 +383,15 @@ Deno.serve(async (req: Request) => {
       return jsonResponse({ configured: true, connected: false });
     }
 
+    if (!(await hasActiveSyncPassOrEarlyAccess(admin, user.id))) {
+      return jsonResponse(
+        { error: "Cloud & Watch Sync Pass required for Strava sync.", requiresSyncPass: true },
+        402
+      );
+    }
+
     const accessToken = await ensureFreshToken(
-      supabase,
+      admin,
       user.id,
       conn as StravaConnectionRow,
       clientId,
@@ -278,7 +407,7 @@ Deno.serve(async (req: Request) => {
       const fitBase64 = typeof payload?.fitBase64 === "string" ? payload.fitBase64 : "";
 
       if (workoutId) {
-        const { data: existingW } = await supabase
+        const { data: existingW } = await admin
           .from("workouts")
           .select("strava_activity_id")
           .eq("id", workoutId)
@@ -296,7 +425,7 @@ Deno.serve(async (req: Request) => {
 
       const persistStravaActivityId = async (activityId: number) => {
         if (!workoutId) return;
-        await supabase
+        await admin
           .from("workouts")
           .update({
             strava_activity_id: activityId,

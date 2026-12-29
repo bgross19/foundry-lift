@@ -11,6 +11,69 @@ const corsHeaders = {
 const OAUTH_STATE_PREFIX = "foundry_garmin:";
 const OAUTH_STATE_TTL_MS = 15 * 60 * 1000;
 const MAX_SYNC_WINDOW_ITEMS = 12;
+const SYNC_PASS_GRACE_MS = 7 * 86400 * 1000;
+const TRIAL_WINDOW_MS = 7 * 86400 * 1000;
+
+function isAllowedOAuthRedirectUri(raw: string): boolean {
+  if (
+    raw === "com.foundrylift.app://auth-callback" ||
+    raw === "foundrylift://auth-callback"
+  ) {
+    return true;
+  }
+  try {
+    const u = new URL(raw);
+    if (
+      u.protocol === "https:" &&
+      (u.hostname === "app.foundrylift.com" || u.hostname === "foundrylift.com")
+    ) {
+      return true;
+    }
+    if (
+      (u.protocol === "http:" || u.protocol === "https:") &&
+      (u.hostname === "localhost" || u.hostname === "127.0.0.1")
+    ) {
+      return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+async function hasActiveSyncPassOrEarlyAccess(
+  admin: ReturnType<typeof createClient>,
+  userId: string
+): Promise<boolean> {
+  if (Deno.env.get("BILLING_ENFORCEMENT_ENABLED") !== "true") {
+    return true;
+  }
+  const nowMs = Date.now();
+  const { data: ent } = await admin
+    .from("user_entitlements")
+    .select("sync_pass_status, sync_pass_expires_at")
+    .eq("user_id", userId)
+    .maybeSingle();
+
+  const status = String(ent?.sync_pass_status ?? "none");
+  if (status === "active" || status === "grace") {
+    if (!ent?.sync_pass_expires_at) return true;
+    const expMs = new Date(String(ent.sync_pass_expires_at)).getTime();
+    if (Number.isFinite(expMs) && nowMs <= expMs + SYNC_PASS_GRACE_MS) {
+      return true;
+    }
+  }
+
+  const { data: userRes } = await admin.auth.admin.getUserById(userId);
+  const createdAt = userRes?.user?.created_at;
+  if (createdAt) {
+    const createdMs = new Date(createdAt).getTime();
+    if (Number.isFinite(createdMs) && nowMs - createdMs <= TRIAL_WINDOW_MS) {
+      return true;
+    }
+  }
+  return false;
+}
 
 interface GarminConnectionRow {
   user_id: string;
@@ -1067,6 +1130,7 @@ Deno.serve(async (req: Request) => {
         const conn = rawConn as GarminConnectionRow;
         usersChecked += 1;
         try {
+          if (!(await hasActiveSyncPassOrEarlyAccess(admin, conn.user_id))) continue;
           const { data: settingsRow } = await admin
             .from("user_settings")
             .select("units, garmin_auto_sync, preferences_json")
@@ -1224,8 +1288,16 @@ Deno.serve(async (req: Request) => {
       return jsonResponse({ error: "Unauthorized" }, 401);
     }
 
+    const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+    if (!supabaseUrl || !serviceRoleKey) {
+      return jsonResponse({ error: "Server configuration missing" }, 500);
+    }
+    const admin = createClient(supabaseUrl, serviceRoleKey, {
+      auth: { autoRefreshToken: false, persistSession: false },
+    });
+
     if (action === "get_status") {
-      const { data: conn, error } = await supabase
+      const { data: conn, error } = await admin
         .from("garmin_connections")
         .select("garmin_user_id, permissions, connected_at")
         .eq("user_id", user.id)
@@ -1249,9 +1321,15 @@ Deno.serve(async (req: Request) => {
     }
 
     if (action === "get_recent_runs" || action === "get_recent_activities") {
+      if (!(await hasActiveSyncPassOrEarlyAccess(admin, user.id))) {
+        return jsonResponse(
+          { error: "Cloud & Watch Sync Pass required for Garmin sync.", requiresSyncPass: true },
+          402
+        );
+      }
       const days = Math.max(1, Math.min(90, Number(payload?.days ?? 30)));
       const cutoffSec = Math.floor(Date.now() / 1000) - days * 86400;
-      const { data, error } = await supabase
+      const { data, error } = await admin
         .from("garmin_activities")
         .select(
           "garmin_activity_id, activity_type, name, start_time_sec, duration_sec, distance_meters, average_hr, max_hr, elevation_gain_meters, raw_summary"
@@ -1286,11 +1364,14 @@ Deno.serve(async (req: Request) => {
       if (!redirectUri) {
         return jsonResponse({ error: "redirectUri is required" }, 400);
       }
+      if (!isAllowedOAuthRedirectUri(redirectUri)) {
+        return jsonResponse({ error: "Invalid redirectUri" }, 400);
+      }
 
       const { verifier, challenge } = await generatePkcePair();
       const state = generateState();
 
-      const { error: stateErr } = await supabase
+      const { error: stateErr } = await admin
         .from("garmin_oauth_states")
         .insert({
           state,
@@ -1319,7 +1400,7 @@ Deno.serve(async (req: Request) => {
         return jsonResponse({ error: "OAuth code and state are required" }, 400);
       }
 
-      const { data: stateRow, error: stateErr } = await supabase
+      const { data: stateRow, error: stateErr } = await admin
         .from("garmin_oauth_states")
         .select("state, user_id, code_verifier, redirect_uri, created_at")
         .eq("state", state)
@@ -1334,7 +1415,7 @@ Deno.serve(async (req: Request) => {
         );
       }
 
-      await supabase
+      await admin
         .from("garmin_oauth_states")
         .delete()
         .eq("state", state)
@@ -1405,7 +1486,7 @@ Deno.serve(async (req: Request) => {
       }
 
       const nowIso = new Date().toISOString();
-      const { error: upsertErr } = await supabase.from("garmin_connections").upsert({
+      const { error: upsertErr } = await admin.from("garmin_connections").upsert({
         user_id: user.id,
         garmin_user_id: garminUserId,
         access_token: accessToken,
@@ -1427,7 +1508,7 @@ Deno.serve(async (req: Request) => {
       });
     }
 
-    const { data: conn, error: connErr } = await supabase
+    const { data: conn, error: connErr } = await admin
       .from("garmin_connections")
       .select("*")
       .eq("user_id", user.id)
@@ -1443,7 +1524,7 @@ Deno.serve(async (req: Request) => {
     if (action === "disconnect") {
       try {
         const freshToken = await ensureFreshGarminToken(
-          supabase,
+          admin,
           user.id,
           typedConn,
           clientId,
@@ -1458,8 +1539,8 @@ Deno.serve(async (req: Request) => {
         // Never block local disconnection on remote deregistration failures
       }
 
-      await supabase.from("garmin_connections").delete().eq("user_id", user.id);
-      await supabase.from("garmin_oauth_states").delete().eq("user_id", user.id);
+      await admin.from("garmin_connections").delete().eq("user_id", user.id);
+      await admin.from("garmin_oauth_states").delete().eq("user_id", user.id);
 
       return jsonResponse({
         configured: true,
@@ -1482,7 +1563,7 @@ Deno.serve(async (req: Request) => {
         : null;
 
       const freshToken = await ensureFreshGarminToken(
-        supabase,
+        admin,
         user.id,
         typedConn,
         clientId,
@@ -1498,7 +1579,7 @@ Deno.serve(async (req: Request) => {
       );
 
       if (plannedWorkoutId) {
-        await persistPlannedWorkoutGarminState(supabase, user.id, plannedWorkoutId, {
+        await persistPlannedWorkoutGarminState(admin, user.id, plannedWorkoutId, {
           garmin_workout_id: null,
           garmin_schedule_id: null,
           garmin_synced_hash: null,
@@ -1508,13 +1589,20 @@ Deno.serve(async (req: Request) => {
       return jsonResponse({ unscheduled: true });
     }
 
+    if (!(await hasActiveSyncPassOrEarlyAccess(admin, user.id))) {
+      return jsonResponse(
+        { error: "Cloud & Watch Sync Pass required for Garmin workout sync.", requiresSyncPass: true },
+        402
+      );
+    }
+
     if (action === "sync_window") {
       const rawItems = Array.isArray(payload?.items) ? payload.items : [];
       const rawUnschedules = Array.isArray(payload?.unschedules) ? payload.unschedules : [];
       const timezone = typeof payload?.timezone === "string" ? payload.timezone.trim() : "";
 
       if (timezone) {
-        const { error: tzErr } = await supabase
+        const { error: tzErr } = await admin
           .from("garmin_connections")
           .update({ timezone, updated_at: new Date().toISOString() })
           .eq("user_id", user.id);
@@ -1528,7 +1616,7 @@ Deno.serve(async (req: Request) => {
       }
 
       const freshToken = await ensureFreshGarminToken(
-        supabase,
+        admin,
         user.id,
         typedConn,
         clientId,
@@ -1549,7 +1637,7 @@ Deno.serve(async (req: Request) => {
             u.garminWorkoutId ? String(u.garminWorkoutId) : null
           );
           if (pwId) {
-            await persistPlannedWorkoutGarminState(supabase, user.id, pwId, {
+            await persistPlannedWorkoutGarminState(admin, user.id, pwId, {
               garmin_workout_id: null,
               garmin_schedule_id: null,
               garmin_synced_hash: null,
@@ -1588,7 +1676,7 @@ Deno.serve(async (req: Request) => {
               item.existingGarminWorkoutId ? String(item.existingGarminWorkoutId) : null,
               item.syncHash ? String(item.syncHash) : null
             );
-            await persistPlannedWorkoutGarminState(supabase, user.id, pwId, {
+            await persistPlannedWorkoutGarminState(admin, user.id, pwId, {
               garmin_workout_id: uploaded.garminWorkoutId,
               garmin_schedule_id: uploaded.garminScheduleId,
               garmin_synced_hash: uploaded.garminSyncedHash,
@@ -1645,7 +1733,7 @@ Deno.serve(async (req: Request) => {
       }
 
       const freshToken = await ensureFreshGarminToken(
-        supabase,
+        admin,
         user.id,
         typedConn,
         clientId,
@@ -1663,7 +1751,7 @@ Deno.serve(async (req: Request) => {
         syncHash
       );
 
-      await persistPlannedWorkoutGarminState(supabase, user.id, plannedWorkoutId, {
+      await persistPlannedWorkoutGarminState(admin, user.id, plannedWorkoutId, {
         garmin_workout_id: uploaded.garminWorkoutId,
         garmin_schedule_id: uploaded.garminScheduleId,
         garmin_synced_hash: uploaded.garminSyncedHash,

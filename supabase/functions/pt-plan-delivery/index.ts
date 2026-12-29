@@ -370,6 +370,21 @@ Deno.serve(async (req) => {
       if (rx.status === "revoked") {
         return jsonResponse({ error: "Cannot email a revoked prescription." }, 400);
       }
+      if (Number(rx.email_send_count ?? 0) >= 5) {
+        return jsonResponse(
+          { error: "Email limit reached for this prescription (max 5 sends). Share the link directly instead." },
+          429
+        );
+      }
+      if (rx.emailed_at) {
+        const elapsedMs = Date.now() - new Date(String(rx.emailed_at)).getTime();
+        if (Number.isFinite(elapsedMs) && elapsedMs < 60_000) {
+          return jsonResponse(
+            { error: "Please wait 60 seconds before resending this prescription email." },
+            429
+          );
+        }
+      }
 
       const recipientEmail = String(rx.patient_email ?? "").trim();
       if (!EMAIL_REGEX.test(recipientEmail)) {
@@ -491,6 +506,21 @@ Deno.serve(async (req) => {
         (rx.patient_name ?? "").trim() ||
         (user.email ? user.email.split("@")[0] : "Patient");
 
+      // Prevent resurrecting a clinician-revoked PT link
+      if (rx.link_id) {
+        const { data: linkedRow } = await admin
+          .from("coach_athlete_links")
+          .select("id, status")
+          .eq("id", rx.link_id)
+          .maybeSingle();
+        if (linkedRow?.status === "revoked") {
+          return jsonResponse(
+            { error: "This clinician link has been revoked." },
+            410
+          );
+        }
+      }
+
       // Find or create active PT link between clinician and patient
       const { data: existingLink } = await admin
         .from("coach_athlete_links")
@@ -591,6 +621,28 @@ Deno.serve(async (req) => {
       if (linkErr) throw linkErr;
       if (!link || link.status !== "pending") {
         return jsonResponse({ error: "Pending invite not found." }, 404);
+      }
+      if (link.updated_at && link.athlete_email) {
+        const elapsedMs = Date.now() - new Date(String(link.updated_at)).getTime();
+        if (Number.isFinite(elapsedMs) && elapsedMs < 60_000) {
+          return jsonResponse(
+            { error: "Please wait 60 seconds before resending this invite email." },
+            429
+          );
+        }
+      }
+      const since24hIso = new Date(Date.now() - 24 * 3600_000).toISOString();
+      const { count: recentPendingCount } = await admin
+        .from("coach_athlete_links")
+        .select("id", { count: "exact", head: true })
+        .eq("coach_id", user.id)
+        .eq("status", "pending")
+        .gte("created_at", since24hIso);
+      if (Number(recentPendingCount ?? 0) > 30) {
+        return jsonResponse(
+          { error: "Daily invite limit reached (30 pending invites per 24 hours)." },
+          429
+        );
       }
 
       const resendApiKey = Deno.env.get("RESEND_API_KEY") ?? "";

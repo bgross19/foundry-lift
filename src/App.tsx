@@ -86,6 +86,7 @@ import {
 } from './lib/referral';
 import { acceptCoachInvite, fetchCoachLinks } from './lib/coachClient';
 import { buildInvestorDemoDataset, type DemoCoachData } from './lib/demoData';
+import { getActiveAppUnlockOffer } from './data/pricing';
 import {
   DEFAULT_ENTITLEMENTS,
   fetchUserEntitlements,
@@ -408,6 +409,7 @@ export function App() {
 
   const [userId, setUserId] = useState<string | null>(null);
   const [userEmail, setUserEmail] = useState<string | null>(null);
+  const [userCreatedAt, setUserCreatedAt] = useState<string | null>(null);
   const [syncStatus, setSyncStatus] = useState<SyncStatus>(
     typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'signed_out'
   );
@@ -509,6 +511,7 @@ export function App() {
     setBillingConfig({ ...DEFAULT_STRIPE_BILLING_CONFIG });
     setPendingSyncCount(0);
     setLastSyncedAt(null);
+    setUserCreatedAt(null);
   }, []);
 
   const exerciseMap = useMemo(
@@ -966,13 +969,23 @@ export function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const canUseCloudSyncRef = useRef<boolean>(true);
   const runSync = useCallback(
-    async (uid: string | null, pull = false) => {
+    async (
+      uid: string | null,
+      pull = false,
+      options?: { protectRemoteSettingsIfUnowned?: boolean }
+    ) => {
       if (demoModeRef.current) return;
       if (!uid) {
         setSyncStatus(
           typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'signed_out'
         );
+        return;
+      }
+      if (!canUseCloudSyncRef.current) {
+        setSyncStatus('signed_out');
+        setPendingSyncCount(loadSyncQueue().length);
         return;
       }
       if (typeof navigator !== 'undefined' && !navigator.onLine) {
@@ -984,7 +997,7 @@ export function App() {
       setSyncStatus('syncing');
       try {
         if (pull) {
-          const merged = await pullAndMergeCloud(uid);
+          const merged = await pullAndMergeCloud(uid, options);
           let effectiveSettings = merged.settings;
           const pendingOnboarding = consumePendingOnboarding();
           if (pendingOnboarding && merged.workouts.length === 0) {
@@ -1043,7 +1056,9 @@ export function App() {
     let lastSyncedUid: string | null = null;
     const handleAuthenticatedUser = (uid: string) => {
       if (demoModeRef.current) return;
-      if (shouldResetLocalCacheForUser(loadOwnerUserId(), uid)) {
+      const existingOwner = loadOwnerUserId();
+      const isFreshUnownedSignIn = !existingOwner;
+      if (shouldResetLocalCacheForUser(existingOwner, uid)) {
         clearLocalUserData();
         resetLocalReactState();
       }
@@ -1052,7 +1067,7 @@ export function App() {
       setShowOnboarding(false);
       setShowTrialAuthModal(false);
       lastSyncedUid = uid;
-      runSync(uid, true);
+      runSync(uid, true, { protectRemoteSettingsIfUnowned: isFreshUnownedSignIn });
     };
 
     sb.auth
@@ -1061,6 +1076,7 @@ export function App() {
         const u = data.session?.user ?? null;
         setUserId(u?.id ?? null);
         setUserEmail(u?.email ?? null);
+        setUserCreatedAt(u?.created_at ?? null);
         if (u?.id && lastSyncedUid !== u.id) {
           handleAuthenticatedUser(u.id);
         }
@@ -1073,6 +1089,7 @@ export function App() {
       const u = session?.user ?? null;
       setUserId(u?.id ?? null);
       setUserEmail(u?.email ?? null);
+      setUserCreatedAt(u?.created_at ?? null);
       if (event === 'PASSWORD_RECOVERY') {
         setPasswordRecoveryMode(true);
         setTab('settings');
@@ -1137,6 +1154,7 @@ export function App() {
     demoMode,
     isCloudConfigured: isSupabaseConfigured,
     trialStartedAt,
+    isNative: isNativePlatform(),
     nowMs: trialNowMs,
   });
 
@@ -1145,8 +1163,11 @@ export function App() {
     trialStatus,
     hasFreePtPatientLink,
     ptFullAppTrialStartedAt: settings.ptFullAppTrialStartedAt ?? null,
+    userCreatedAt,
+    isNative: isNativePlatform(),
     nowMs: trialNowMs,
   });
+  canUseCloudSyncRef.current = entitlementAccess.canUseCloudSync;
 
   const handleTriggerNativeInstall = async (): Promise<boolean> => {
     if (!deferredInstallPrompt) return false;
@@ -1315,9 +1336,12 @@ export function App() {
     (stamped: UserSettings) => {
       if (demoModeRef.current) return;
       saveSettings(stamped);
-      const q = enqueueSyncOp({ type: 'upsert_settings', payload: stamped });
-      setPendingSyncCount(q.length);
-      if (userId) runSync(userId, false);
+      // Do not enqueue anonymous onboarding settings before a user signs in
+      if (userId || loadOwnerUserId()) {
+        const q = enqueueSyncOp({ type: 'upsert_settings', payload: stamped });
+        setPendingSyncCount(q.length);
+        if (userId) runSync(userId, false);
+      }
     },
     [userId, runSync]
   );
@@ -1457,6 +1481,9 @@ export function App() {
         saveWorkouts(next);
         return next;
       });
+      const q = enqueueSyncOp({ type: 'upsert_workout', payload: updated });
+      setPendingSyncCount(q.length);
+      void runSync(userId, false);
     }
     if (res.pending) {
       setStravaMessage('Uploaded to Strava — processing exercises now.');
@@ -2329,14 +2356,22 @@ export function App() {
   };
 
   const requireFullAppAccess = (featureLabel: string, action: () => void): void => {
-    if (!entitlementAccess.isPtOnlyMode) {
-      action();
+    if (entitlementAccess.isPtOnlyMode) {
+      pendingPtGateActionRef.current = action;
+      setPtGateFeatureLabel(featureLabel);
+      setBillingModalAction('pt-upgrade');
+      setShowBillingModal(true);
       return;
     }
-    pendingPtGateActionRef.current = action;
-    setPtGateFeatureLabel(featureLabel);
-    setBillingModalAction('pt-upgrade');
-    setShowBillingModal(true);
+    if (!entitlementAccess.canUseApp && isExternalWebBillingAllowed()) {
+      if (userId) {
+        setShowBillingModal(true);
+      } else {
+        setShowTrialAuthModal(true);
+      }
+      return;
+    }
+    action();
   };
 
   const handleStartPtFullAppTrial = () => {
@@ -2772,7 +2807,9 @@ export function App() {
                 ? `Trial · ${entitlementAccess.ptFullAppTrial.remainingDaysCeil}d`
                 : !entitlementAccess.billingEnforced
                 ? 'Free Beta'
-                : '$19.99'}
+                : getActiveAppUnlockOffer({
+                    tempohqDiscountEligible: entitlements.tempohqDiscountEligible,
+                  }).display}
             </span>
           </button>
 

@@ -45,7 +45,7 @@ export interface PersistedRestTimer {
   pausedRemainingSec: number;
 }
 
-export type SyncOp =
+export type SyncOp = (
   | { id: string; type: 'upsert_settings'; payload: UserSettings; enqueuedAt: string }
   | { id: string; type: 'upsert_workout'; payload: Workout; enqueuedAt: string }
   | { id: string; type: 'delete_workout'; payload: { workoutId: string }; enqueuedAt: string }
@@ -53,7 +53,8 @@ export type SyncOp =
   | { id: string; type: 'upsert_custom_exercise'; payload: ExerciseDef; enqueuedAt: string }
   | { id: string; type: 'delete_custom_exercise'; payload: { exerciseId: string }; enqueuedAt: string }
   | { id: string; type: 'upsert_planned_workout'; payload: PlannedWorkout; enqueuedAt: string }
-  | { id: string; type: 'delete_planned_workout'; payload: { plannedId: string }; enqueuedAt: string };
+  | { id: string; type: 'delete_planned_workout'; payload: { plannedId: string }; enqueuedAt: string }
+) & { attempts?: number };
 
 function readJson<T>(key: string, fallback: T): T {
   try {
@@ -373,6 +374,16 @@ export function clearLocalUserData(): void {
     KEYS.customMuscles,
     KEYS.plannedWorkouts,
     KEYS.ownerUserId,
+    KEYS.onboarded,
+    KEYS.trialStartedAt,
+    'foundry_wearable_statuses_v1',
+    'foundry_notified_reminders_v1',
+    'foundry_pending_coach_invite_v1',
+    'foundry_pending_pt_plan_token_v1',
+    'foundry_pending_gift_code_v1',
+    'foundry_pending_referral_code_v1',
+    'foundry_pending_tempohq_token_v1',
+    'foundry_pending_onboarding_v1',
   ];
   for (const key of keysToClear) {
     try {
@@ -380,5 +391,29 @@ export function clearLocalUserData(): void {
     } catch {
       // Ignore
     }
+  }
+  try {
+    const dynamicKeys: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (
+        k &&
+        (k.startsWith('foundry_entitlements_v1:') || k.startsWith('foundry_pending_'))
+      ) {
+        dynamicKeys.push(k);
+      }
+    }
+    for (const k of dynamicKeys) {
+      localStorage.removeItem(k);
+    }
+  } catch {
+    // Ignore
+  }
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      sessionStorage.removeItem('foundry_train_preview_draft_v1');
+    }
+  } catch {
+    // Ignore
   }
 }
