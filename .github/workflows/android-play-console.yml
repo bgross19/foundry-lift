@@ -129,6 +129,9 @@ jobs:
               exit 1
             fi
             GRADLE_ARGS+=("-PandroidVersionCode=$INPUT_VERSION_CODE")
+          elif [[ "${{ github.event_name }}" == "push" && "${{ github.ref }}" == refs/tags/v* ]]; then
+            # Always emit a monotonically increasing versionCode on tag pushes
+            GRADLE_ARGS+=("-PandroidVersionCode=$((100 + GITHUB_RUN_NUMBER))")
           fi
 
           if [ -n "${INPUT_VERSION_NAME:-}" ]; then

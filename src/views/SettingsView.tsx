@@ -42,7 +42,12 @@ import {
 import { LATEST_RELEASE } from '../data/releases';
 import { COPYRIGHT_NOTICE } from '../data/legal';
 import { getActiveAppUnlockOffer, MODEL_2_PRICING } from '../data/pricing';
-import { isExternalWebBillingAllowed, isNativePlatform } from '../lib/nativePlatform';
+import {
+  getCanonicalAppOrigin,
+  isExternalWebBillingAllowed,
+  isNativePlatform,
+} from '../lib/nativePlatform';
+import { LegalDocModal, type LegalDocKind } from '../components/LegalDocModal';
 import { ReferralCard } from '../components/ReferralCard';
 import { buildExerciseMap, EXERCISES } from '../data/exercises';
 import {
@@ -55,7 +60,6 @@ import {
   PT_REGION_PRESETS,
   suggestWeekdaysForFrequency,
 } from '../engine/physicalTherapy';
-import { toLocalDateString } from '../engine/hybridPlan';
 import { getEffectiveRunUnit } from '../engine/runningZones';
 import {
   COMMON_TIMEZONES,
@@ -120,7 +124,7 @@ import {
   type AllWearableStatuses,
   type CloudWearableProvider,
 } from '../types/wearables';
-import { downloadFile, workoutsToCsv } from '../lib/format';
+import { downloadFile, toLocalDateString, workoutsToCsv } from '../lib/format';
 import { signInWithGoogle } from '../lib/googleAuth';
 import {
   DESKTOP_LINEUP_MEDIA_QUERY,
@@ -417,6 +421,7 @@ export function SettingsView({
     text: string;
   } | null>(null);
   const [notifBusy, setNotifBusy] = useState(false);
+  const [legalDoc, setLegalDoc] = useState<LegalDocKind | null>(null);
 
   useEffect(() => {
     if (notifPlatform !== 'web') {
@@ -721,7 +726,7 @@ export function SettingsView({
 
     try {
       if (authMode === 'reset') {
-        const redirectTo = `${window.location.origin}${window.location.pathname}`;
+        const redirectTo = `${getCanonicalAppOrigin()}/`;
         const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo });
         if (error) throw error;
         setAuthMessage(
@@ -1253,7 +1258,7 @@ export function SettingsView({
                 type="button"
                 onClick={() =>
                   downloadFile(
-                    `foundry-backup-${new Date().toISOString().slice(0, 10)}.json`,
+                    `foundry-backup-${toLocalDateString()}.json`,
                     JSON.stringify(
                       { settings, workouts, plannedWorkouts, preferences, customExercises },
                       null,
@@ -1271,7 +1276,7 @@ export function SettingsView({
                 type="button"
                 onClick={() =>
                   downloadFile(
-                    `foundry-workouts-${new Date().toISOString().slice(0, 10)}.csv`,
+                    `foundry-workouts-${toLocalDateString()}.csv`,
                     workoutsToCsv(workouts, customExercises),
                     'text/csv'
                   )
@@ -1308,33 +1313,64 @@ export function SettingsView({
             )}
 
             <div className="grid grid-cols-3 gap-2">
-              <a
-                href="./privacy.html"
-                target="_blank"
-                rel="noreferrer"
-                className="h-9 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center justify-center gap-1"
-              >
-                <ShieldCheck className="h-3.5 w-3.5 text-[var(--emerald)] shrink-0" />
-                <span>Privacy</span>
-              </a>
-              <a
-                href="./terms.html"
-                target="_blank"
-                rel="noreferrer"
-                className="h-9 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center justify-center gap-1"
-              >
-                <ExternalLink className="h-3.5 w-3.5 text-[var(--blue)] shrink-0" />
-                <span>Terms</span>
-              </a>
-              <a
-                href="./support.html"
-                target="_blank"
-                rel="noreferrer"
-                className="h-9 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center justify-center gap-1"
-              >
-                <ExternalLink className="h-3.5 w-3.5 text-[var(--accent)] shrink-0" />
-                <span>Support</span>
-              </a>
+              {isNativePlatform() ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setLegalDoc('privacy')}
+                    className="h-9 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center justify-center gap-1"
+                  >
+                    <ShieldCheck className="h-3.5 w-3.5 text-[var(--emerald)] shrink-0" />
+                    <span>Privacy</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setLegalDoc('terms')}
+                    className="h-9 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center justify-center gap-1"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5 text-[var(--blue)] shrink-0" />
+                    <span>Terms</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setLegalDoc('support')}
+                    className="h-9 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center justify-center gap-1"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5 text-[var(--accent)] shrink-0" />
+                    <span>Support</span>
+                  </button>
+                </>
+              ) : (
+                <>
+                  <a
+                    href="./privacy.html"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="h-9 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center justify-center gap-1"
+                  >
+                    <ShieldCheck className="h-3.5 w-3.5 text-[var(--emerald)] shrink-0" />
+                    <span>Privacy</span>
+                  </a>
+                  <a
+                    href="./terms.html"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="h-9 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center justify-center gap-1"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5 text-[var(--blue)] shrink-0" />
+                    <span>Terms</span>
+                  </a>
+                  <a
+                    href="./support.html"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="h-9 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-input)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center justify-center gap-1"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5 text-[var(--accent)] shrink-0" />
+                    <span>Support</span>
+                  </a>
+                </>
+              )}
             </div>
             <p className="text-[11px] text-center text-[var(--text-muted)] pt-1">
               {COPYRIGHT_NOTICE}
@@ -4921,6 +4957,8 @@ export function SettingsView({
           onClose={() => setShowDigestPreview(false)}
         />
       )}
+
+      {legalDoc && <LegalDocModal doc={legalDoc} onClose={() => setLegalDoc(null)} />}
     </div>
   );
 }

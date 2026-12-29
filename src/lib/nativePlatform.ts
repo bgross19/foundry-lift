@@ -1,5 +1,32 @@
 import { Capacitor } from '@capacitor/core';
 
+export function isExternalOAuthState(state: string | null | undefined): boolean {
+  if (!state) return false;
+  return (
+    state === 'foundry_strava' ||
+    state.startsWith('foundry_strava:') ||
+    state === 'foundry_garmin' ||
+    state.startsWith('foundry_garmin:') ||
+    state.startsWith('foundry_wearable:')
+  );
+}
+
+export function getCanonicalAppOrigin(): string {
+  if (isNativePlatform() || typeof window === 'undefined') {
+    return 'https://app.foundrylift.com';
+  }
+  const { protocol, hostname, origin } = window.location;
+  if (
+    protocol === 'capacitor:' ||
+    protocol === 'ionic:' ||
+    hostname === 'localhost' ||
+    hostname === '127.0.0.1'
+  ) {
+    return 'https://app.foundrylift.com';
+  }
+  return origin;
+}
+
 export function isNativePlatform(): boolean {
   try {
     return Capacitor.isNativePlatform();

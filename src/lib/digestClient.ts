@@ -1,3 +1,4 @@
+import { getCanonicalAppOrigin } from './nativePlatform';
 import { getSupabaseClient } from './supabase';
 import {
   isSupabaseConfigured,
@@ -80,7 +81,7 @@ export async function sendTestWeeklyDigestEmail(
   const { data, error } = await callDigestFunction({
     action: 'send_test',
     preferences: prefs,
-    appUrl: typeof window !== 'undefined' ? window.location.origin : 'https://app.foundrylift.com',
+    appUrl: getCanonicalAppOrigin(),
   });
   if (error) {
     return { ok: false, message: error };
@@ -100,7 +101,7 @@ export async function sendTestWrappedEmail(
   const { data, error } = await callDigestFunction({
     action: 'send_test_wrapped',
     period,
-    appUrl: typeof window !== 'undefined' ? window.location.origin : 'https://app.foundrylift.com',
+    appUrl: getCanonicalAppOrigin(),
   });
   if (error) {
     return { ok: false, message: error };

@@ -73,6 +73,30 @@
           locks you out of the app or your local training history.
         </p>
 
+        <h2>Garmin 4-Day Auto-Sync &amp; Hourly Rate Limits</h2>
+        <p>
+          Once Garmin Connect is linked in Settings, Foundry automatically pushes upcoming planned running, cycling,
+          and strength workouts inside a rolling 4-day window and skips already-synced items and rest days. If Garmin
+          temporarily returns an hourly rate limit (<code>429</code>), Foundry pauses background pushes automatically
+          for 30 minutes and retries cleanly on the next sync window without losing your plan.
+        </p>
+
+        <h2>Cycling FTP Setup</h2>
+        <p>
+          Enable Cycling under <strong>Settings &rarr; Endurance Sports</strong> and enter your Functional Threshold
+          Power (FTP) in watts so planned bike workouts, intervals, and Garmin/Wahoo exports compute personalized
+          watt target zones automatically.
+        </p>
+
+        <h2>Apple Health &amp; Google Health Connect Permissions</h2>
+        <p>
+          On iOS, Apple Health (HealthKit &amp; WorkoutKit) permissions are optional and controlled in the Apple
+          Health app or Foundry Settings. On Android, Foundry requests only minimum-scope Health Connect access:
+          write permission for completed workouts (<code>ExerciseSession</code>) and read permission for recent
+          sleep sessions (<code>SleepSession</code>) to power daily recovery and Deload/Mobility guidance. You can
+          revoke access anytime in Health Connect settings.
+        </p>
+
         <h2>Contact Support</h2>
         <p>
           Need help with cloud sync, Strava/watch connections, data exports, or billing? Reach

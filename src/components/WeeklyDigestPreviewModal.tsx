@@ -5,6 +5,7 @@ import {
   formatDigestScheduleLabel,
   renderWeeklyDigestHtml,
 } from '../engine/weeklyDigest';
+import { getCanonicalAppOrigin } from '../lib/nativePlatform';
 import { sendTestWeeklyDigestEmail } from '../lib/digestClient';
 import { useBackHandler } from '../lib/useBackHandler';
 import type { PlannedWorkout } from '../types/running';
@@ -54,8 +55,7 @@ export function WeeklyDigestPreviewModal({
   );
 
   const html = useMemo(() => {
-    const origin =
-      typeof window !== 'undefined' ? window.location.origin : 'https://app.foundrylift.com';
+    const origin = getCanonicalAppOrigin();
     return renderWeeklyDigestHtml(digestData, {
       appUrl: origin,
       unsubscribeUrl: `${origin}/?settings=digest-unsubscribe`,

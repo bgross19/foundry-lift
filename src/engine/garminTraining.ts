@@ -1,5 +1,5 @@
-import { Profile } from '@garmin/fitsdk';
 import { buildExerciseMap } from '../data/exercises';
+import { FIT_CATEGORY_NAMES, FIT_SUBTYPE_NAMES } from './garminFitExerciseNames';
 import { resolveLeafStepPowerWatts } from '../lib/enduranceSports';
 import type {
   PlannedWorkout,
@@ -84,17 +84,12 @@ export function resolveGarminStrengthExerciseStrings(
   fallbackId?: string
 ): { exerciseCategory: string; exerciseName?: string; isTimed: boolean } {
   const mapping = resolveFitExercise(def, fallbackId);
-  const catTable = (
-    Profile.types as unknown as Record<string, Record<string, string>>
-  ).exerciseCategory;
-  const catCamel = catTable?.[String(mapping.category)];
+  const catCamel = FIT_CATEGORY_NAMES[mapping.category];
   if (!catCamel || mapping.category === FIT_EXERCISE_CATEGORY.unknown) {
     return { exerciseCategory: 'TOTAL_BODY', isTimed: Boolean(mapping.isTimed) };
   }
-  const subTable = (
-    Profile.types as unknown as Record<string, Record<string, string>>
-  )[`${catCamel}ExerciseName`];
-  const subCamel = subTable?.[String(mapping.categorySubtype)];
+  const subTable = FIT_SUBTYPE_NAMES[catCamel];
+  const subCamel = subTable?.[mapping.categorySubtype];
   return {
     exerciseCategory: toScreamingSnakeCase(catCamel),
     ...(subCamel ? { exerciseName: toScreamingSnakeCase(subCamel) } : {}),

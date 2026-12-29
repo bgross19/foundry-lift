@@ -186,9 +186,11 @@ export async function fetchNativeRecoverySnapshot(): Promise<WearableRecoverySna
     ) {
       return null;
     }
+    const nowLocal = new Date();
+    const localDateFallback = `${nowLocal.getFullYear()}-${String(nowLocal.getMonth() + 1).padStart(2, '0')}-${String(nowLocal.getDate()).padStart(2, '0')}`;
     return {
       provider,
-      recordedDate: raw.recordedDate ?? new Date().toISOString().slice(0, 10),
+      recordedDate: raw.recordedDate ?? localDateFallback,
       readinessScore,
       sleepScore,
       sleepDurationMin,

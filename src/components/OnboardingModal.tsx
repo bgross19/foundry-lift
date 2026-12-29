@@ -11,7 +11,12 @@ import {
 import { COPYRIGHT_NOTICE } from '../data/legal';
 import { formatGymProfileLabel, SPLITS } from '../data/splits';
 import { signInWithGoogle } from '../lib/googleAuth';
-import { isExternalWebBillingAllowed } from '../lib/nativePlatform';
+import {
+  getCanonicalAppOrigin,
+  isExternalWebBillingAllowed,
+  isNativePlatform,
+} from '../lib/nativePlatform';
+import { LegalDocModal, type LegalDocKind } from './LegalDocModal';
 import { getSupabaseClient } from '../lib/supabase';
 import { isSupabaseConfigured } from '../lib/supabaseConfig';
 import type {
@@ -98,6 +103,7 @@ export function OnboardingModal({
   const [authNotice, setAuthNotice] = useState<string | null>(null);
   const [resetMode, setResetMode] = useState(false);
   const [emailConfirmPending, setEmailConfirmPending] = useState(false);
+  const [legalDoc, setLegalDoc] = useState<LegalDocKind | null>(null);
 
   const splitChoices: SplitId[] = runnerEnabled
     ? ['runner', ...BASE_SPLIT_CHOICES]
@@ -158,7 +164,7 @@ export function OnboardingModal({
     try {
       if (resetMode) {
         const { error } = await sb.auth.resetPasswordForEmail(email.trim(), {
-          redirectTo: `${window.location.origin}${window.location.pathname}`,
+          redirectTo: `${getCanonicalAppOrigin()}/`,
         });
         if (error) throw error;
         setAuthNotice('Password reset link sent — check your inbox.');
@@ -299,17 +305,35 @@ export function OnboardingModal({
             </div>
 
             <div className="flex items-center justify-center gap-3 text-[11px] text-[var(--text-muted)] pt-1">
-              <a href="./privacy.html" target="_blank" rel="noreferrer" className="hover:underline">
-                Privacy Policy
-              </a>
-              <span>·</span>
-              <a href="./terms.html" target="_blank" rel="noreferrer" className="hover:underline">
-                Terms of Service
-              </a>
-              <span>·</span>
-              <a href="./support.html" target="_blank" rel="noreferrer" className="hover:underline">
-                Support
-              </a>
+              {isNativePlatform() ? (
+                <>
+                  <button type="button" onClick={() => setLegalDoc('privacy')} className="hover:underline">
+                    Privacy Policy
+                  </button>
+                  <span>·</span>
+                  <button type="button" onClick={() => setLegalDoc('terms')} className="hover:underline">
+                    Terms of Service
+                  </button>
+                  <span>·</span>
+                  <button type="button" onClick={() => setLegalDoc('support')} className="hover:underline">
+                    Support
+                  </button>
+                </>
+              ) : (
+                <>
+                  <a href="./privacy.html" target="_blank" rel="noreferrer" className="hover:underline">
+                    Privacy Policy
+                  </a>
+                  <span>·</span>
+                  <a href="./terms.html" target="_blank" rel="noreferrer" className="hover:underline">
+                    Terms of Service
+                  </a>
+                  <span>·</span>
+                  <a href="./support.html" target="_blank" rel="noreferrer" className="hover:underline">
+                    Support
+                  </a>
+                </>
+              )}
             </div>
             <p className="text-[10px] text-center text-[var(--text-muted)]">
               {COPYRIGHT_NOTICE}
@@ -739,6 +763,7 @@ export function OnboardingModal({
           </form>
         )}
       </div>
+      {legalDoc && <LegalDocModal doc={legalDoc} onClose={() => setLegalDoc(null)} />}
     </div>
   );
 }

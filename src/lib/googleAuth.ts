@@ -8,6 +8,7 @@ import type {
 } from '../types/workout';
 import {
   closeExternalAuthBrowser,
+  isExternalOAuthState,
   isNativePlatform,
   openExternalAuthUrl,
 } from './nativePlatform';
@@ -152,12 +153,23 @@ export async function handleNativeOAuthCallbackUrl(
   }
 
   const state = parsed.searchParams.get('state');
-  if (state === 'foundry_strava' || state?.startsWith('foundry_garmin:')) {
+  if (isExternalOAuthState(state)) {
     return false;
   }
 
   const sb = getSupabaseClient();
   if (!sb) return false;
+
+  const tokenHash = parsed.searchParams.get('token_hash');
+  const otpType = parsed.searchParams.get('type');
+  if (tokenHash && otpType) {
+    await sb.auth.verifyOtp({
+      token_hash: tokenHash,
+      type: otpType as 'recovery' | 'magiclink' | 'signup' | 'email_change' | 'email',
+    });
+    void closeExternalAuthBrowser();
+    return true;
+  }
 
   const code = parsed.searchParams.get('code');
   if (code) {

@@ -116,7 +116,12 @@ public class FoundryHealthBridgePlugin: CAPPlugin, CAPBridgedPlugin {
             return
         }
         let todayStr = DateFormatter.localizedString(from: Date(), dateStyle: .short, timeStyle: .none)
-        let isoDay = String(ISO8601DateFormatter().string(from: Date()).prefix(10))
+        let localDayFormatter = DateFormatter()
+        localDayFormatter.calendar = Calendar(identifier: .gregorian)
+        localDayFormatter.locale = Locale(identifier: "en_US_POSIX")
+        localDayFormatter.timeZone = .current
+        localDayFormatter.dateFormat = "yyyy-MM-dd"
+        let isoDay = localDayFormatter.string(from: Date())
         var hrvMs: Double?
         var restingHr: Double?
         var sleepMinutes: Int?
@@ -277,9 +282,35 @@ public class FoundryWorkoutKitPlugin: CAPPlugin, CAPBridgedPlugin {
                 cooldown: cooldownStep
             )
             let plan = WorkoutPlan(.custom(custom))
-            let targetDate = Calendar.current.dateComponents([.year, .month, .day, .hour], from: Date().addingTimeInterval(300))
-            await WorkoutScheduler.shared.schedule(plan, at: targetDate)
-            call.resolve(["scheduled": true])
+            let targetDate: DateComponents = {
+                if let schedStr = workoutDict["scheduledDate"] as? String {
+                    let parts = schedStr.prefix(10).split(separator: "-")
+                    if parts.count == 3,
+                       let y = Int(parts[0]),
+                       let m = Int(parts[1]),
+                       let d = Int(parts[2]) {
+                        return DateComponents(calendar: Calendar.current, year: y, month: m, day: d, hour: 7)
+                    }
+                }
+                return Calendar.current.dateComponents([.year, .month, .day, .hour], from: Date().addingTimeInterval(300))
+            }()
+            // Avoid duplicate same-day schedules with the same display name
+            let existing = await WorkoutScheduler.shared.scheduledWorkouts
+            let alreadyScheduled = existing.contains { scheduled in
+                guard scheduled.date.year == targetDate.year,
+                      scheduled.date.month == targetDate.month,
+                      scheduled.date.day == targetDate.day else {
+                    return false
+                }
+                if case .custom(let existingCustom) = scheduled.plan.workout {
+                    return existingCustom.displayName == displayName
+                }
+                return false
+            }
+            if !alreadyScheduled {
+                await WorkoutScheduler.shared.schedule(plan, at: targetDate)
+            }
+            call.resolve(["scheduled": true, "deduplicated": alreadyScheduled])
         }
         #else
         call.reject("WorkoutKit framework is unavailable in this build.")

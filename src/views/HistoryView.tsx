@@ -29,6 +29,7 @@ import { calculateWorkoutMuscleImpact } from '../engine/freshness';
 import { getDumbbellMode } from '../engine/progression';
 import { formatDistanceMeters, formatPace } from '../engine/runningZones';
 import { formatCyclingSpeed } from '../lib/enduranceSports';
+import { isTimedExercise } from '../lib/liftDetail';
 import {
   getEffortRatingMeta,
   getSessionRpeMeta,
@@ -1120,7 +1121,7 @@ export function HistoryView({
                   {previewWorkout.exercises.map((exRow) => {
                     const def = exerciseMap[exRow.exerciseId];
                     const workingSets = exRow.sets.filter((s) => !s.isWarmup && s.completed);
-                    const isMobilityEx = def?.movementPattern === 'mobility';
+                    const isMobilityEx = def ? isTimedExercise(def) : false;
                     return (
                       <div
                         key={exRow.id}
@@ -1426,7 +1427,7 @@ export function HistoryView({
                     : dbMode === 'each'
                     ? `${units} (ea)`
                     : units;
-                const repHeader = def?.movementPattern === 'mobility' ? 'Sec' : 'Reps';
+                const repHeader = def && isTimedExercise(def) ? 'Sec' : 'Reps';
                 let setNum = 0;
 
                 return (

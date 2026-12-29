@@ -33,6 +33,43 @@ const SUPABASE_FOUNDRY_API_URL =
 const EXERCISE_MEDIA_PATH_PREFIX = '/media/exercises/';
 const EXERCISE_MEDIA_FILENAME_RE = /^[a-z0-9_]+\.(mp4|webm)$/i;
 const CALENDAR_FEED_RE = /^\/calendar\/([a-f0-9]{32,64})\.ics$/i;
+const APP_FORWARD_QUERY_PARAMS = [
+  'demo',
+  'code',
+  'state',
+  'token_hash',
+  'gift',
+  'pt_plan',
+  'coach_invite',
+  'tempohq_connect',
+  'billing',
+  'ref',
+  'referral',
+];
+
+const SECURITY_HEADERS: Record<string, string> = {
+  'Strict-Transport-Security': 'max-age=31536000; includeSubDomains; preload',
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'Referrer-Policy': 'strict-origin-when-cross-origin',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+  'Content-Security-Policy':
+    "default-src 'self'; script-src 'self' 'unsafe-inline' https://js.stripe.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob: https:; font-src 'self' data:; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://js.stripe.com https://checkout.stripe.com https://accounts.google.com https://apis.garmin.com https://connect.garmin.com https://www.strava.com; frame-src 'self' https://js.stripe.com https://checkout.stripe.com https://accounts.google.com; frame-ancestors 'none'; base-uri 'self'; object-src 'none'",
+};
+
+function withSecurityHeaders(response: Response): Response {
+  const headers = new Headers(response.headers);
+  for (const [key, value] of Object.entries(SECURITY_HEADERS)) {
+    if (!headers.has(key)) {
+      headers.set(key, value);
+    }
+  }
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
 
 function parseByteRange(
   rangeHeader: string | null
@@ -223,7 +260,7 @@ export async function handleRequest(
   if (url.pathname === '/unsubscribe') {
     const token = url.searchParams.get('token')?.trim() ?? '';
     if (!token) {
-      return Response.redirect(`${APP_ORIGIN}/`, 302);
+      return withSecurityHeaders(Response.redirect(`${APP_ORIGIN}/`, 302));
     }
     const upstreamUrl = `${SUPABASE_WEEKLY_DIGEST_URL}?unsubscribe=${encodeURIComponent(token)}`;
     const upstreamMethod = request.method === 'POST' ? 'POST' : 'GET';
@@ -238,33 +275,40 @@ export async function handleRequest(
     const body = await upstreamRes.text();
     const contentType =
       upstreamRes.headers.get('content-type') ?? 'text/html; charset=utf-8';
-    return new Response(body, {
-      status: upstreamRes.status,
-      headers: { 'Content-Type': contentType },
-    });
+    return withSecurityHeaders(
+      new Response(body, {
+        status: upstreamRes.status,
+        headers: { 'Content-Type': contentType },
+      })
+    );
+  }
+
+  if (host === 'www.foundrylift.com') {
+    return withSecurityHeaders(
+      Response.redirect(`https://foundrylift.com${url.pathname}${url.search}`, 301)
+    );
+  }
+
+  if (host === 'app.foundrylift.com' && (url.pathname === '/landing' || url.pathname === '/landing.html')) {
+    return withSecurityHeaders(Response.redirect('https://foundrylift.com/', 301));
   }
 
   if (MARKETING_HOSTS.has(host)) {
     if (url.pathname === '/app' || url.pathname.startsWith('/app/')) {
       const target = new URL('/', APP_ORIGIN);
       target.search = url.search;
-      return Response.redirect(target.toString(), 302);
+      return withSecurityHeaders(Response.redirect(target.toString(), 302));
     }
 
     if (url.pathname === '/landing' || url.pathname === '/landing.html') {
-      return Response.redirect('https://foundrylift.com/', 301);
+      return withSecurityHeaders(Response.redirect('https://foundrylift.com/', 301));
     }
 
     if (url.pathname === '/' || url.pathname === '/index.html') {
-      if (
-        url.searchParams.has('demo') ||
-        url.searchParams.has('code') ||
-        url.searchParams.has('state') ||
-        url.searchParams.has('token_hash')
-      ) {
+      if (APP_FORWARD_QUERY_PARAMS.some((key) => url.searchParams.has(key))) {
         const target = new URL('/', APP_ORIGIN);
         target.search = url.search;
-        return Response.redirect(target.toString(), 302);
+        return withSecurityHeaders(Response.redirect(target.toString(), 302));
       }
 
       const landingUrl = new URL('/landing', request.url);
@@ -285,11 +329,11 @@ export async function handleRequest(
           );
         }
       }
-      return res;
+      return withSecurityHeaders(res);
     }
   }
 
-  return assets.fetch(request);
+  return withSecurityHeaders(await assets.fetch(request));
 }
 
 export default {

@@ -23,17 +23,30 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { ActiveWorkout } from './components/ActiveWorkout';
-import { BillingModal } from './components/BillingModal';
-import { InstallPhoneModal } from './components/InstallPhoneModal';
-import {
-  OnboardingModal,
-  type OnboardingCompletionMode,
-} from './components/OnboardingModal';
 import { PullToRefresh } from './components/PullToRefresh';
-import { TrialLockModal } from './components/TrialLockModal';
-import { PtPlanPreviewModal } from './components/PtPlanPreviewModal';
-import { WhatsNewModal } from './components/WhatsNewModal';
+import type { OnboardingCompletionMode } from './components/OnboardingModal';
+
+const ActiveWorkout = lazy(() =>
+  import('./components/ActiveWorkout').then((m) => ({ default: m.ActiveWorkout }))
+);
+const BillingModal = lazy(() =>
+  import('./components/BillingModal').then((m) => ({ default: m.BillingModal }))
+);
+const InstallPhoneModal = lazy(() =>
+  import('./components/InstallPhoneModal').then((m) => ({ default: m.InstallPhoneModal }))
+);
+const OnboardingModal = lazy(() =>
+  import('./components/OnboardingModal').then((m) => ({ default: m.OnboardingModal }))
+);
+const TrialLockModal = lazy(() =>
+  import('./components/TrialLockModal').then((m) => ({ default: m.TrialLockModal }))
+);
+const PtPlanPreviewModal = lazy(() =>
+  import('./components/PtPlanPreviewModal').then((m) => ({ default: m.PtPlanPreviewModal }))
+);
+const WhatsNewModal = lazy(() =>
+  import('./components/WhatsNewModal').then((m) => ({ default: m.WhatsNewModal }))
+);
 import { buildExerciseMap } from './data/exercises';
 import { LATEST_RELEASE, shouldShowWhatsNew } from './data/releases';
 import {
@@ -59,6 +72,7 @@ import {
   getEnduranceTabLabel,
   getStravaActivitySport,
   hasEnduranceFeatures,
+  isEndurancePlannedSport,
 } from './lib/enduranceSports';
 import { deleteCurrentAccount } from './lib/accountClient';
 import {
@@ -410,6 +424,8 @@ export function App() {
   const [userId, setUserId] = useState<string | null>(null);
   const [userEmail, setUserEmail] = useState<string | null>(null);
   const [userCreatedAt, setUserCreatedAt] = useState<string | null>(null);
+  const [nativeOAuthBounceHref, setNativeOAuthBounceHref] = useState<string | null>(null);
+  const nativeOAuthBouncedRef = useRef(false);
   const [syncStatus, setSyncStatus] = useState<SyncStatus>(
     typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'signed_out'
   );
@@ -1188,10 +1204,28 @@ export function App() {
     const scope = params.get('scope') ?? undefined;
     const oauthErr = params.get('error');
 
-    const isStrava = state === 'foundry_strava';
+    const isStrava = state === 'foundry_strava' || Boolean(state?.startsWith('foundry_strava:'));
     const isGarmin = isGarminOAuthState(state);
     const isWearable = isWearableOAuthState(state);
     if (!isStrava && !isGarmin && !isWearable) return;
+
+    // Web-to-app trampoline: if an OAuth flow started in the native iOS/Android app
+    // and landed in mobile Safari/Chrome without a web session, bounce back via custom scheme.
+    if (
+      cleanBrowserHistory &&
+      !isNativePlatform() &&
+      code &&
+      !userId &&
+      authReady
+    ) {
+      const bounceHref = `com.foundrylift.app://auth-callback${window.location.search}`;
+      setNativeOAuthBounceHref(bounceHref);
+      if (!nativeOAuthBouncedRef.current) {
+        nativeOAuthBouncedRef.current = true;
+        window.location.assign(bounceHref);
+      }
+      return;
+    }
 
     if (cleanBrowserHistory) {
       window.history.replaceState({}, '', window.location.pathname);
@@ -1243,7 +1277,7 @@ export function App() {
       return;
     }
 
-    exchangeStravaCode(code, scope)
+    exchangeStravaCode(code, scope, state)
       .then(async (status) => {
         setStravaStatus(status);
         saveStravaStatus(status);
@@ -1260,7 +1294,7 @@ export function App() {
           err instanceof Error ? err.message : 'Strava connection failed'
         );
       });
-  }, []);
+  }, [userId, authReady]);
 
   useEffect(() => {
     if (!userId) return;
@@ -2309,7 +2343,7 @@ export function App() {
       customExercises,
     };
     downloadFile(
-      `foundry-backup-${new Date().toISOString().slice(0, 10)}.json`,
+      `foundry-backup-${toLocalDateString(new Date())}.json`,
       JSON.stringify(backup, null, 2),
       'application/json'
     );
@@ -2415,7 +2449,7 @@ export function App() {
     const matchingPlanned = plannedWorkouts.find(
       (pw) =>
         pw.status === 'planned' &&
-        pw.sport !== 'run' &&
+        !isEndurancePlannedSport(pw.sport) &&
         pw.scheduledDate === todayStr &&
         (pw.strengthDayKey === finalWorkout.dayKey ||
           (finalWorkout.dayKey === MOBILITY_DAY_KEY && pw.sport === 'mobility') ||
@@ -2650,31 +2684,33 @@ export function App() {
 
   if (activeDraft && isWorkoutFullscreen) {
     return (
-      <ActiveWorkout
-        workout={activeDraft}
-        settings={settings}
-        completedWorkouts={workouts}
-        stravaRuns={effectiveStravaRuns}
-        preferences={preferences}
-        customExercises={customExercises}
-        onChangeWorkout={handleChangeDraft}
-        onUpdatePreference={handleUpdatePreference}
-        onSaveCustomExercise={handleSaveCustomExercise}
-        onToggleSound={() => handleUpdateSettings({ soundEnabled: !settings.soundEnabled })}
-        onToggleLockScreenNotifications={handleToggleLockScreenNotifications}
-        notificationMessage={stravaMessage}
-        onDismissNotificationMessage={() => setStravaMessage(null)}
-        onMinimize={() => setIsWorkoutFullscreen(false)}
-        onFinishWorkout={(final) => {
-          clearWorkoutNotifications();
-          handleFinishWorkout(final);
-        }}
-        onDiscardWorkout={() => {
-          clearWorkoutNotifications();
-          handleChangeDraft(null);
-          setIsWorkoutFullscreen(false);
-        }}
-      />
+      <Suspense fallback={null}>
+        <ActiveWorkout
+          workout={activeDraft}
+          settings={settings}
+          completedWorkouts={workouts}
+          stravaRuns={effectiveStravaRuns}
+          preferences={preferences}
+          customExercises={customExercises}
+          onChangeWorkout={handleChangeDraft}
+          onUpdatePreference={handleUpdatePreference}
+          onSaveCustomExercise={handleSaveCustomExercise}
+          onToggleSound={() => handleUpdateSettings({ soundEnabled: !settings.soundEnabled })}
+          onToggleLockScreenNotifications={handleToggleLockScreenNotifications}
+          notificationMessage={stravaMessage}
+          onDismissNotificationMessage={() => setStravaMessage(null)}
+          onMinimize={() => setIsWorkoutFullscreen(false)}
+          onFinishWorkout={(final) => {
+            clearWorkoutNotifications();
+            handleFinishWorkout(final);
+          }}
+          onDiscardWorkout={() => {
+            clearWorkoutNotifications();
+            handleChangeDraft(null);
+            setIsWorkoutFullscreen(false);
+          }}
+        />
+      </Suspense>
     );
   }
 
@@ -3130,7 +3166,7 @@ export function App() {
                   type="button"
                   onClick={() => {
                     setDismissedReminderIds((prev) => new Set(prev).add(pw.id));
-                    if (pw.sport === 'run') {
+                    if (isEndurancePlannedSport(pw.sport)) {
                       setTab('plan');
                     } else {
                       if (pw.strengthDayKey) setRequestedTrainDayKey(pw.strengthDayKey);
@@ -3374,44 +3410,46 @@ export function App() {
         </PullToRefresh>
       </main>
 
-      {showOnboarding && !userId && !demoMode && (
-        <OnboardingModal
-          initialUnits={settings.units}
-          onComplete={handleCompleteOnboarding}
-          onSignedIn={() => {
-            markOnboarded();
-            saveLastSeenRelease(LATEST_RELEASE.version);
-            setShowOnboarding(false);
-          }}
-          onExploreDemo={enterDemoMode}
-        />
-      )}
-
-      {!showOnboarding &&
-        !demoMode &&
-        !userId &&
-        ((authReady && trialStatus.isLocked) || showTrialAuthModal) && (
-          <TrialLockModal
-            locked={Boolean(authReady && trialStatus.isLocked)}
-            workoutsCount={workouts.length}
-            plannedCount={plannedWorkouts.length}
-            onExportBackup={handleExportJsonBackup}
-            onAuthenticated={() => {
+      <Suspense fallback={null}>
+        {showOnboarding && !userId && !demoMode && (
+          <OnboardingModal
+            initialUnits={settings.units}
+            onComplete={handleCompleteOnboarding}
+            onSignedIn={() => {
               markOnboarded();
               saveLastSeenRelease(LATEST_RELEASE.version);
-              setShowTrialAuthModal(false);
+              setShowOnboarding(false);
             }}
-            onClose={
-              authReady && trialStatus.isLocked
-                ? undefined
-                : () => setShowTrialAuthModal(false)
-            }
+            onExploreDemo={enterDemoMode}
           />
         )}
 
-      {showWhatsNew && (!showOnboarding || Boolean(userId)) && !trialStatus.isLocked && (
-        <WhatsNewModal onClose={handleCloseWhatsNew} />
-      )}
+        {!showOnboarding &&
+          !demoMode &&
+          !userId &&
+          ((authReady && trialStatus.isLocked) || showTrialAuthModal) && (
+            <TrialLockModal
+              locked={Boolean(authReady && trialStatus.isLocked)}
+              workoutsCount={workouts.length}
+              plannedCount={plannedWorkouts.length}
+              onExportBackup={handleExportJsonBackup}
+              onAuthenticated={() => {
+                markOnboarded();
+                saveLastSeenRelease(LATEST_RELEASE.version);
+                setShowTrialAuthModal(false);
+              }}
+              onClose={
+                authReady && trialStatus.isLocked
+                  ? undefined
+                  : () => setShowTrialAuthModal(false)
+              }
+            />
+          )}
+
+        {showWhatsNew && (!showOnboarding || Boolean(userId)) && !trialStatus.isLocked && (
+          <WhatsNewModal onClose={handleCloseWhatsNew} />
+        )}
+      </Suspense>
 
       {activeDraft && !isWorkoutFullscreen && (
         <div className="fixed bottom-20 left-1/2 -translate-x-1/2 z-40 w-[calc(100%-2rem)] max-w-md">
@@ -3464,92 +3502,108 @@ export function App() {
         </div>
       )}
 
-      {activePtPlanToken && !demoMode && (
-        <PtPlanPreviewModal
-          token={activePtPlanToken}
-          userId={userId}
-          userEmail={userEmail}
-          customExercises={customExercises}
-          onRequireSignIn={() => {
-            setShowOnboarding(false);
-            setShowTrialAuthModal(true);
-          }}
-          onClaimSuccess={async (claimed) => {
-            const ptConfig = prescriptionToPhysicalTherapyConfig(
-              claimed.prescription,
-              claimed.clinician
-            );
-            handleUpdateSettings({ physicalTherapy: ptConfig });
+      <Suspense fallback={null}>
+        {activePtPlanToken && !demoMode && (
+          <PtPlanPreviewModal
+            token={activePtPlanToken}
+            userId={userId}
+            userEmail={userEmail}
+            customExercises={customExercises}
+            onRequireSignIn={() => {
+              setShowOnboarding(false);
+              setShowTrialAuthModal(true);
+            }}
+            onClaimSuccess={async (claimed) => {
+              const ptConfig = prescriptionToPhysicalTherapyConfig(
+                claimed.prescription,
+                claimed.clinician
+              );
+              handleUpdateSettings({ physicalTherapy: ptConfig });
 
-            const exerciseMap = buildExerciseMap(customExercises);
-            const ptSchedule = buildPtScheduleFromPrescription({
-              prescription: {
-                clinicianId: claimed.prescription.clinicianId,
-                programName: claimed.prescription.programName,
-                sessionsPerWeek: claimed.prescription.sessionsPerWeek,
-                durationWeeks: claimed.prescription.durationWeeks,
-                weekdays: claimed.prescription.weekdays,
-                startDate: claimed.prescription.startDate,
-                clinicianNotes: claimed.prescription.clinicianNotes,
-                exercises: claimed.prescription.exercises,
-              },
-              exerciseMap,
-            });
-            if (ptSchedule.length > 0) {
-              handleBatchUpdatePlannedWorkouts(ptSchedule, []);
-            }
+              const exerciseMap = buildExerciseMap(customExercises);
+              const ptSchedule = buildPtScheduleFromPrescription({
+                prescription: {
+                  clinicianId: claimed.prescription.clinicianId,
+                  programName: claimed.prescription.programName,
+                  sessionsPerWeek: claimed.prescription.sessionsPerWeek,
+                  durationWeeks: claimed.prescription.durationWeeks,
+                  weekdays: claimed.prescription.weekdays,
+                  startDate: claimed.prescription.startDate,
+                  clinicianNotes: claimed.prescription.clinicianNotes,
+                  exercises: claimed.prescription.exercises,
+                },
+                exerciseMap,
+              });
+              if (ptSchedule.length > 0) {
+                handleBatchUpdatePlannedWorkouts(ptSchedule, []);
+              }
 
-            if (userId) {
-              await loadAthleteCoachLinks(userId);
-              await runSync(userId, false);
-            }
-            clearPendingPtPlanToken();
-            setActivePtPlanToken(null);
-            setRequestedTrainDayKey(PT_DAY_KEY);
-            setTab('train');
-            setStravaMessage(
-              `Imported "${claimed.prescription.programName}" (${ptSchedule.length} scheduled PT sessions)!`
-            );
-          }}
-          onClose={() => {
-            clearPendingPtPlanToken();
-            setActivePtPlanToken(null);
-          }}
-        />
-      )}
+              if (userId) {
+                await loadAthleteCoachLinks(userId);
+                await runSync(userId, false);
+              }
+              clearPendingPtPlanToken();
+              setActivePtPlanToken(null);
+              setRequestedTrainDayKey(PT_DAY_KEY);
+              setTab('train');
+              setStravaMessage(
+                `Imported "${claimed.prescription.programName}" (${ptSchedule.length} scheduled PT sessions)!`
+              );
+            }}
+            onClose={() => {
+              clearPendingPtPlanToken();
+              setActivePtPlanToken(null);
+            }}
+          />
+        )}
 
-      {showInstallPhoneModal && (
-        <InstallPhoneModal
-          canNativeInstall={Boolean(deferredInstallPrompt)}
-          onTriggerNativeInstall={handleTriggerNativeInstall}
-          onClose={() => setShowInstallPhoneModal(false)}
-        />
-      )}
+        {showInstallPhoneModal && (
+          <InstallPhoneModal
+            canNativeInstall={Boolean(deferredInstallPrompt)}
+            onTriggerNativeInstall={handleTriggerNativeInstall}
+            onClose={() => setShowInstallPhoneModal(false)}
+          />
+        )}
 
-      {showBillingModal && (
-        <BillingModal
-          userEmail={userEmail}
-          entitlements={entitlements}
-          access={entitlementAccess}
-          billingConfig={billingConfig}
-          tempoHqConnected={tempoHqStatus.connected}
-          initialAction={billingModalAction}
-          ptGateFeatureLabel={ptGateFeatureLabel}
-          onStartPtFullAppTrial={handleStartPtFullAppTrial}
-          onRefreshEntitlements={async () => {
-            if (userId) {
-              const next = await fetchUserEntitlements(userId);
-              setEntitlements(next);
-            }
-          }}
-          onOpenAccountSettings={() => setTab('settings')}
-          onClose={() => {
-            setShowBillingModal(false);
-            setBillingModalAction(null);
-            setPtGateFeatureLabel(null);
-            pendingPtGateActionRef.current = null;
-          }}
-        />
+        {showBillingModal && (
+          <BillingModal
+            userEmail={userEmail}
+            entitlements={entitlements}
+            access={entitlementAccess}
+            billingConfig={billingConfig}
+            tempoHqConnected={tempoHqStatus.connected}
+            initialAction={billingModalAction}
+            ptGateFeatureLabel={ptGateFeatureLabel}
+            onStartPtFullAppTrial={handleStartPtFullAppTrial}
+            onRefreshEntitlements={async () => {
+              if (userId) {
+                const next = await fetchUserEntitlements(userId);
+                setEntitlements(next);
+              }
+            }}
+            onOpenAccountSettings={() => setTab('settings')}
+            onClose={() => {
+              setShowBillingModal(false);
+              setBillingModalAction(null);
+              setPtGateFeatureLabel(null);
+              pendingPtGateActionRef.current = null;
+            }}
+          />
+        )}
+      </Suspense>
+
+      {nativeOAuthBounceHref && (
+        <div className="fixed top-4 inset-x-4 z-[80] max-w-md mx-auto rounded-2xl border border-[var(--accent)]/50 bg-[var(--bg-card)] shadow-2xl p-4 flex items-center justify-between gap-3">
+          <div className="text-xs text-[var(--text-primary)] font-semibold">
+            Finish connecting inside the Foundry app
+          </div>
+          <a
+            href={nativeOAuthBounceHref}
+            className="shrink-0 h-9 px-3 rounded-xl bg-[var(--accent)] text-white text-xs font-bold flex items-center justify-center"
+          >
+            Open App
+          </a>
+        </div>
       )}
 
       <nav className="lg:hidden fixed bottom-0 inset-x-0 z-30 border-t border-[var(--border-subtle)] bg-[var(--bg-canvas)]/95 backdrop-blur-md safe-bottom">

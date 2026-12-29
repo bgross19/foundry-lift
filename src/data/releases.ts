@@ -10,6 +10,16 @@ export interface ReleaseNote {
  */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '2.48.0',
+    date: '2026-12-28',
+    title: 'Pre-Launch Security, Sync Hardening & Faster Startup',
+    highlights: [
+      'Cut initial web/mobile JS bundle size by over 1 MB by replacing the full @garmin/fitsdk lookup profile with a slim exercise-name table and lazy-loading ActiveWorkout and secondary modals.',
+      'Hardened cloud sync pagination, concurrency locking, quarantine handling, and shared-device local sign-out cleanup alongside Garmin/Strava/wearable OAuth state and server-side security improvements.',
+      'Fixed Cycling planned-workout matching and reminders, local-timezone dates across exports and WorkoutKit, CSV formula neutralization, native Legal/Privacy/Support modals, and Cloudflare Worker HSTS/CSP security headers and canonical redirects.',
+    ],
+  },
+  {
     version: '2.47.1',
     date: '2026-12-28',
     title: 'Persistent Train Target Edits Across Cloud Sync',

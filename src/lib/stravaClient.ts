@@ -33,18 +33,21 @@ export async function getStravaAuthorizeUrl(redirectUri: string): Promise<string
   const res = await invokeBridge<{ url: string }>({
     action: 'get_authorize_url',
     redirectUri,
+    useNonceState: true,
   });
   return res.url;
 }
 
 export async function exchangeStravaCode(
   code: string,
-  scope?: string
+  scope?: string,
+  state?: string | null
 ): Promise<StravaStatus> {
   return invokeBridge<StravaStatus>({
     action: 'exchange_code',
     code,
     scope,
+    ...(state ? { state } : {}),
   });
 }
 
