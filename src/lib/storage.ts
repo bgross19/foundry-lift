@@ -5,6 +5,7 @@ import {
   normalizeSplitId,
 } from '../data/splits';
 import { normalizePhysicalTherapyConfig } from '../engine/physicalTherapy';
+import { cleanTempoHqWorkoutNotes } from './tempohqClient';
 import type { GarminStatus, IntervalsStatus, PlannedWorkout } from '../types/running';
 import type {
   ExerciseDef,
@@ -270,7 +271,12 @@ export function saveGarminStatus(status: GarminStatus): void {
 }
 
 export function loadPlannedWorkouts(): PlannedWorkout[] {
-  return readJson<PlannedWorkout[]>(KEYS.plannedWorkouts, []);
+  const items = readJson<PlannedWorkout[]>(KEYS.plannedWorkouts, []);
+  return items.map((pw) =>
+    pw.source === 'tempohq' && pw.notes
+      ? { ...pw, notes: cleanTempoHqWorkoutNotes(pw.notes) }
+      : pw
+  );
 }
 
 export function savePlannedWorkouts(items: PlannedWorkout[]): void {

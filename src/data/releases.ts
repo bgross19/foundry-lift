@@ -10,6 +10,15 @@ export interface ReleaseNote {
  */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '2.48.3',
+    date: '2026-12-29',
+    title: 'Cleaner TempoHQ Run Card Notes',
+    highlights: [
+      'Deduplicated repeated TempoHQ note labels (such as "On Your Own · OYO · OYO" and "Routines: Strides Strides:") and preserved multi-line spacing for workout details on Plan cards.',
+      'Stopped TempoHQ "OFF" rest days from carrying fake 35-minute Easy Run steps or showing ~0.0 mi subtitles on the Plan tab.',
+    ],
+  },
+  {
     version: '2.48.2',
     date: '2026-12-29',
     title: 'Garmin Watch Branding, Muscle Classification & Superset Rounds',

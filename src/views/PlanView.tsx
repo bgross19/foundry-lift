@@ -66,6 +66,7 @@ import {
   isGarminActivityId,
   isGarminRunSummary,
 } from '../lib/stravaPlanMatch';
+import { cleanTempoHqWorkoutNotes } from '../lib/tempohqClient';
 import type { CoachAthleteLink } from '../types/coach';
 import type {
   PlannedWorkout,
@@ -1525,7 +1526,7 @@ export function PlanView({
 
                 <div className="min-w-0">
                   <h3 className="text-sm sm:text-base font-bold leading-snug">{pw.title}</h3>
-                  {isEndurance && (
+                  {isEndurance && (est.distanceMeters > 0 || est.durationSec > 0) && (
                     <div className="text-xs text-[var(--text-secondary)] tabular-nums mt-0.5">
                       ~{formatDistanceMeters(est.distanceMeters, unit)} ·{' '}
                       {formatDuration(est.durationSec)}
@@ -2081,9 +2082,17 @@ export function PlanView({
                   </div>
                 )}
 
-                {pw.notes && !pw.coachComment && (
-                  <p className="text-[11px] italic text-[var(--text-muted)]">{pw.notes}</p>
-                )}
+                {(() => {
+                  const displayNotes =
+                    pw.source === 'tempohq'
+                      ? cleanTempoHqWorkoutNotes(pw.notes)
+                      : pw.notes;
+                  return displayNotes && !pw.coachComment ? (
+                    <p className="text-[11px] italic text-[var(--text-muted)] whitespace-pre-line">
+                      {displayNotes}
+                    </p>
+                  ) : null;
+                })()}
               </div>
             );
           })

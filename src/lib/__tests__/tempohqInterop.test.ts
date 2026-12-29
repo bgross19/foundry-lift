@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { getActiveAppUnlockOffer, getSyncPassPricing } from '../../data/pricing';
 import {
+  cleanTempoHqWorkoutNotes,
   clearPendingTempoHqToken,
   loadPendingTempoHqToken,
   savePendingTempoHqToken,
@@ -42,5 +43,49 @@ describe('TempoHQ <-> Foundry interop pricing and handoff helpers', () => {
     savePendingTempoHqToken('abc123');
     clearPendingTempoHqToken();
     expect(loadPendingTempoHqToken()).toBeNull();
+  });
+
+  it('deduplicates and formats TempoHQ workout notes cleanly', () => {
+    expect(
+      cleanTempoHqWorkoutNotes(
+        'On Your Own · OYO · OYO\nRoutines: Strides\nStrides: 4 x 20 seconds at 5k effort'
+      )
+    ).toBe('On Your Own · Strides: 4 x 20 seconds at 5k effort');
+
+    expect(
+      cleanTempoHqWorkoutNotes(
+        'On Your Own · OYO · OYO Routines: Strides Strides: 4 x 20 seconds at 5k effort'
+      )
+    ).toBe('On Your Own · Strides: 4 x 20 seconds at 5k effort');
+
+    expect(cleanTempoHqWorkoutNotes('3:30-5:00p · OYO · OYO\nRoutines: CORE')).toBe(
+      '3:30-5:00p · On Your Own · Routines: CORE'
+    );
+
+    expect(
+      cleanTempoHqWorkoutNotes(
+        'WU: 10 min • 20 min Tempo • CD: 10 min\nOn Your Own · OYO · OYO\nRoutines: Alpha Hard, Strides'
+      )
+    ).toBe(
+      'WU: 10 min • 20 min Tempo • CD: 10 min\nOn Your Own · Routines: Alpha Hard, Strides'
+    );
+
+    expect(
+      cleanTempoHqWorkoutNotes(
+        'WU: 10 min • 20 min Tempo • CD: 10 min\nOn Your Own · OYO · OYO\nRoutines: Alpha Hard, Strides\nStrides: 4 x 20 seconds at 5k effort'
+      )
+    ).toBe(
+      'WU: 10 min • 20 min Tempo • CD: 10 min\nOn Your Own · Routines: Alpha Hard · Strides: 4 x 20 seconds at 5k effort'
+    );
+
+    expect(
+      cleanTempoHqWorkoutNotes(
+        '3:30 – 5:00p · Cathedral Track\nStrides: 5 x 20 seconds at 5k effort'
+      )
+    ).toBe('3:30 – 5:00p · Cathedral Track · Strides: 5 x 20 seconds at 5k effort');
+
+    expect(
+      cleanTempoHqWorkoutNotes('Focus on cadence\nNegative split final mile')
+    ).toBe('Focus on cadence\nNegative split final mile');
   });
 });

@@ -43,6 +43,7 @@ import type {
 } from '../types/workout';
 import { sanitizePainScore, sanitizeSessionRpe } from './effortRating';
 import { deduplicatePlannedStrengthWorkouts } from './garminAutoSync';
+import { cleanTempoHqWorkoutNotes } from './tempohqClient';
 import {
   loadCustomExercises,
   loadCustomMuscles,
@@ -1074,7 +1075,10 @@ export async function pullAndMergeCloud(
       scheduledDate: String(row.scheduled_date).slice(0, 10),
       sport: row.sport as PlannedWorkoutSport,
       title: row.title,
-      notes: row.notes ?? '',
+      notes:
+        row.source === 'tempohq'
+          ? cleanTempoHqWorkoutNotes(row.notes ?? '')
+          : row.notes ?? '',
       status: row.status as PlannedWorkoutStatus,
       source:
         row.source === 'tempohq' ||
