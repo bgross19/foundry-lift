@@ -86,6 +86,7 @@ export async function postWorkoutToStrava(
     workoutId: workout.id,
     name: formatted.name,
     startDateLocal: formatted.startDateLocal,
+    startedAtIso: workout.startedAt,
     elapsedTimeSec: formatted.elapsedTimeSec,
     description: formatted.description,
     ...(fitBase64 ? { fitBase64 } : {}),

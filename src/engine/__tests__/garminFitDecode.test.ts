@@ -5,7 +5,10 @@ import { buildExerciseMap } from '../../data/exercises';
 import type { Workout } from '../../types/workout';
 import {
   decodeGarminStrengthFitToWorkout,
+  detectInterleavedSupersetGroups,
   deterministicUuid,
+  inferStrengthWorkoutClassification,
+  markLeadingWarmupSets,
   resolveFoundryExerciseIdFromFit,
 } from '../garminFitDecode';
 import { encodeWorkoutToFitBytes } from '../stravaFit';
@@ -234,5 +237,79 @@ describe('garminFitDecode', () => {
         units: 'lbs',
       })
     ).toBeNull();
+  });
+
+  it('marks leading monotonic warmup ramp sets and excludes them from volume', () => {
+    const sets = [60, 95, 115, 115, 115].map((weight, i) => ({
+      id: `s-${i}`,
+      setIndex: i,
+      isWarmup: false,
+      weight,
+      reps: i === 1 ? 3 : i === 4 ? 7 : 6,
+      completed: true,
+      isPr: false,
+      completedAt: '2026-12-29T15:00:00Z',
+      updatedAt: '2026-12-29T15:00:00Z',
+    }));
+    markLeadingWarmupSets(sets, []);
+    expect(sets.map((s) => s.isWarmup)).toEqual([true, true, false, false, false]);
+    const workingVol = sets
+      .filter((s) => !s.isWarmup)
+      .reduce((acc, s) => acc + s.weight * s.reps, 0);
+    expect(workingVol).toBe(115 * 6 + 115 * 6 + 115 * 7);
+  });
+
+  it('infers Push day & muscle summary from decoded sets even without a planned snapshot', () => {
+    const makeEx = (exerciseId: string, count: number, idx: number) => ({
+      id: `ex-${idx}`,
+      exerciseId,
+      orderIndex: idx,
+      supersetGroup: null,
+      targetRepMin: 5,
+      targetRepMax: 8,
+      restSec: 120,
+      effortRating: null,
+      updatedAt: '2026-12-29T15:00:00Z',
+      sets: Array.from({ length: count }, (_, sIdx) => ({
+        id: `s-${idx}-${sIdx}`,
+        setIndex: sIdx,
+        isWarmup: false,
+        weight: 100,
+        reps: 8,
+        completed: true,
+        isPr: false,
+        completedAt: '2026-12-29T15:00:00Z',
+        updatedAt: '2026-12-29T15:00:00Z',
+      })),
+    });
+
+    const result = inferStrengthWorkoutClassification({
+      exercises: [
+        makeEx('bb_bench_press', 3, 0),
+        makeEx('bb_ohp', 3, 1),
+        makeEx('db_incline_press', 3, 2),
+        makeEx('cable_tricep_pushdown', 2, 3),
+      ],
+      splitId: 'ppl',
+      preferredDayKey: 'legs',
+      preferredTitle: 'Legs',
+    });
+    expect(result.dayKey).toBe('push');
+    expect(result.title).toBe('Push');
+    expect(result.muscleSummaryNote).toContain('Chest');
+    expect(result.muscleSummaryNote).toContain('Shoulders');
+  });
+
+  it('detects interleaved X -> Y -> X -> Y watch sequences as superset group A', () => {
+    const map = detectInterleavedSupersetGroups([
+      'bb_bench_press',
+      'ez_skullcrusher',
+      'db_lateral_raise',
+      'ez_skullcrusher',
+      'db_lateral_raise',
+    ]);
+    expect(map.get('ez_skullcrusher')).toBe('A');
+    expect(map.get('db_lateral_raise')).toBe('A');
+    expect(map.get('bb_bench_press')).toBeUndefined();
   });
 });

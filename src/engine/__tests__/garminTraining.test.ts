@@ -47,7 +47,7 @@ describe('garminTraining API payload compiler', () => {
     expect(payload.sport).toBe('RUNNING');
     expect(payload.workoutProvider).toBe('Foundry');
     expect(payload.workoutSourceId).toBe('Foundry');
-    expect(payload.workoutName).toBe('Cruise Intervals (4 × 1K)');
+    expect(payload.workoutName).toBe('Foundry: Cruise Intervals (4 × 1K)');
 
     const steps = payload.segments[0].steps;
     expect(steps).toHaveLength(5);
@@ -171,7 +171,7 @@ describe('garminTraining API payload compiler', () => {
     expect(payload.sport).toBe('STRENGTH_TRAINING');
     expect(payload.workoutProvider).toBe('Foundry');
     expect(payload.workoutSourceId).toBe('Foundry');
-    expect(payload.workoutName).toBe('Upper Push');
+    expect(payload.workoutName).toBe('Foundry: Upper Push');
 
     const steps = payload.segments[0].steps;
     // warmup + warmup rest + 3xrepeat + plank + plank rest = 5 top-level steps
@@ -220,6 +220,116 @@ describe('garminTraining API payload compiler', () => {
       if (resolved.exerciseName) {
         expect(resolved.exerciseName).toMatch(/^[A-Z0-9_]+$/);
       }
+    }
+  });
+
+  it('does not double-prefix Foundry titles and compiles contiguous supersets into WorkoutRepeatStep rounds', () => {
+    const lift: Workout = {
+      id: 'w-ss-1',
+      splitId: 'ppl',
+      dayKey: 'push',
+      title: 'Foundry: Push',
+      gymProfile: 'school',
+      startedAt: '2026-12-29T12:00:00Z',
+      completedAt: null,
+      durationSec: 0,
+      totalVolume: 0,
+      notes: '',
+      cooldownCompleted: false,
+      exercises: [
+        {
+          id: 'ss-1',
+          exerciseId: 'ez_skullcrusher',
+          orderIndex: 0,
+          supersetGroup: 'A',
+          targetRepMin: 8,
+          targetRepMax: 12,
+          restSec: 75,
+          effortRating: null,
+          updatedAt: '2026-12-29T12:00:00Z',
+          sets: [
+            { id: 'a1', setIndex: 0, isWarmup: false, weight: 20, reps: 12, completed: false, isPr: false, completedAt: null, updatedAt: '' },
+            { id: 'a2', setIndex: 1, isWarmup: false, weight: 20, reps: 12, completed: false, isPr: false, completedAt: null, updatedAt: '' },
+          ],
+        },
+        {
+          id: 'ss-2',
+          exerciseId: 'db_lateral_raise',
+          orderIndex: 1,
+          supersetGroup: 'A',
+          targetRepMin: 8,
+          targetRepMax: 12,
+          restSec: 90,
+          effortRating: null,
+          updatedAt: '2026-12-29T12:00:00Z',
+          sets: [
+            { id: 'b1', setIndex: 0, isWarmup: false, weight: 15, reps: 12, completed: false, isPr: false, completedAt: null, updatedAt: '' },
+            { id: 'b2', setIndex: 1, isWarmup: false, weight: 15, reps: 12, completed: false, isPr: false, completedAt: null, updatedAt: '' },
+          ],
+        },
+        {
+          id: 'ss-3',
+          exerciseId: 'db_incline_fly',
+          orderIndex: 2,
+          supersetGroup: 'B',
+          targetRepMin: 8,
+          targetRepMax: 12,
+          restSec: 60,
+          effortRating: null,
+          updatedAt: '2026-12-29T12:00:00Z',
+          sets: [
+            { id: 'c1', setIndex: 0, isWarmup: false, weight: 20, reps: 10, completed: false, isPr: false, completedAt: null, updatedAt: '' },
+            { id: 'c2', setIndex: 1, isWarmup: false, weight: 25, reps: 8, completed: false, isPr: false, completedAt: null, updatedAt: '' },
+          ],
+        },
+        {
+          id: 'ss-4',
+          exerciseId: 'db_overhead_tricep_ext',
+          orderIndex: 3,
+          supersetGroup: 'B',
+          targetRepMin: 8,
+          targetRepMax: 12,
+          restSec: 75,
+          effortRating: null,
+          updatedAt: '2026-12-29T12:00:00Z',
+          sets: [
+            { id: 'd1', setIndex: 0, isWarmup: false, weight: 30, reps: 12, completed: false, isPr: false, completedAt: null, updatedAt: '' },
+          ],
+        },
+      ],
+      updatedAt: '2026-12-29T12:00:00Z',
+    };
+
+    const payload = compileStrengthWorkoutToGarminTrainingJson(lift, { units: 'lbs' });
+    expect(payload.workoutName).toBe('Foundry: Push');
+    const steps = payload.segments[0].steps;
+    // Uniform Superset A -> 1 WorkoutRepeatStep (2 rounds)
+    const repeatA = steps[0];
+    expect(repeatA.type).toBe('WorkoutRepeatStep');
+    if (repeatA.type === 'WorkoutRepeatStep') {
+      expect(repeatA.repeatValue).toBe(2);
+      expect(repeatA.steps).toHaveLength(4);
+      expect(repeatA.steps[0].description).toContain('[SS A1]');
+      expect(repeatA.steps[1].intensity).toBe('REST');
+      expect(repeatA.steps[1].durationValue).toBe(15);
+      expect(repeatA.steps[2].description).toContain('[SS A2]');
+      expect(repeatA.steps[3].intensity).toBe('REST');
+      expect(repeatA.steps[3].durationValue).toBe(90);
+    }
+    // Uneven Superset B -> unrolled into round 1 (B1, 15s switch, B2, 75s rest) + round 2 (B1, 75s rest)
+    const restSteps = steps.slice(1);
+    expect(restSteps.map((s) => s.type)).toEqual([
+      'WorkoutStep',
+      'WorkoutStep',
+      'WorkoutStep',
+      'WorkoutStep',
+      'WorkoutStep',
+      'WorkoutStep',
+    ]);
+    if (restSteps[0].type === 'WorkoutStep' && restSteps[2].type === 'WorkoutStep' && restSteps[4].type === 'WorkoutStep') {
+      expect(restSteps[0].description).toContain('[SS B1]');
+      expect(restSteps[2].description).toContain('[SS B2]');
+      expect(restSteps[4].description).toContain('[SS B1]');
     }
   });
 });

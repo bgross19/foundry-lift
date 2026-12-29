@@ -400,8 +400,12 @@ Deno.serve(async (req: Request) => {
 
     if (action === "post_workout") {
       const workoutId = String(payload?.workoutId ?? "");
-      const name = String(payload?.name ?? "Strength Training");
+      const rawName = String(payload?.name ?? "Strength Training").trim();
+      const name = /^\s*foundry\b/i.test(rawName)
+        ? rawName
+        : `Foundry: ${rawName.replace(/^\s*foundry\s*[:·\-—]\s*/i, "").trim() || "Strength Workout"}`;
       const startDateLocal = String(payload?.startDateLocal ?? new Date().toISOString());
+      const startedAtIso = typeof payload?.startedAtIso === "string" ? payload.startedAtIso : "";
       const elapsedTimeSec = Math.max(60, Math.round(Number(payload?.elapsedTimeSec ?? 1800)));
       const description = String(payload?.description ?? "");
       const fitBase64 = typeof payload?.fitBase64 === "string" ? payload.fitBase64 : "";
@@ -434,6 +438,63 @@ Deno.serve(async (req: Request) => {
           .eq("id", workoutId)
           .eq("user_id", user.id);
       };
+
+      // Check for an already-synced strength activity (e.g. Garmin Watch -> Strava) and upgrade in place
+      try {
+        const targetLocalKey = startDateLocal.slice(0, 19);
+        const targetUtcMs = startedAtIso ? Date.parse(startedAtIso) : NaN;
+        const recentRes = await fetch(
+          "https://www.strava.com/api/v3/athlete/activities?per_page=10",
+          { headers: { Authorization: `Bearer ${accessToken}` } }
+        );
+        if (recentRes.ok) {
+          const recentList = (await recentRes.json()) as Array<Record<string, unknown>>;
+          const matchedAct = recentList.find((act) => {
+            const st = String(act.sport_type ?? act.type ?? "");
+            if (st !== "WeightTraining" && st !== "Workout") return false;
+            const actUtcMs = Date.parse(String(act.start_date ?? ""));
+            if (Number.isFinite(targetUtcMs) && Number.isFinite(actUtcMs)) {
+              if (Math.abs(actUtcMs - targetUtcMs) <= 240_000) return true;
+            }
+            const actLocal = String(act.start_date_local ?? "").slice(0, 19);
+            const actLocalMs = Date.parse(`${actLocal}Z`);
+            const targetLocalMs = Date.parse(`${targetLocalKey}Z`);
+            return (
+              Number.isFinite(actLocalMs) &&
+              Number.isFinite(targetLocalMs) &&
+              Math.abs(actLocalMs - targetLocalMs) <= 240_000
+            );
+          });
+          if (matchedAct?.id) {
+            const existingId = Number(matchedAct.id);
+            const updRes = await fetch(
+              `https://www.strava.com/api/v3/activities/${existingId}`,
+              {
+                method: "PUT",
+                headers: {
+                  Authorization: `Bearer ${accessToken}`,
+                  "Content-Type": "application/json",
+                },
+                body: JSON.stringify({
+                  name,
+                  ...(description ? { description } : {}),
+                }),
+              }
+            );
+            if (updRes.ok) {
+              await persistStravaActivityId(existingId);
+              return jsonResponse({
+                stravaActivityId: existingId,
+                stravaUrl: `https://www.strava.com/activities/${existingId}`,
+                alreadyPosted: false,
+                upgradedExisting: true,
+              });
+            }
+          }
+        }
+      } catch {
+        // Non-fatal; proceed to standard upload/post
+      }
 
       if (fitBase64.length > 0) {
         try {

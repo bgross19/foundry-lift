@@ -10,6 +10,16 @@ export interface ReleaseNote {
  */
 export const RELEASES: ReleaseNote[] = [
   {
+    version: '2.48.2',
+    date: '2026-12-29',
+    title: 'Garmin Watch Branding, Muscle Classification & Superset Rounds',
+    highlights: [
+      'Prefixed pushed Garmin Connect and Strava workout titles with "Foundry: " (without double-prefixing) and upgraded Garmin-synced Strava strength activities in place instead of creating duplicates.',
+      'Reworked inbound Garmin .FIT decoding to infer workout split day and title from decoded muscle groups, mark warmup ramp sets accurately (excluding warmups from volume), detect interleaved supersets, and match planned workouts strictly by Garmin workout ID, title, and exercise overlap.',
+      'Compiled contiguous superset pairs into native Garmin WorkoutRepeatStep rounds (with 15s switch rests) and added affected muscle chips plus a 1-tap Split Day / Title reclassifier in History.',
+    ],
+  },
+  {
     version: '2.48.1',
     date: '2026-12-29',
     title: 'Garmin Duplicate Workout & Auto-Sync Fix',

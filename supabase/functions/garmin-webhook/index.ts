@@ -519,6 +519,467 @@ function toIso(raw: unknown, fallbackSec: number): string {
   return new Date(fallbackSec * 1000).toISOString();
 }
 
+function stripFoundryTitlePrefix(rawTitle: string): string {
+  return String(rawTitle ?? "")
+    .replace(/^\s*foundry\s*[:·\-—]\s*/i, "")
+    .trim();
+}
+
+function formatFoundryBrandedWorkoutName(
+  rawTitle: string,
+  fallback = "Strength Workout",
+  maxLen = 120
+): string {
+  const trimmed = String(rawTitle ?? "").trim();
+  if (/^\s*foundry\b/i.test(trimmed)) return trimmed.slice(0, maxLen);
+  const clean = stripFoundryTitlePrefix(trimmed) || fallback;
+  return `Foundry: ${clean}`.slice(0, maxLen);
+}
+
+function addDaysToIsoDate(dateStr: string, days: number): string {
+  const [y, m, d] = dateStr.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, (m || 1) - 1, (d || 1) + days));
+  return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, "0")}-${String(dt.getUTCDate()).padStart(2, "0")}`;
+}
+
+const MUSCLE_LABELS: Record<string, string> = {
+  quads: "Quads",
+  hamstrings: "Hamstrings",
+  glutes: "Glutes",
+  calves: "Calves",
+  chest: "Chest",
+  back: "Back",
+  shoulders: "Shoulders",
+  biceps: "Biceps",
+  triceps: "Triceps",
+  core: "Core",
+  neck: "Neck",
+};
+
+const SPLIT_DAYS: Record<string, Array<{ key: string; label: string; shortLabel: string; muscles: string[] }>> = {
+  ppl: [
+    { key: "legs", label: "Legs", shortLabel: "Legs", muscles: ["quads", "hamstrings", "glutes", "calves", "core"] },
+    { key: "push", label: "Push", shortLabel: "Push", muscles: ["chest", "shoulders", "triceps"] },
+    { key: "pull", label: "Pull", shortLabel: "Pull", muscles: ["back", "biceps", "shoulders", "core"] },
+  ],
+  runner: [
+    { key: "runner_lower", label: "Lower Stability & Power", shortLabel: "Lower", muscles: ["glutes", "hamstrings", "quads", "calves", "core"] },
+    { key: "runner_upper", label: "Upper Posture & Trunk", shortLabel: "Upper & Core", muscles: ["back", "chest", "shoulders", "core", "biceps", "triceps"] },
+  ],
+  torso_limbs: [
+    { key: "tl_legs", label: "Legs", shortLabel: "Legs", muscles: ["quads", "hamstrings", "glutes", "calves"] },
+    { key: "tl_torso", label: "Torso (Chest / Back / Shoulders)", shortLabel: "Torso", muscles: ["chest", "back", "shoulders"] },
+    { key: "tl_arms_core", label: "Arms, Calves & Core/Neck", shortLabel: "Arms & Core", muscles: ["biceps", "triceps", "calves", "core", "neck"] },
+  ],
+  upper_lower: [
+    { key: "upper", label: "Upper Body", shortLabel: "Upper", muscles: ["chest", "back", "shoulders", "biceps", "triceps"] },
+    { key: "lower", label: "Lower Body", shortLabel: "Lower", muscles: ["quads", "hamstrings", "glutes", "calves", "core"] },
+  ],
+  full_body: [
+    { key: "full_a", label: "Full Body A (Squat & Push Focus)", shortLabel: "Full A", muscles: ["quads", "chest", "back", "hamstrings", "shoulders", "core"] },
+    { key: "full_b", label: "Full Body B (Hinge & Overhead Focus)", shortLabel: "Full B", muscles: ["hamstrings", "shoulders", "back", "quads", "glutes", "calves", "core"] },
+  ],
+};
+
+const EXERCISE_MUSCLES: Record<string, { p: string[]; s: string[]; c: number }> = {
+  bb_back_squat: { p: ["quads", "glutes"], s: ["hamstrings", "core"], c: 1 },
+  bb_front_squat: { p: ["quads"], s: ["glutes", "core"], c: 1 },
+  goblet_squat: { p: ["quads", "glutes"], s: ["core"], c: 1 },
+  db_bulgarian_split_squat: { p: ["quads", "glutes"], s: ["hamstrings", "core"], c: 1 },
+  db_walking_lunge: { p: ["quads", "glutes"], s: ["hamstrings", "calves"], c: 1 },
+  db_reverse_lunge: { p: ["quads", "glutes"], s: ["hamstrings"], c: 1 },
+  db_step_up: { p: ["glutes", "quads"], s: ["calves", "core"], c: 1 },
+  bb_rdl: { p: ["hamstrings", "glutes"], s: ["back", "core"], c: 1 },
+  db_rdl: { p: ["hamstrings", "glutes"], s: ["back", "core"], c: 1 },
+  single_leg_db_rdl: { p: ["hamstrings", "glutes"], s: ["core", "calves"], c: 1 },
+  bb_conventional_dl: { p: ["hamstrings", "glutes", "back"], s: ["quads", "core"], c: 1 },
+  trap_bar_deadlift: { p: ["quads", "glutes", "hamstrings"], s: ["back", "core"], c: 1 },
+  trap_bar_farmers_carry: { p: ["core", "glutes"], s: ["back", "quads"], c: 0 },
+  bb_hip_thrust: { p: ["glutes"], s: ["hamstrings", "core"], c: 1 },
+  kb_swing: { p: ["glutes", "hamstrings"], s: ["core", "back"], c: 1 },
+  nordic_curl: { p: ["hamstrings"], s: ["glutes", "core"], c: 0 },
+  db_hamstring_curl: { p: ["hamstrings"], s: ["calves"], c: 0 },
+  band_glute_bridge: { p: ["glutes"], s: ["hamstrings", "core"], c: 0 },
+  standing_bb_calf_raise: { p: ["calves"], s: [], c: 0 },
+  single_leg_db_calf_raise: { p: ["calves"], s: [], c: 0 },
+  seated_db_calf_raise: { p: ["calves"], s: [], c: 0 },
+  leg_press: { p: ["quads", "glutes"], s: ["hamstrings"], c: 1 },
+  hack_squat: { p: ["quads"], s: ["glutes"], c: 1 },
+  leg_extension: { p: ["quads"], s: [], c: 0 },
+  seated_leg_curl: { p: ["hamstrings"], s: ["calves"], c: 0 },
+  lying_leg_curl: { p: ["hamstrings"], s: ["calves"], c: 0 },
+  seated_calf_machine: { p: ["calves"], s: [], c: 0 },
+  hip_abduction_machine: { p: ["glutes"], s: [], c: 0 },
+  sissy_bw_squat: { p: ["quads"], s: ["glutes"], c: 0 },
+  bb_bench_press: { p: ["chest"], s: ["shoulders", "triceps"], c: 1 },
+  bb_incline_bench: { p: ["chest", "shoulders"], s: ["triceps"], c: 1 },
+  db_bench_press: { p: ["chest"], s: ["shoulders", "triceps"], c: 1 },
+  db_incline_press: { p: ["chest", "shoulders"], s: ["triceps"], c: 1 },
+  weighted_dip: { p: ["chest", "triceps"], s: ["shoulders"], c: 1 },
+  weighted_pushup: { p: ["chest"], s: ["triceps", "shoulders", "core"], c: 1 },
+  bb_ohp: { p: ["shoulders"], s: ["triceps", "core"], c: 1 },
+  db_seated_ohp: { p: ["shoulders"], s: ["triceps"], c: 1 },
+  db_arnold_press: { p: ["shoulders"], s: ["triceps"], c: 1 },
+  landmine_press: { p: ["shoulders", "chest"], s: ["triceps", "core"], c: 1 },
+  db_lateral_raise: { p: ["shoulders"], s: [], c: 0 },
+  db_rear_delt_fly: { p: ["shoulders", "back"], s: [], c: 0 },
+  db_incline_fly: { p: ["chest"], s: ["shoulders"], c: 0 },
+  machine_chest_press: { p: ["chest"], s: ["triceps", "shoulders"], c: 1 },
+  machine_shoulder_press: { p: ["shoulders"], s: ["triceps"], c: 1 },
+  cable_chest_fly: { p: ["chest"], s: ["shoulders"], c: 0 },
+  pec_deck: { p: ["chest"], s: [], c: 0 },
+  cable_lateral_raise: { p: ["shoulders"], s: [], c: 0 },
+  bb_close_grip_bench: { p: ["triceps", "chest"], s: ["shoulders"], c: 1 },
+  ez_skullcrusher: { p: ["triceps"], s: [], c: 0 },
+  db_overhead_tricep_ext: { p: ["triceps"], s: [], c: 0 },
+  band_tricep_pushdown: { p: ["triceps"], s: [], c: 0 },
+  cable_tricep_pushdown: { p: ["triceps"], s: [], c: 0 },
+  cable_overhead_tricep: { p: ["triceps"], s: [], c: 0 },
+  pull_up: { p: ["back"], s: ["biceps", "core"], c: 1 },
+  chin_up: { p: ["back", "biceps"], s: ["core"], c: 1 },
+  bb_bent_row: { p: ["back"], s: ["biceps", "shoulders", "core"], c: 1 },
+  bb_pendlay_row: { p: ["back"], s: ["biceps", "shoulders"], c: 1 },
+  db_single_arm_row: { p: ["back"], s: ["biceps", "core"], c: 1 },
+  db_chest_supported_row: { p: ["back"], s: ["biceps", "shoulders"], c: 1 },
+  landmine_tbar_row: { p: ["back"], s: ["biceps", "core"], c: 1 },
+  inverted_row: { p: ["back"], s: ["biceps", "core"], c: 1 },
+  band_face_pull: { p: ["shoulders", "back"], s: [], c: 0 },
+  band_pull_apart: { p: ["shoulders", "back"], s: [], c: 0 },
+  lat_pulldown: { p: ["back"], s: ["biceps"], c: 1 },
+  seated_cable_row: { p: ["back"], s: ["biceps"], c: 1 },
+  machine_row: { p: ["back"], s: ["biceps", "shoulders"], c: 1 },
+  cable_face_pull: { p: ["shoulders", "back"], s: [], c: 0 },
+  bb_curl: { p: ["biceps"], s: [], c: 0 },
+  db_incline_curl: { p: ["biceps"], s: [], c: 0 },
+  db_hammer_curl: { p: ["biceps"], s: [], c: 0 },
+  db_alternating_curl: { p: ["biceps"], s: [], c: 0 },
+  cable_curl: { p: ["biceps"], s: [], c: 0 },
+  preacher_curl_machine: { p: ["biceps"], s: [], c: 0 },
+  hanging_leg_raise: { p: ["core"], s: [], c: 0 },
+  ab_wheel_rollout: { p: ["core"], s: ["shoulders"], c: 0 },
+  band_pallof_press: { p: ["core"], s: ["glutes"], c: 0 },
+  cable_pallof_press: { p: ["core"], s: ["glutes"], c: 0 },
+  suitcase_carry: { p: ["core"], s: ["glutes", "shoulders"], c: 0 },
+  weighted_plank: { p: ["core"], s: ["glutes", "shoulders"], c: 0 },
+  dead_bug: { p: ["core"], s: [], c: 0 },
+  neck_flexion_plate: { p: ["neck"], s: [], c: 0 },
+  bw_tempo_squat: { p: ["quads", "glutes"], s: ["core"], c: 1 },
+  bw_reverse_lunge: { p: ["quads", "glutes"], s: ["hamstrings"], c: 1 },
+  bw_split_squat: { p: ["quads", "glutes"], s: ["hamstrings", "calves"], c: 1 },
+  single_leg_glute_bridge: { p: ["glutes", "hamstrings"], s: ["core"], c: 1 },
+  bw_single_leg_rdl: { p: ["hamstrings", "glutes"], s: ["core", "calves"], c: 0 },
+  bw_single_leg_calf_raise: { p: ["calves"], s: [], c: 0 },
+  pike_pushup: { p: ["shoulders", "triceps"], s: ["chest", "core"], c: 1 },
+  decline_pushup: { p: ["chest", "shoulders"], s: ["triceps", "core"], c: 1 },
+  archer_pushup: { p: ["chest", "triceps"], s: ["shoulders", "core"], c: 1 },
+  diamond_pushup: { p: ["triceps", "chest"], s: ["shoulders"], c: 0 },
+  bw_tricep_floor_ext: { p: ["triceps"], s: ["core"], c: 0 },
+  prone_superman_pulldown: { p: ["back"], s: ["shoulders", "glutes"], c: 1 },
+  towel_door_row: { p: ["back", "biceps"], s: ["shoulders"], c: 1 },
+  reverse_snow_angels: { p: ["back", "shoulders"], s: [], c: 0 },
+  prone_y_t_w_raises: { p: ["shoulders", "back"], s: [], c: 0 },
+  isometric_towel_curl: { p: ["biceps"], s: [], c: 0 },
+  hollow_body_hold: { p: ["core"], s: ["quads"], c: 0 },
+  side_plank: { p: ["core", "glutes"], s: ["shoulders"], c: 0 },
+  mob_worlds_greatest: { p: ["hamstrings", "glutes"], s: ["back", "shoulders"], c: 0 },
+};
+
+function markLeadingWarmupSets(
+  sets: Array<{ weight: number; isWarmup: boolean }>,
+  explicitWarmupFlags: boolean[]
+): void {
+  let hasExplicit = false;
+  for (let i = 0; i < sets.length; i++) {
+    if (explicitWarmupFlags[i]) {
+      sets[i].isWarmup = true;
+      hasExplicit = true;
+    }
+  }
+  if (hasExplicit || sets.length < 3) return;
+  const maxW = Math.max(...sets.map((s) => s.weight));
+  if (!Number.isFinite(maxW) || maxW <= 0) return;
+  const peakThresh = maxW * 0.86;
+  const warmupCap = maxW * 0.85;
+  const firstPeakIdx = sets.findIndex((s) => s.weight >= peakThresh);
+  if (firstPeakIdx < 1) return;
+  if (sets.slice(firstPeakIdx).filter((s) => s.weight >= peakThresh).length < 2) return;
+  for (let i = 0; i < firstPeakIdx; i++) {
+    if (sets[i].weight > warmupCap) return;
+    if (i > 0 && sets[i].weight < sets[i - 1].weight) return;
+  }
+  for (let i = 0; i < firstPeakIdx; i++) {
+    sets[i].isWarmup = true;
+  }
+}
+
+function detectInterleavedSupersetGroups(chronologicalIds: string[]): Map<string, string> {
+  const runs: string[] = [];
+  for (const id of chronologicalIds) {
+    if (runs[runs.length - 1] !== id) runs.push(id);
+  }
+  const letters = ["A", "B", "C", "D"];
+  let letterIdx = 0;
+  const map = new Map<string, string>();
+  for (let i = 0; i < runs.length - 2 && letterIdx < letters.length; i++) {
+    const a = runs[i];
+    const b = runs[i + 1];
+    const c = runs[i + 2];
+    if (a === c && b !== a && !map.has(a) && !map.has(b)) {
+      const label = letters[letterIdx++];
+      map.set(a, label);
+      map.set(b, label);
+    }
+  }
+  return map;
+}
+
+function inferStrengthClassificationServer(params: {
+  exercises: Array<{ exerciseId: string; workingCount: number }>;
+  splitId: string;
+  preferredDayKey?: string | null;
+  preferredTitle?: string | null;
+  activityNameHint?: string | null;
+}): { dayKey: string; title: string; muscleSummaryNote: string | null } {
+  const stimulus = new Map<string, number>();
+  const primarySets = new Map<string, number>();
+  let totalStimulus = 0;
+
+  for (const ex of params.exercises) {
+    const meta = EXERCISE_MUSCLES[ex.exerciseId];
+    if (!meta || ex.workingCount <= 0) continue;
+    for (const m of meta.p) {
+      stimulus.set(m, (stimulus.get(m) ?? 0) + ex.workingCount);
+      primarySets.set(m, (primarySets.get(m) ?? 0) + ex.workingCount);
+      totalStimulus += ex.workingCount;
+    }
+    for (const m of meta.s) {
+      stimulus.set(m, (stimulus.get(m) ?? 0) + ex.workingCount * 0.35);
+      totalStimulus += ex.workingCount * 0.35;
+    }
+  }
+
+  const affected = Array.from(stimulus.entries())
+    .filter(([m, val]) => (primarySets.get(m) ?? 0) > 0 || val >= 0.7)
+    .sort((a, b) => b[1] - a[1])
+    .map(([m, val]) => ({
+      muscle: m,
+      label: MUSCLE_LABELS[m] ?? m,
+      sets: Math.max(1, Math.round(primarySets.get(m) || val)),
+    }));
+
+  const muscleSummaryNote =
+    affected.length > 0
+      ? `Muscles: ${affected.slice(0, 4).map((a) => `${a.label} (${a.sets} ${a.sets === 1 ? "set" : "sets"})`).join(", ")}`
+      : null;
+
+  const days = SPLIT_DAYS[params.splitId] ?? SPLIT_DAYS.ppl;
+  const rawRatio = (muscles: string[]) => {
+    if (totalStimulus <= 0) return 0;
+    let sum = 0;
+    for (const m of muscles) sum += stimulus.get(m) ?? 0;
+    return sum / totalStimulus;
+  };
+  const scoreDay = (d: { key: string; muscles: string[] }) => {
+    if (totalStimulus <= 0) return 0;
+    let s = rawRatio(d.muscles);
+    if (d.key === "push") {
+      s += (((primarySets.get("chest") ?? 0) + (primarySets.get("triceps") ?? 0)) / totalStimulus) * 0.15;
+    } else if (d.key === "pull") {
+      s += (((primarySets.get("back") ?? 0) + (primarySets.get("biceps") ?? 0)) / totalStimulus) * 0.15;
+    } else if (d.key === "legs" || d.key === "lower" || d.key === "runner_lower" || d.key === "tl_legs") {
+      s += (((primarySets.get("quads") ?? 0) + (primarySets.get("hamstrings") ?? 0) + (primarySets.get("glutes") ?? 0)) / totalStimulus) * 0.15;
+    }
+    return s;
+  };
+
+  const isGeneric = (t: string) =>
+    !t || /^(strength|strength training|weight training|workout|garmin strength workout|foundry lift|lift)$/i.test(t);
+
+  const cleanPref = stripFoundryTitlePrefix(params.preferredTitle ?? "");
+  const cleanHint = stripFoundryTitlePrefix(params.activityNameHint ?? "");
+
+  if (params.preferredDayKey) {
+    const prefDay = days.find((d) => d.key === params.preferredDayKey);
+    if (prefDay && (totalStimulus <= 0 || rawRatio(prefDay.muscles) >= 0.35)) {
+      return {
+        dayKey: prefDay.key,
+        title: !isGeneric(cleanPref) ? cleanPref : prefDay.label,
+        muscleSummaryNote,
+      };
+    }
+  }
+
+  if (cleanHint && !isGeneric(cleanHint)) {
+    const lower = cleanHint.toLowerCase();
+    const hintDay = days.find(
+      (d) =>
+        d.key.toLowerCase() === lower ||
+        d.label.toLowerCase() === lower ||
+        d.shortLabel.toLowerCase() === lower
+    );
+    if (hintDay && (totalStimulus <= 0 || rawRatio(hintDay.muscles) >= 0.35)) {
+      return { dayKey: hintDay.key, title: hintDay.label, muscleSummaryNote };
+    }
+  }
+
+  if (days.length > 0 && totalStimulus > 0) {
+    const best = [...days]
+      .map((d) => ({ d, score: scoreDay(d), ratio: rawRatio(d.muscles) }))
+      .sort((a, b) => b.score - a.score)[0];
+    if (best && best.ratio >= 0.55) {
+      return { dayKey: best.d.key, title: best.d.label, muscleSummaryNote };
+    }
+  }
+
+  return {
+    dayKey: "custom",
+    title: !isGeneric(cleanHint)
+      ? cleanHint
+      : affected.length > 0
+        ? affected.slice(0, 3).map((a) => a.label).join(", ")
+        : "Strength Workout",
+    muscleSummaryNote,
+  };
+}
+
+interface FitPeekSummary {
+  localDate: string;
+  prelimExerciseIds: string[];
+  prelimCategories: number[];
+  wktName: string | null;
+}
+
+function peekFitMetadata(fitBytes: Uint8Array, timeZone: string): FitPeekSummary | null {
+  if (!fitBytes || fitBytes.length < 14) return null;
+  const stream = Stream.fromByteArray(fitBytes);
+  if (!Decoder.isFIT(stream)) return null;
+  const { messages } = new Decoder(stream).read() as {
+    messages?: {
+      sessionMesgs?: Array<Record<string, unknown>>;
+      setMesgs?: Array<Record<string, unknown>>;
+      exerciseTitleMesgs?: Array<Record<string, unknown>>;
+      workoutMesgs?: Array<Record<string, unknown>>;
+    };
+  };
+  const session = messages?.sessionMesgs?.[0] ?? {};
+  const setMesgs = Array.isArray(messages?.setMesgs) ? messages.setMesgs : [];
+  const activeSets = setMesgs.filter((m) => m.setType === "active" || m.setType === 1);
+  if (activeSets.length === 0) return null;
+
+  const titleByIdx = new Map<number, Record<string, unknown>>();
+  for (const tm of messages?.exerciseTitleMesgs ?? []) {
+    if (tm.messageIndex != null && Number.isFinite(Number(tm.messageIndex))) {
+      titleByIdx.set(Number(tm.messageIndex), tm);
+    }
+  }
+
+  const startIso = toIso(session.startTime, Math.floor(Date.now() / 1000));
+  const startSec = Math.floor(Date.parse(startIso) / 1000);
+  const localDate = getLocalIsoDateFromEpochSec(startSec, timeZone);
+  const exSet = new Set<string>();
+  const catSet = new Set<number>();
+
+  for (const s of activeSets) {
+    const meta = s.wktStepIndex != null ? titleByIdx.get(Number(s.wktStepIndex)) : undefined;
+    const cat = s.category ?? meta?.exerciseCategory;
+    const sub = s.categorySubtype ?? meta?.exerciseName;
+    const catId = normalizeCatId(cat);
+    if (catId != null) catSet.add(catId);
+    exSet.add(resolveExerciseId(cat, sub, []));
+  }
+
+  const wktName =
+    typeof messages?.workoutMesgs?.[0]?.wktName === "string"
+      ? messages.workoutMesgs[0].wktName.trim() || null
+      : null;
+
+  return {
+    localDate,
+    prelimExerciseIds: Array.from(exSet),
+    prelimCategories: Array.from(catSet),
+    wktName,
+  };
+}
+
+function getMuscleSetForExercises(exIds: string[]): Set<string> {
+  const out = new Set<string>();
+  for (const id of exIds) {
+    const m = EXERCISE_MUSCLES[id];
+    if (!m) continue;
+    for (const p of m.p) out.add(p);
+  }
+  return out;
+}
+
+function scorePlannedStrengthCandidate(
+  pw: Record<string, unknown>,
+  opts: {
+    localDate: string;
+    fitWorkoutId: string | null;
+    cleanHint: string;
+    prelimExerciseIds: string[];
+    prelimCategories: number[];
+    prelimMuscles: Set<string>;
+  }
+): number {
+  let score = 0;
+  if (
+    opts.fitWorkoutId &&
+    pw.garmin_workout_id &&
+    String(pw.garmin_workout_id) === opts.fitWorkoutId
+  ) {
+    score += 200;
+  }
+  if (String(pw.scheduled_date ?? "").slice(0, 10) === opts.localDate) {
+    score += 30;
+  }
+  const cleanTitle = stripFoundryTitlePrefix(String(pw.title ?? "")).toLowerCase();
+  const dayKey = String(pw.strength_day_key ?? "").trim().toLowerCase();
+  if (
+    opts.cleanHint &&
+    !/^(strength|strength training|weight training|workout)$/i.test(opts.cleanHint)
+  ) {
+    const hintLower = opts.cleanHint.toLowerCase();
+    if (cleanTitle === hintLower || (dayKey && dayKey === hintLower)) {
+      score += 80;
+    }
+  }
+  const snap =
+    pw.workout_snapshot && typeof pw.workout_snapshot === "object"
+      ? (pw.workout_snapshot as Record<string, unknown>)
+      : null;
+  const snapEx = Array.isArray(snap?.exercises)
+    ? (snap.exercises as Array<Record<string, unknown>>)
+    : [];
+  if (snapEx.length > 0) {
+    const snapIds = snapEx.map((e) => String(e.exerciseId ?? "")).filter(Boolean);
+    const snapCats = new Set(
+      snapIds.map((id) => FOUNDRY_FIT_PAIRS[id]?.[0]).filter((c): c is number => c != null)
+    );
+    let overlapCount = 0;
+    for (const id of opts.prelimExerciseIds) {
+      if (snapIds.includes(id)) overlapCount += 1;
+    }
+    if (overlapCount === 0) {
+      for (const c of opts.prelimCategories) {
+        if (snapCats.has(c)) overlapCount += 1;
+      }
+    }
+    if (overlapCount > 0) {
+      score += overlapCount * 20;
+    } else {
+      const snapMuscles = getMuscleSetForExercises(snapIds);
+      const hasMuscleOverlap = Array.from(opts.prelimMuscles).some((m) =>
+        snapMuscles.has(m)
+      );
+      if (!hasMuscleOverlap) {
+        score -= 80;
+      }
+    }
+  }
+  return score;
+}
+
 interface ParsedFitStrength {
   workoutRow: Record<string, unknown>;
   exerciseRows: Array<Record<string, unknown>>;
@@ -543,6 +1004,7 @@ function decodeFitBytesToStrengthRows(
     splitId: string;
     gymProfile: string;
     plannedRow: Record<string, unknown> | null;
+    activityNameHint?: string | null;
   }
 ): ParsedFitStrength | null {
   if (!fitBytes || fitBytes.length < 14) return null;
@@ -554,6 +1016,8 @@ function decodeFitBytesToStrengthRows(
       sessionMesgs?: Array<Record<string, unknown>>;
       setMesgs?: Array<Record<string, unknown>>;
       exerciseTitleMesgs?: Array<Record<string, unknown>>;
+      workoutMesgs?: Array<Record<string, unknown>>;
+      workoutStepMesgs?: Array<Record<string, unknown>>;
     };
   };
 
@@ -581,6 +1045,12 @@ function decodeFitBytesToStrengthRows(
   for (const tm of messages?.exerciseTitleMesgs ?? []) {
     if (tm.messageIndex != null && Number.isFinite(Number(tm.messageIndex))) {
       titleByIdx.set(Number(tm.messageIndex), tm);
+    }
+  }
+  const wktStepByIdx = new Map<number, Record<string, unknown>>();
+  for (const wm of messages?.workoutStepMesgs ?? []) {
+    if (wm.messageIndex != null && Number.isFinite(Number(wm.messageIndex))) {
+      wktStepByIdx.set(Number(wm.messageIndex), wm);
     }
   }
 
@@ -613,12 +1083,17 @@ function decodeFitBytesToStrengthRows(
   const workoutSeed = `foundry:garmin-workout:${opts.userId}:${opts.garminActivityId}`;
   const workoutId = deterministicUuid(workoutSeed);
 
-  const grouped = new Map<string, Array<Record<string, unknown>>>();
+  const grouped = new Map<
+    string,
+    Array<{ weight: number; reps: number; completedAt: string; isWarmup: boolean; isExplicitWarmup: boolean }>
+  >();
   const order: string[] = [];
+  const chronologicalIds: string[] = [];
 
   for (const s of activeSets) {
-    const meta =
-      s.wktStepIndex != null ? titleByIdx.get(Number(s.wktStepIndex)) : undefined;
+    const stepIdx = s.wktStepIndex != null ? Number(s.wktStepIndex) : undefined;
+    const meta = stepIdx != null ? titleByIdx.get(stepIdx) : undefined;
+    const wktStepMeta = stepIdx != null ? wktStepByIdx.get(stepIdx) : undefined;
     const exerciseId = resolveExerciseId(
       s.category ?? meta?.exerciseCategory,
       s.categorySubtype ?? meta?.exerciseName,
@@ -638,6 +1113,10 @@ function decodeFitBytesToStrengthRows(
           : Math.round(rawKg * 4) / 4
         : 0;
 
+    const intensity = wktStepMeta?.intensity;
+    const isExplicitWarmup = intensity === "warmup" || intensity === 2;
+    chronologicalIds.push(exerciseId);
+
     let list = grouped.get(exerciseId);
     if (!list) {
       list = [];
@@ -648,46 +1127,61 @@ function decodeFitBytesToStrengthRows(
       weight,
       reps,
       completedAt: toIso(s.timestamp ?? s.startTime, startTimeSec),
+      isWarmup: false,
+      isExplicitWarmup,
     });
   }
 
   if (order.length === 0) return null;
 
+  const detectedSupersets = detectInterleavedSupersetGroups(chronologicalIds);
+
   let totalVolume = 0;
   let workingSetCount = 0;
   const exerciseRows: Array<Record<string, unknown>> = [];
   const setRows: Array<Record<string, unknown>> = [];
+  const classificationInput: Array<{ exerciseId: string; workingCount: number }> = [];
 
   order.forEach((exerciseId, orderIndex) => {
+    const sets = grouped.get(exerciseId) ?? [];
+    markLeadingWarmupSets(
+      sets,
+      sets.map((st) => st.isExplicitWarmup)
+    );
+    const exWorkingCount = sets.filter((st) => !st.isWarmup).length;
+    classificationInput.push({ exerciseId, workingCount: exWorkingCount });
+
     const exId = deterministicUuid(`${workoutSeed}:ex:${exerciseId}:${orderIndex}`);
     const prescribed = prescribedByExId.get(exerciseId);
+    const isCompound = Boolean(EXERCISE_MUSCLES[exerciseId]?.c);
     exerciseRows.push({
       id: exId,
       workout_id: workoutId,
       user_id: opts.userId,
       exercise_id: exerciseId,
       order_index: orderIndex,
-      superset_group: prescribed?.supersetGroup ?? null,
-      target_rep_min: Math.round(Number(prescribed?.targetRepMin ?? 6)),
-      target_rep_max: Math.round(Number(prescribed?.targetRepMax ?? 10)),
-      rest_sec: Math.round(Number(prescribed?.restSec ?? 90)),
+      superset_group: prescribed?.supersetGroup ?? detectedSupersets.get(exerciseId) ?? null,
+      target_rep_min: Math.round(Number(prescribed?.targetRepMin ?? (isCompound ? 5 : 8))),
+      target_rep_max: Math.round(Number(prescribed?.targetRepMax ?? (isCompound ? 8 : 12))),
+      rest_sec: Math.round(Number(prescribed?.restSec ?? (isCompound ? 150 : 90))),
       effort_rating: null,
       updated_at: completedAt,
     });
 
-    const sets = grouped.get(exerciseId) ?? [];
     sets.forEach((st, setIndex) => {
       const w = Number(st.weight ?? 0);
       const r = Number(st.reps ?? 0);
-      if (w > 0 && r > 0) totalVolume += w * r;
-      workingSetCount += 1;
+      if (!st.isWarmup) {
+        if (w > 0 && r > 0) totalVolume += w * r;
+        workingSetCount += 1;
+      }
       setRows.push({
         id: deterministicUuid(`${workoutSeed}:ex:${exerciseId}:set:${setIndex}`),
         workout_exercise_id: exId,
         workout_id: workoutId,
         user_id: opts.userId,
         set_index: setIndex,
-        is_warmup: false,
+        is_warmup: st.isWarmup,
         weight: w,
         reps: r,
         completed: true,
@@ -696,6 +1190,28 @@ function decodeFitBytesToStrengthRows(
         updated_at: completedAt,
       });
     });
+  });
+
+  const resolvedSplitId = String(snap?.splitId ?? opts.splitId ?? "ppl");
+  const fitWktName =
+    typeof messages?.workoutMesgs?.[0]?.wktName === "string"
+      ? messages.workoutMesgs[0].wktName
+      : null;
+
+  const classification = inferStrengthClassificationServer({
+    exercises: classificationInput,
+    splitId: resolvedSplitId,
+    preferredDayKey: opts.plannedRow?.strength_day_key
+      ? String(opts.plannedRow.strength_day_key)
+      : snap?.dayKey
+        ? String(snap.dayKey)
+        : null,
+    preferredTitle: opts.plannedRow?.title
+      ? String(opts.plannedRow.title)
+      : snap?.title
+        ? String(snap.title)
+        : null,
+    activityNameHint: opts.activityNameHint ?? fitWktName ?? null,
   });
 
   const avgHr =
@@ -712,6 +1228,9 @@ function decodeFitBytesToStrengthRows(
       : null;
 
   const noteParts = ["Synced from Garmin Watch"];
+  if (classification.muscleSummaryNote) {
+    noteParts.push(classification.muscleSummaryNote);
+  }
   if (avgHr) noteParts.push(`Avg HR ${avgHr} bpm`);
   if (cals) noteParts.push(`${cals} kcal`);
 
@@ -719,9 +1238,9 @@ function decodeFitBytesToStrengthRows(
   const workoutRow: Record<string, unknown> = {
     id: workoutId,
     user_id: opts.userId,
-    split_id: String(snap?.splitId ?? opts.splitId ?? "ppl"),
-    day_key: String(opts.plannedRow?.strength_day_key ?? snap?.dayKey ?? "custom"),
-    title: String(opts.plannedRow?.title ?? snap?.title ?? "Garmin Strength Workout"),
+    split_id: resolvedSplitId,
+    day_key: classification.dayKey,
+    title: classification.title,
     gym_profile: String(snap?.gymProfile ?? opts.gymProfile ?? "commercial"),
     started_at: startedAt,
     completed_at: completedAt,
@@ -1004,26 +1523,48 @@ Deno.serve(async (req: Request) => {
 
           const { data: candidates } = await admin
             .from("planned_workouts")
-            .select("id, completed_strava_activity_id, estimated_distance_meters")
+            .select("id, title, strength_day_key, garmin_workout_id, completed_strava_activity_id, estimated_distance_meters")
             .eq("user_id", r.user_id)
             .eq("scheduled_date", localDate)
             .eq("sport", sport)
             .eq("status", "planned")
-            .limit(5);
+            .limit(10);
 
           if (!candidates || candidates.length === 0) continue;
 
-          let best = candidates[0] as Record<string, unknown>;
-          if (candidates.length > 1 && r.distance_meters > 0) {
-            best = [...(candidates as Array<Record<string, unknown>>)].sort((a, b) => {
-              const da = Math.abs(
-                Number(a.estimated_distance_meters ?? r.distance_meters) - r.distance_meters
-              );
-              const db = Math.abs(
-                Number(b.estimated_distance_meters ?? r.distance_meters) - r.distance_meters
-              );
-              return da - db;
-            })[0];
+          let best: Record<string, unknown> | null = null;
+          if (sport === "strength") {
+            const rawSum = r.raw_summary as Record<string, unknown> | null;
+            const actWorkoutId = rawSum?.workoutId ? String(rawSum.workoutId) : "";
+            const cleanName = stripFoundryTitlePrefix(String(r.name ?? "")).toLowerCase();
+            if (actWorkoutId) {
+              best =
+                (candidates as Array<Record<string, unknown>>).find(
+                  (c) => c.garmin_workout_id && String(c.garmin_workout_id) === actWorkoutId
+                ) ?? null;
+            }
+            if (!best && cleanName && !/^(strength|strength training|weight training|workout)$/.test(cleanName)) {
+              best =
+                (candidates as Array<Record<string, unknown>>).find((c) => {
+                  const ct = stripFoundryTitlePrefix(String(c.title ?? "")).toLowerCase();
+                  const dk = String(c.strength_day_key ?? "").trim().toLowerCase();
+                  return ct === cleanName || (dk && dk === cleanName);
+                }) ?? null;
+            }
+            if (!best) continue; // Never blindly mark a wrong strength day completed
+          } else {
+            best = candidates[0] as Record<string, unknown>;
+            if (candidates.length > 1 && r.distance_meters > 0) {
+              best = [...(candidates as Array<Record<string, unknown>>)].sort((a, b) => {
+                const da = Math.abs(
+                  Number(a.estimated_distance_meters ?? r.distance_meters) - r.distance_meters
+                );
+                const db = Math.abs(
+                  Number(b.estimated_distance_meters ?? r.distance_meters) - r.distance_meters
+                );
+                return da - db;
+              })[0];
+            }
           }
 
           const patch: Record<string, unknown> = {
@@ -1123,25 +1664,80 @@ Deno.serve(async (req: Request) => {
           const splitId = String(settingsRow?.active_split ?? "ppl");
           const gymProfile = String(settingsRow?.active_gym_profile ?? "commercial");
 
-          // Peek start time for same-day planned strength alignment
+          // Peek FIT metadata first so planned-workout matching uses actual exercises & title
+          const peek = peekFitMetadata(fitBytes, tz);
           const startEpochHint = Math.round(
             Number(fileItem?.startTimeInSeconds ?? Math.floor(Date.now() / 1000))
           );
-          const hintDate = getLocalIsoDateFromEpochSec(startEpochHint, tz);
+          const hintDate = peek?.localDate ?? getLocalIsoDateFromEpochSec(startEpochHint, tz);
+
+          const { data: existingActRow } = await admin
+            .from("garmin_activities")
+            .select("name, raw_summary")
+            .eq("user_id", conn.user_id)
+            .eq("garmin_activity_id", gActId)
+            .maybeSingle();
+
+          const existingRawSum =
+            existingActRow?.raw_summary && typeof existingActRow.raw_summary === "object"
+              ? (existingActRow.raw_summary as Record<string, unknown>)
+              : null;
+          const fitWorkoutId =
+            fileItem?.workoutId != null
+              ? String(fileItem.workoutId)
+              : existingRawSum?.workoutId != null
+                ? String(existingRawSum.workoutId)
+                : null;
+          const activityNameHint = String(
+            fileItem?.activityName ?? peek?.wktName ?? existingActRow?.name ?? ""
+          ).trim() || null;
+
+          const windowStart = addDaysToIsoDate(hintDate, -1);
+          const windowEnd = addDaysToIsoDate(hintDate, 1);
 
           const { data: plannedStrengthCandidates } = await admin
             .from("planned_workouts")
             .select("*")
             .eq("user_id", conn.user_id)
-            .eq("scheduled_date", hintDate)
             .eq("sport", "strength")
-            .in("status", ["planned", "completed"])
-            .limit(3);
+            .gte("scheduled_date", windowStart)
+            .lte("scheduled_date", windowEnd)
+            .in("status", ["planned", "completed"]);
 
-          const plannedRow =
-            plannedStrengthCandidates && plannedStrengthCandidates.length > 0
-              ? (plannedStrengthCandidates[0] as Record<string, unknown>)
-              : null;
+          let candidates = (plannedStrengthCandidates ?? []) as Array<Record<string, unknown>>;
+          if (fitWorkoutId && !candidates.some((c) => String(c.garmin_workout_id ?? "") === fitWorkoutId)) {
+            const { data: byWktId } = await admin
+              .from("planned_workouts")
+              .select("*")
+              .eq("user_id", conn.user_id)
+              .eq("garmin_workout_id", fitWorkoutId)
+              .limit(2);
+            if (byWktId && byWktId.length > 0) {
+              candidates = [...(byWktId as Array<Record<string, unknown>>), ...candidates];
+            }
+          }
+
+          let plannedRow: Record<string, unknown> | null = null;
+          if (candidates.length > 0 && peek) {
+            const cleanHint = stripFoundryTitlePrefix(activityNameHint ?? "");
+            const prelimMuscles = getMuscleSetForExercises(peek.prelimExerciseIds);
+            const scored = candidates
+              .map((pw) => ({
+                pw,
+                score: scorePlannedStrengthCandidate(pw, {
+                  localDate: hintDate,
+                  fitWorkoutId,
+                  cleanHint,
+                  prelimExerciseIds: peek.prelimExerciseIds,
+                  prelimCategories: peek.prelimCategories,
+                  prelimMuscles,
+                }),
+              }))
+              .sort((a, b) => b.score - a.score);
+            if (scored[0] && scored[0].score >= 50) {
+              plannedRow = scored[0].pw;
+            }
+          }
 
           const parsed = decodeFitBytesToStrengthRows(fitBytes, {
             userId: conn.user_id,
@@ -1151,6 +1747,7 @@ Deno.serve(async (req: Request) => {
             splitId,
             gymProfile,
             plannedRow,
+            activityNameHint,
           });
           if (!parsed) continue;
 
@@ -1191,23 +1788,8 @@ Deno.serve(async (req: Request) => {
 
           strengthWorkoutsDecoded += 1;
 
-          // Match & mark same-day planned strength workout completed with completed_workout_id
-          let matchedPlanId = plannedRow ? String(plannedRow.id) : null;
-          if (!matchedPlanId && parsed.localDate !== hintDate) {
-            const { data: actualDayCandidates } = await admin
-              .from("planned_workouts")
-              .select("id")
-              .eq("user_id", conn.user_id)
-              .eq("scheduled_date", parsed.localDate)
-              .eq("sport", "strength")
-              .eq("status", "planned")
-              .limit(1);
-            if (actualDayCandidates && actualDayCandidates.length > 0) {
-              matchedPlanId = String(actualDayCandidates[0].id);
-            }
-          }
-
-          if (matchedPlanId) {
+          // Only mark matched planned workout completed if it genuinely scored as a match
+          if (plannedRow?.id) {
             const { error: pErr } = await admin
               .from("planned_workouts")
               .update({
@@ -1215,9 +1797,101 @@ Deno.serve(async (req: Request) => {
                 completed_workout_id: parsed.workoutId,
                 updated_at: new Date().toISOString(),
               })
-              .eq("id", matchedPlanId)
+              .eq("id", String(plannedRow.id))
               .eq("user_id", conn.user_id);
             if (!pErr) plannedMatched += 1;
+          }
+
+          // Best-effort Strava title & link reconciliation for Garmin Watch -> Strava auto-synced lifts
+          try {
+            const stravaClientId = Deno.env.get("STRAVA_CLIENT_ID") ?? "";
+            const stravaClientSecret = Deno.env.get("STRAVA_CLIENT_SECRET") ?? "";
+            const { data: sConn } = await admin
+              .from("strava_connections")
+              .select("*")
+              .eq("user_id", conn.user_id)
+              .maybeSingle();
+            if (sConn && sConn.access_token) {
+              let stravaToken = String(sConn.access_token);
+              const nowSec = Math.floor(Date.now() / 1000);
+              if (
+                Number(sConn.expires_at ?? 0) <= nowSec + 60 &&
+                stravaClientId &&
+                stravaClientSecret &&
+                sConn.refresh_token
+              ) {
+                const refRes = await fetch("https://www.strava.com/oauth/token", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({
+                    client_id: stravaClientId,
+                    client_secret: stravaClientSecret,
+                    refresh_token: String(sConn.refresh_token),
+                    grant_type: "refresh_token",
+                  }),
+                });
+                if (refRes.ok) {
+                  const refJson = await refRes.json();
+                  stravaToken = String(refJson.access_token ?? stravaToken);
+                  await admin
+                    .from("strava_connections")
+                    .update({
+                      access_token: stravaToken,
+                      refresh_token: String(refJson.refresh_token ?? sConn.refresh_token),
+                      expires_at: Number(refJson.expires_at ?? nowSec + 21600),
+                      updated_at: new Date().toISOString(),
+                    })
+                    .eq("user_id", conn.user_id);
+                }
+              }
+              const listRes = await fetch(
+                `https://www.strava.com/api/v3/athlete/activities?after=${parsed.startTimeSec - 300}&before=${parsed.startTimeSec + parsed.durationSec + 300}&per_page=10`,
+                { headers: { Authorization: `Bearer ${stravaToken}` } }
+              );
+              if (listRes.ok) {
+                const list = (await listRes.json()) as Array<Record<string, unknown>>;
+                const matchedStrava = list.find((act) => {
+                  const st = String(act.sport_type ?? act.type ?? "");
+                  if (st !== "WeightTraining" && st !== "Workout") return false;
+                  const actMs = Date.parse(String(act.start_date ?? ""));
+                  return Number.isFinite(actMs) && Math.abs(actMs / 1000 - parsed.startTimeSec) <= 240;
+                });
+                if (matchedStrava?.id) {
+                  const brandedName = formatFoundryBrandedWorkoutName(
+                    String(parsed.workoutRow.title ?? "Strength"),
+                    "Strength"
+                  );
+                  const existingDesc = String(matchedStrava.description ?? "").trim();
+                  const putBody: Record<string, string> = { name: brandedName };
+                  if (!existingDesc) {
+                    putBody.description = `${parsed.workoutRow.notes}\n\nLogged with Foundry`;
+                  }
+                  const updRes = await fetch(
+                    `https://www.strava.com/api/v3/activities/${matchedStrava.id}`,
+                    {
+                      method: "PUT",
+                      headers: {
+                        Authorization: `Bearer ${stravaToken}`,
+                        "Content-Type": "application/json",
+                      },
+                      body: JSON.stringify(putBody),
+                    }
+                  );
+                  if (updRes.ok) {
+                    await admin
+                      .from("workouts")
+                      .update({
+                        strava_activity_id: Number(matchedStrava.id),
+                        updated_at: new Date().toISOString(),
+                      })
+                      .eq("id", parsed.workoutId)
+                      .eq("user_id", conn.user_id);
+                  }
+                }
+              }
+            }
+          } catch {
+            // Non-fatal Strava reconciliation
           }
 
           await admin.from("garmin_activities").upsert(
@@ -1225,7 +1899,7 @@ Deno.serve(async (req: Request) => {
               user_id: conn.user_id,
               garmin_activity_id: gActId,
               activity_type: "STRENGTH_TRAINING",
-              name: String(parsed.workoutRow.title ?? "Garmin Strength Workout"),
+              name: String(parsed.workoutRow.title ?? "Strength Workout"),
               start_time_sec: parsed.startTimeSec,
               duration_sec: parsed.durationSec,
               distance_meters: 0,
